@@ -1,0 +1,277 @@
+"""
+Document service for file upload, processing, and management.
+"""
+
+import os
+import uuid
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from fastapi import Depends, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..database import get_db
+from ..models.document import Document, DocumentChunk, DocumentStatus
+from .chunking import ChunkingService, get_chunking_service
+from .embedding import EmbeddingService, get_embedding_service
+
+
+class DocumentService:
+    """Service for managing document upload and processing."""
+
+    def __init__(
+        self,
+        db: Session,
+        embedding_service: EmbeddingService,
+        chunking_service: ChunkingService,
+    ):
+        self.db = db
+        self.embedding_service = embedding_service
+        self.chunking_service = chunking_service
+        self.upload_dir = settings.upload_dir if hasattr(settings, 'upload_dir') else "./uploads"
+
+    def upload_document(
+        self,
+        file: UploadFile,
+        user_id: int,
+        title: Optional[str] = None,
+        description: Optional[str] = None,
+    ) -> Document:
+        """
+        Upload and process a document.
+
+        Args:
+            file: The uploaded file
+            user_id: ID of the user uploading
+            title: Optional document title
+            description: Optional document description
+
+        Returns:
+            Created Document record
+        """
+        # Validate file type
+        file_ext = file.filename.split(".")[-1].lower() if file.filename else ""
+        allowed_types = settings.allowed_file_types_list
+        if file_ext not in allowed_types:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File type '{file_ext}' not allowed. Allowed: {', '.join(allowed_types)}",
+            )
+
+        # Validate file size
+        file_size = 0
+        content = file.file.read()
+        file_size = len(content)
+        max_size = settings.max_file_size_mb * 1024 * 1024
+        if file_size > max_size:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File too large. Max size: {settings.max_file_size_mb}MB",
+            )
+
+        # Generate unique filename
+        unique_filename = f"{uuid.uuid4()}.{file_ext}"
+        file_path = os.path.join(self.upload_dir, unique_filename)
+
+        # Create upload directory if it doesn't exist
+        os.makedirs(self.upload_dir, exist_ok=True)
+
+        # Save file
+        with open(file_path, "wb") as f:
+            f.write(content)
+
+        # Create document record
+        document = Document(
+            user_id=user_id,
+            title=title or (file.filename.split(".")[0] if file.filename else "Untitled"),
+            description=description,
+            original_filename=file.filename,
+            file_path=file_path,
+            file_type=file_ext,
+            file_size=file_size,
+            status=DocumentStatus.PROCESSING,
+        )
+
+        self.db.add(document)
+        self.db.commit()
+        self.db.refresh(document)
+
+        # Process document in background (or synchronously for simplicity)
+        try:
+            self._process_document(document)
+        except Exception as e:
+            document.status = DocumentStatus.FAILED
+            document.error_message = str(e)
+            self.db.commit()
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to process document: {str(e)}",
+            )
+
+        return document
+
+    def _process_document(self, document: Document) -> None:
+        """
+        Process a document: extract text, chunk, and generate embeddings.
+
+        Args:
+            document: The document to process
+        """
+        # Extract text from file
+        text_content = self.chunking_service.extract_text(document.file_path, document.file_type)
+
+        if not text_content:
+            raise ValueError("No text content could be extracted from the file")
+
+        # Chunk the text
+        chunks = self.chunking_service.chunk_text(
+            text=text_content,
+            document_id=document.id,
+            metadata={
+                "title": document.title,
+                "source": document.original_filename,
+            },
+        )
+
+        # Generate embeddings for chunks
+        if chunks:
+            chunk_texts = [chunk.content for chunk in chunks]
+            embeddings = self.embedding_service.generate_embeddings_batch(chunk_texts)
+
+            # Assign embeddings to chunks
+            for chunk, embedding in zip(chunks, embeddings):
+                chunk.embedding = embedding
+
+            # Save chunks to database
+            self.db.add_all(chunks)
+
+        # Update document status
+        document.status = DocumentStatus.COMPLETED
+        document.processed_at = datetime.now(timezone.utc)
+        document.total_chunks = len(chunks)
+
+        self.db.commit()
+
+    def get_document(
+        self,
+        document_id: int,
+        user_id: int,
+    ) -> Optional[Document]:
+        """
+        Get a document by ID.
+
+        Args:
+            document_id: ID of the document
+            user_id: ID of the user (for ownership check)
+
+        Returns:
+            Document if found and owned by user, None otherwise
+        """
+        return (
+            self.db.query(Document)
+            .filter(
+                Document.id == document_id,
+                Document.user_id == user_id,
+            )
+            .first()
+        )
+
+    def list_documents(
+        self,
+        user_id: int,
+        status: Optional[DocumentStatus] = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> List[Document]:
+        """
+        List documents for a user.
+
+        Args:
+            user_id: ID of the user
+            status: Optional status filter
+            limit: Maximum number of results
+            offset: Offset for pagination
+
+        Returns:
+            List of documents
+        """
+        query = self.db.query(Document).filter(Document.user_id == user_id)
+
+        if status:
+            query = query.filter(Document.status == status)
+
+        return query.order_by(Document.created_at.desc()).offset(offset).limit(limit).all()
+
+    def delete_document(
+        self,
+        document_id: int,
+        user_id: int,
+    ) -> bool:
+        """
+        Delete a document and its chunks.
+
+        Args:
+            document_id: ID of the document
+            user_id: ID of the user (for ownership check)
+
+        Returns:
+            True if deleted, False if not found
+        """
+        document = self.get_document(document_id, user_id)
+        if not document:
+            return False
+
+        # Delete associated chunks
+        self.db.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).delete()
+
+        # Delete file from disk
+        if os.path.exists(document.file_path):
+            os.remove(document.file_path)
+
+        # Delete document record
+        self.db.delete(document)
+        self.db.commit()
+
+        return True
+
+    def get_document_chunks(
+        self,
+        document_id: int,
+        user_id: int,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> List[DocumentChunk]:
+        """
+        Get chunks for a document.
+
+        Args:
+            document_id: ID of the document
+            user_id: ID of the user (for ownership check)
+            limit: Maximum number of results
+            offset: Offset for pagination
+
+        Returns:
+            List of document chunks
+        """
+        document = self.get_document(document_id, user_id)
+        if not document:
+            return []
+
+        return (
+            self.db.query(DocumentChunk)
+            .filter(DocumentChunk.document_id == document_id)
+            .order_by(DocumentChunk.chunk_index)
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+
+
+def get_document_service(
+    db = Depends(get_db),
+    embedding_service: EmbeddingService = Depends(get_embedding_service),
+    chunking_service: ChunkingService = Depends(get_chunking_service),
+) -> DocumentService:
+    """Dependency for getting DocumentService."""
+    return DocumentService(db, embedding_service, chunking_service)

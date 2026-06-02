@@ -1,0 +1,89 @@
+"""
+Authentication schemas for request/response validation.
+"""
+
+from datetime import datetime
+from typing import Optional
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+class UserCreate(BaseModel):
+    """Schema for user registration."""
+
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=100)
+    full_name: Optional[str] = Field(None, max_length=255)
+
+
+class UserLogin(BaseModel):
+    """Schema for user login."""
+
+    email: EmailStr
+    password: str
+
+
+class UserResponse(BaseModel):
+    """Schema for user response."""
+
+    id: int
+    uuid: str
+    email: EmailStr
+    full_name: Optional[str] = None
+    avatar_url: Optional[str] = None
+    is_active: bool
+    is_verified: bool
+    role: str
+    preferred_language: str
+    created_at: datetime
+    last_login_at: Optional[datetime] = None
+
+    class Config:
+        """Pydantic model config."""
+
+        from_attributes = True
+
+
+class TokenData(BaseModel):
+    """Schema for JWT token data."""
+
+    user_id: str
+
+
+class TokenResponse(BaseModel):
+    """Schema for token response."""
+
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+
+class GoogleAuthResponse(BaseModel):
+    """Schema for Google OAuth response."""
+
+    id: str
+    email: EmailStr
+    name: Optional[str] = None
+    picture: Optional[str] = None
+    access_token: Optional[str] = None
+
+
+class PasswordResetRequest(BaseModel):
+    """Schema for password reset request."""
+
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    """Schema for password reset confirmation."""
+
+    token: str
+    new_password: str = Field(..., min_length=8, max_length=100)
+
+
+class ChangePassword(BaseModel):
+    """Schema for changing password."""
+
+    current_password: str
+    new_password: str = Field(..., min_length=8, max_length=100)

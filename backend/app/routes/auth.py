@@ -1,0 +1,276 @@
+"""
+Authentication routes for user registration, login, OAuth, and token management.
+
+Endpoints:
+- POST /auth/register - Register a new user
+- POST /auth/login - Login with email/password
+- POST /auth/google - Login/register with Google OAuth
+- POST /auth/refresh - Refresh access token
+- GET /auth/me - Get current user profile
+- PUT /auth/me - Update current user profile
+- POST /auth/change-password - Change password
+- POST /auth/logout - Invalidate token
+"""
+
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models.user import User
+from ..schemas.auth import (
+    ChangePassword,
+    TokenResponse,
+    UserCreate,
+    UserLogin,
+    UserResponse,
+)
+from ..services.auth import (
+    AuthService,
+    get_auth_service,
+    get_current_user_required,
+    get_optional_current_user,
+)
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+@router.post(
+    "/register",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a new user account",
+)
+def register(
+    user_data: UserCreate,
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    """
+    Register a new user with email and password.
+
+    - **email**: User's email address (must be unique)
+    - **password**: Strong password (min 8 characters)
+    - **full_name**: Optional display name
+
+    Returns JWT access and refresh tokens.
+    """
+    user = auth_service.create_user(user_data)
+    tokens = auth_service.login_user(UserLogin(email=user_data.email, password=user_data.password))
+    return tokens
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    summary="Login with email and password",
+)
+def login(
+    login_data: UserLogin,
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    """
+    Authenticate a user and return JWT tokens.
+
+    - **email**: User's email
+    - **password**: User's password
+
+    Returns access token (short-lived) and refresh token (long-lived).
+    """
+    return auth_service.login_user(login_data)
+
+
+@router.post(
+    "/google",
+    response_model=TokenResponse,
+    summary="Login or register with Google OAuth",
+)
+def google_auth(
+    google_token: str,
+    auth_service: AuthService = Depends(get_auth_service),
+    db = Depends(get_db),
+):
+    """
+    Authenticate with Google OAuth.
+
+    Send the Google ID token as a Bearer token in the Authorization header.
+    The system will create a new account or link to an existing one.
+    """
+    # Verify Google token and get user info
+    try:
+        from google.auth import jwt as google_jwt
+        from google.oauth2 import id_token
+        from google.auth.transport import requests
+
+        # Verify the token
+        id_info = id_token.verify_oauth2_token(
+            google_token,
+            requests.Request(),
+            # In production, use the actual client ID
+        )
+
+        google_data = {
+            "id": id_info.get("sub"),
+            "email": id_info.get("email"),
+            "name": id_info.get("name"),
+            "picture": id_info.get("picture"),
+        }
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Invalid Google token: {str(e)}",
+        )
+
+    # Create or update user
+    user = auth_service.create_user_with_google(google_data)
+
+    # Generate tokens
+    access_token = auth_service.create_access_token(data={"sub": user.uuid})
+    refresh_token = auth_service.create_refresh_token(data={"sub": user.uuid})
+
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+        "user": user,
+    }
+
+
+@router.post(
+    "/refresh",
+    response_model=TokenResponse,
+    summary="Refresh access token",
+)
+def refresh_token(
+    refresh_token: str,
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    """
+    Get a new access token using a refresh token.
+
+    - **refresh_token**: Valid refresh token
+
+    Returns a new access/refresh token pair.
+    """
+    token_data = auth_service.decode_token(refresh_token)
+    if token_data is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired refresh token",
+        )
+
+    user = auth_service.db.query(User).filter(User.uuid == token_data.user_id).first()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found or inactive",
+        )
+
+    new_access = auth_service.create_access_token(data={"sub": user.uuid})
+    new_refresh = auth_service.create_refresh_token(data={"sub": user.uuid})
+
+    return {
+        "access_token": new_access,
+        "refresh_token": new_refresh,
+        "token_type": "bearer",
+        "user": user,
+    }
+
+
+@router.get(
+    "/me",
+    response_model=UserResponse,
+    summary="Get current user profile",
+)
+def get_me(
+    current_user: User = Depends(get_current_user_required),
+):
+    """
+    Get the currently authenticated user's profile.
+
+    Requires a valid JWT token in the Authorization header.
+    """
+    return current_user
+
+
+@router.put(
+    "/me",
+    response_model=UserResponse,
+    summary="Update current user profile",
+)
+def update_me(
+    full_name: Optional[str] = None,
+    preferred_language: Optional[str] = None,
+    avatar_url: Optional[str] = None,
+    current_user: User = Depends(get_current_user_required),
+    db = Depends(get_db),
+):
+    """
+    Update the current user's profile.
+
+    - **full_name**: New display name
+    - **preferred_language**: Language preference (en, uz, ru)
+    - **avatar_url**: Profile picture URL
+    """
+    if full_name is not None:
+        current_user.full_name = full_name
+    if preferred_language is not None:
+        if preferred_language not in ("en", "uz", "ru"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid language. Must be one of: en, uz, ru",
+            )
+        current_user.preferred_language = preferred_language
+    if avatar_url is not None:
+        current_user.avatar_url = avatar_url
+
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+
+
+@router.post(
+    "/change-password",
+    status_code=status.HTTP_200_OK,
+    summary="Change account password",
+)
+def change_password(
+    passwords: ChangePassword,
+    current_user: User = Depends(get_current_user_required),
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    """
+    Change the current user's password.
+
+    - **current_password**: Current password for verification
+    - **new_password**: New password (min 8 characters)
+    """
+    if not auth_service.verify_password(passwords.current_password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+
+    current_user.hashed_password = auth_service.hash_password(passwords.new_password)
+    auth_service.db.commit()
+
+    return {"message": "Password changed successfully"}
+
+
+@router.post(
+    "/logout",
+    status_code=status.HTTP_200_OK,
+    summary="Logout (invalidate token)",
+)
+def logout(
+    current_user: User = Depends(get_current_user_required),
+):
+    """
+    Logout the current user.
+
+    In a JWT-based system, token invalidation is handled client-side
+    by discarding the tokens. Future improvements could include
+    a token blacklist in Redis.
+    """
+    return {"message": "Logged out successfully. Please discard your tokens."}
