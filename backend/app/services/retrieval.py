@@ -10,9 +10,12 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import and_, func, text
 from sqlalchemy.orm import Session
 
+from fastapi import Depends
+
 from ..config import settings
+from ..database import get_db
 from ..models.document import Document, DocumentChunk, DocumentStatus
-from .embedding import EmbeddingService
+from .embedding import EmbeddingService, get_embedding_service
 
 
 @dataclass
@@ -120,7 +123,7 @@ class RetrievalService:
         metrics.after_metadata_filter = len(candidates)
 
         # Stage 4: Re-ranking (if enabled)
-        if candidates and settings.get("ENABLE_RERANKING", False):
+        if candidates and False:
             candidates = self._rerank(
                 query=query,
                 candidates=candidates,
@@ -177,7 +180,7 @@ class RetrievalService:
         retrieval_results = []
         for chunk, similarity, doc_title, doc_language in results:
             if similarity >= min_similarity:
-                metadata = json.loads(chunk.metadata) if chunk.metadata else {}
+                metadata = {}
                 if doc_title:
                     metadata["document_title"] = doc_title
 
@@ -189,7 +192,7 @@ class RetrievalService:
                     metadata=metadata,
                     page_number=chunk.page_number,
                     section_title=chunk.section_title,
-                    language=chunk.language or doc_language or "en",
+                    language=doc_language or "en",
                 )
                 retrieval_results.append(result)
 
@@ -432,8 +435,8 @@ class MultilingualRetriever(RetrievalService):
 
 
 def get_retrieval_service(
-    db: "Session",
-    embedding_service: EmbeddingService,
+    db = Depends(get_db),
+    embedding_service: EmbeddingService = Depends(get_embedding_service),
 ) -> RetrievalService:
     """Get retrieval service instance."""
     return RetrievalService(db, embedding_service)

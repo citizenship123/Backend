@@ -22,7 +22,6 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 
-from ..database import DbSession
 from ..models.user import User
 from ..schemas.quiz import (
     AdaptiveQuizConfig,
@@ -124,14 +123,14 @@ async def list_quizzes(
     )
 
 
-@router.get("/{quiz_id}", response_model=QuizResponse)
+@router.get("/{quiz_id:int}", response_model=QuizResponse)
 async def get_quiz(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
 ):
     """Get quiz details with all questions."""
-    quiz = quiz_service.get_quiz_with_questions(quiz_id)
+    quiz = quiz_service.get_quiz_with_questions(quiz_id, current_user.id)
     if not quiz:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -141,7 +140,7 @@ async def get_quiz(
     return quiz
 
 
-@router.delete("/{quiz_id}")
+@router.delete("/{quiz_id:int}")
 async def delete_quiz(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
@@ -158,14 +157,14 @@ async def delete_quiz(
     return {"message": "Quiz deleted successfully"}
 
 
-@router.get("/{quiz_id}/statistics", response_model=QuizStatisticsResponse)
+@router.get("/{quiz_id:int}/statistics", response_model=QuizStatisticsResponse)
 async def get_quiz_statistics(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
 ):
     """Get detailed statistics for a quiz."""
-    stats = quiz_service.get_quiz_statistics(quiz_id)
+    stats = quiz_service.get_quiz_statistics(quiz_id, current_user.id)
     return stats
 
 
@@ -177,7 +176,7 @@ class StartAttemptRequest(BaseModel):
     quiz_id: int
 
 
-@router.post("/{quiz_id}/attempts")
+@router.post("/{quiz_id:int}/attempts")
 async def start_attempt(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
@@ -203,7 +202,7 @@ async def start_attempt(
         )
 
 
-@router.get("/attempts/{attempt_id}")
+@router.get("/attempts/{attempt_id:int}")
 async def get_attempt(
     attempt_id: int,
     current_user: User = Depends(get_current_user_required),
@@ -268,7 +267,7 @@ class SubmitAnswerRequest(BaseModel):
     answer: str
 
 
-@router.post("/attempts/{attempt_id}/answers")
+@router.post("/attempts/{attempt_id:int}/answers")
 async def submit_answer(
     attempt_id: int,
     request: SubmitAnswerRequest,
@@ -389,7 +388,7 @@ class AdaptiveAnswerRequest(BaseModel):
     state: AdaptiveQuizState
 
 
-@router.post("/adaptive/{session_id}/answer")
+@router.post("/adaptive/{session_id:int}/answer")
 async def submit_adaptive_answer(
     session_id: int,
     request: AdaptiveAnswerRequest,
@@ -432,7 +431,7 @@ class BatchAnswerRequest(BaseModel):
     answers: List[Dict[str, Any]]
 
 
-@router.post("/attempts/{attempt_id}/answers/batch")
+@router.post("/attempts/{attempt_id:int}/answers/batch")
 async def submit_batch_answers(
     attempt_id: int,
     request: BatchAnswerRequest,

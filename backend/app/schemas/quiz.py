@@ -186,6 +186,7 @@ class QuizResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     average_score: Optional[float] = None
+    questions: List[QuizQuestionResponse] = []
 
     model_config = {"from_attributes": True}
 

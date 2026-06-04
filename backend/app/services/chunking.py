@@ -376,6 +376,112 @@ class ChunkingService:
             ChunkingStrategyType.SEMANTIC: SemanticChunker,
         }
 
+    def extract_text(self, file_path: str, file_type: str) -> str:
+        """
+        Extract text content from a file based on its type.
+
+        Args:
+            file_path: Path to the file
+            file_type: File extension (pdf, docx, txt, md)
+
+        Returns:
+            Extracted text content
+        """
+        import os
+
+        if not os.path.exists(file_path):
+            raise FileNotFoundError(f"File not found: {file_path}")
+
+        try:
+            if file_type == "pdf":
+                return self._extract_pdf_text(file_path)
+            elif file_type == "docx":
+                return self._extract_docx_text(file_path)
+            elif file_type in ("txt", "md"):
+                return self._extract_plain_text(file_path)
+            else:
+                raise ValueError(f"Unsupported file type: {file_type}")
+        except Exception as e:
+            raise ValueError(f"Failed to extract text from {file_type}: {str(e)}")
+
+    def _extract_pdf_text(self, file_path: str) -> str:
+        """Extract text from PDF file using PyPDF2."""
+        try:
+            from PyPDF2 import PdfReader
+
+            reader = PdfReader(file_path)
+            text_parts = []
+            for page in reader.pages:
+                page_text = page.extract_text()
+                if page_text:
+                    text_parts.append(page_text)
+            return "\n\n".join(text_parts)
+        except ImportError:
+            raise ImportError("PyPDF2 is required for PDF extraction. Install it with: pip install PyPDF2")
+
+    def _extract_docx_text(self, file_path: str) -> str:
+        """Extract text from DOCX file."""
+        try:
+            from docx import Document as DocxDocument
+
+            doc = DocxDocument(file_path)
+            text_parts = []
+            for para in doc.paragraphs:
+                if para.text.strip():
+                    text_parts.append(para.text)
+            return "\n\n".join(text_parts)
+        except ImportError:
+            raise ImportError("python-docx is required for DOCX extraction. Install it with: pip install python-docx")
+
+    def _extract_plain_text(self, file_path: str) -> str:
+        """Extract text from plain text file."""
+        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read()
+
+    def chunk_text(
+        self,
+        text: str,
+        document_id: int,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> List[Any]:
+        """
+        Chunk document text and return list of DocumentChunk objects.
+
+        Args:
+            text: Document text to chunk
+            document_id: ID of the parent document
+            metadata: Optional metadata (title, source, etc.)
+
+        Returns:
+            List of DocumentChunk entities
+        """
+        from datetime import datetime, timezone
+
+        from ..models.document import DocumentChunk
+
+        if not text or not text.strip():
+            return []
+
+        chunk_metadata = self.chunk_document(text, metadata=metadata)
+
+        chunks = []
+        for i, cm in enumerate(chunk_metadata):
+            chunk = DocumentChunk(
+                document_id=document_id,
+                chunk_index=i,
+                content=cm.content,
+                content_hash=cm.content_hash,
+                page_number=cm.page_number,
+                section_title=cm.section_title,
+                start_char=cm.start_char,
+                end_char=cm.end_char,
+                token_count=cm.token_count,
+                created_at=datetime.now(timezone.utc),
+            )
+            chunks.append(chunk)
+
+        return chunks
+
     def chunk_document(
         self,
         text: str,

@@ -22,9 +22,13 @@ class DocumentResponse(BaseModel):
     """Schema for document response."""
     id: int
     title: str
+    original_filename: str
     file_type: str
     file_size: int
     status: str
+    total_chunks: int = 0
+    processed_chunks: int = 0
+    error_message: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

@@ -63,11 +63,12 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-# Async engine for regular application operations
-# Use NullPool for async to avoid sync pool issues with async sessions
 async_engine = create_async_engine(
     settings.database_url.replace("postgresql://", "postgresql+asyncpg://"),
-    poolclass=NullPool,
+    pool_size=settings.database_pool_size if settings.is_production else 5,
+    max_overflow=settings.database_max_overflow if settings.is_production else 10,
+    pool_pre_ping=True,  # Verify connections before using them
+    pool_recycle=3600,   # Recycle connections every hour
     echo=settings.app_debug,
 )
 
@@ -76,6 +77,7 @@ AsyncSessionLocal = async_sessionmaker(
     bind=async_engine,
     class_=AsyncSession,
     expire_on_commit=False,
+    autoflush=False,
 )
 
 

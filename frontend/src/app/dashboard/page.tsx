@@ -1,13 +1,27 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { ThemeToggle } from '@/components/theme-toggle';
+import {
+  BookOpenCheck,
+  CalendarDays,
+  FileText,
+  Layers3,
+  LogOut,
+  MessageSquareText,
+  Plus,
+  Sparkles,
+  Target,
+} from 'lucide-react';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 interface User {
   id: number;
   email: string;
-  full_name: string;
+  full_name: string | null;
   preferred_language: string;
 }
 
@@ -35,6 +49,14 @@ interface Quiz {
   created_at: string;
 }
 
+const tabs = [
+  { id: 'overview', label: 'Overview', icon: Sparkles },
+  { id: 'documents', label: 'Documents', icon: FileText },
+  { id: 'quizzes', label: 'Quizzes', icon: BookOpenCheck },
+  { id: 'plan', label: 'Plan', icon: CalendarDays },
+  { id: 'chat', label: 'Chat', icon: MessageSquareText },
+];
+
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
@@ -51,42 +73,27 @@ export default function DashboardPage() {
       return;
     }
 
-    fetchDashboardData();
+    void fetchDashboardData();
   }, [router]);
 
   const fetchDashboardData = async () => {
     const token = localStorage.getItem('access_token');
-    const headers = {
-      Authorization: `Bearer ${token}`,
-    };
+    const headers = { Authorization: `Bearer ${token}` };
 
     try {
-      // Fetch user data
-      const userRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/me`, { headers });
-      if (userRes.ok) {
-        const userData = await userRes.json();
-        setUser(userData);
-      }
+      const [userRes, docsRes, planRes, quizzesRes] = await Promise.all([
+        fetch(`${API_URL}/auth/me`, { headers }),
+        fetch(`${API_URL}/documents?limit=20`, { headers }),
+        fetch(`${API_URL}/learning/active-plan`, { headers }),
+        fetch(`${API_URL}/quizzes?page=1&page_size=8`, { headers }),
+      ]);
 
-      // Fetch documents
-      const docsRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/documents?limit=5`, { headers });
-      if (docsRes.ok) {
-        const docsData = await docsRes.json();
-        setDocuments(docsData);
-      }
-
-      // Fetch active learning plan
-      const planRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/learning/active-plan`, { headers });
-      if (planRes.ok) {
-        const planData = await planRes.json();
-        setLearningPlan(planData);
-      }
-
-      // Fetch recent quizzes
-      const quizzesRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/quizzes?page=1&page_size=5`, { headers });
+      if (userRes.ok) setUser(await userRes.json());
+      if (docsRes.ok) setDocuments(await docsRes.json());
+      if (planRes.ok) setLearningPlan(await planRes.json());
       if (quizzesRes.ok) {
-        const quizzesData = await quizzesRes.json();
-        setRecentQuizzes(quizzesData.quizzes || []);
+        const data = await quizzesRes.json();
+        setRecentQuizzes(data.quizzes || []);
       }
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
@@ -101,388 +108,346 @@ export default function DashboardPage() {
     router.push('/login');
   };
 
+  const completedDocuments = useMemo(() => {
+    return documents.filter((doc) => doc.status === 'completed').length;
+  }, [documents]);
+
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-          <p className="mt-4 text-gray-600 dark:text-gray-400">Loading...</p>
-        </div>
+      <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">
+        <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+        <span className="ml-3 text-sm font-medium">Loading workspace</span>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      {/* Header */}
-      <header className="bg-white dark:bg-gray-800 shadow">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between h-16 items-center">
-            <div className="flex items-center">
-              <Link href="/" className="text-2xl font-bold text-blue-600">
-                Ilm AI
-              </Link>
-              <nav className="ml-10 flex space-x-8">
-                <button
-                  onClick={() => setActiveTab('overview')}
-                  className={`px-3 py-2 text-sm font-medium ${
-                    activeTab === 'overview'
-                      ? 'text-blue-600 border-b-2 border-blue-600'
-                      : 'text-gray-500 hover:text-gray-700'
-                  }`}
-                >
-                  Overview
-                </button>
-                <button
-                  onClick={() => setActiveTab('documents')}
-                  className={`px-3 py-2 text-sm font-medium ${
-                    activeTab === 'documents'
-                      ? 'text-blue-600 border-b-2 border-blue-600'
-                      : 'text-gray-500 hover:text-gray-700'
-                  }`}
-                >
-                  Documents
-                </button>
-                <button
-                  onClick={() => setActiveTab('quizzes')}
-                  className={`px-3 py-2 text-sm font-medium ${
-                    activeTab === 'quizzes'
-                      ? 'text-blue-600 border-b-2 border-blue-600'
-                      : 'text-gray-500 hover:text-gray-700'
-                  }`}
-                >
-                  Quizzes
-                </button>
-                <button
-                  onClick={() => setActiveTab('plan')}
-                  className={`px-3 py-2 text-sm font-medium ${
-                    activeTab === 'plan'
-                      ? 'text-blue-600 border-b-2 border-blue-600'
-                      : 'text-gray-500 hover:text-gray-700'
-                  }`}
-                >
-                  Learning Plan
-                </button>
-                <button
-                  onClick={() => setActiveTab('chat')}
-                  className={`px-3 py-2 text-sm font-medium ${
-                    activeTab === 'chat'
-                      ? 'text-blue-600 border-b-2 border-blue-600'
-                      : 'text-gray-500 hover:text-gray-700'
-                  }`}
-                >
-                  Chat
-                </button>
-              </nav>
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="sticky top-0 z-20 border-b border-border/80 bg-background/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link href="/" className="flex items-center gap-2 text-lg font-semibold">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Layers3 className="h-5 w-5" />
+            </span>
+            Ilm AI
+          </Link>
+          <div className="flex items-center gap-3">
+            <ThemeToggle />
+            <div className="hidden text-right sm:block">
+              <div className="text-sm font-medium text-foreground">{user?.full_name || 'Learner'}</div>
+              <div className="text-xs text-muted-foreground">{user?.email}</div>
             </div>
-            <div className="flex items-center space-x-4">
-              <span className="text-sm text-gray-700 dark:text-gray-300">
-                {user?.full_name || user?.email}
-              </span>
-              <button
-                onClick={handleLogout}
-                className="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-              >
-                Logout
-              </button>
-            </div>
+            <button
+              onClick={handleLogout}
+              className="inline-flex h-9 items-center justify-center rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground"
+            >
+              <LogOut className="mr-2 h-4 w-4" />
+              Logout
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <p className="text-sm font-medium text-primary">Private learning workspace</p>
+            <h1 className="mt-1 text-3xl font-semibold tracking-tight">Dashboard</h1>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/documents/upload" className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90">
+              <Plus className="mr-2 h-4 w-4" />
+              Upload
+            </Link>
+            <Link href="/quizzes/generate" className="inline-flex h-10 items-center rounded-md border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-accent hover:text-accent-foreground">
+              <BookOpenCheck className="mr-2 h-4 w-4" />
+              Quiz
+            </Link>
+            <Link href="/chat" className="inline-flex h-10 items-center rounded-md border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-accent hover:text-accent-foreground">
+              <MessageSquareText className="mr-2 h-4 w-4" />
+              Chat
+            </Link>
+          </div>
+        </div>
+
+        <div className="mb-6 overflow-x-auto rounded-lg border border-border bg-card p-1">
+          <div className="flex min-w-max gap-1">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex h-10 items-center rounded-md px-3 text-sm font-medium transition ${
+                    activeTab === tab.id
+                      ? 'bg-foreground text-background'
+                      : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                  }`}
+                >
+                  <Icon className="mr-2 h-4 w-4" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {activeTab === 'overview' && (
-          <div className="space-y-8">
-            {/* Welcome */}
-            <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-                Welcome back, {user?.full_name || 'Learner'}!
-              </h1>
-              <p className="mt-2 text-gray-600 dark:text-gray-400">
-                Continue your learning journey. You're making great progress!
-              </p>
-            </div>
+          <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+            <section className="space-y-6">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <Metric label="Documents" value={documents.length.toString()} detail={`${completedDocuments} processed`} icon={FileText} />
+                <Metric label="Quizzes" value={recentQuizzes.length.toString()} detail="Generated sessions" icon={BookOpenCheck} />
+                <Metric
+                  label="Plan"
+                  value={learningPlan ? `${learningPlan.current_day}/${learningPlan.total_days}` : '-'}
+                  detail="Current day"
+                  icon={CalendarDays}
+                />
+                <Metric
+                  label="Progress"
+                  value={learningPlan ? `${Math.round(learningPlan.completion_percentage)}%` : '-'}
+                  detail="Plan completion"
+                  icon={Target}
+                />
+              </div>
 
-            {/* Stats Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-              <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                <div className="text-sm font-medium text-gray-500 dark:text-gray-400">Documents</div>
-                <div className="mt-1 text-3xl font-bold text-gray-900 dark:text-white">
-                  {documents.length}
+              <div className="rounded-lg border border-border bg-card p-5">
+                <div className="mb-4 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-base font-semibold">Recent documents</h2>
+                    <p className="text-sm text-muted-foreground">Source material available to chat, quizzes, and plans.</p>
+                  </div>
+                  <Link href="/documents/upload" className="text-sm font-semibold text-primary hover:opacity-80">
+                    Add material
+                  </Link>
                 </div>
+                <DocumentList documents={documents.slice(0, 5)} />
               </div>
-              <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                <div className="text-sm font-medium text-gray-500 dark:text-gray-400">Quizzes Completed</div>
-                <div className="mt-1 text-3xl font-bold text-gray-900 dark:text-white">
-                  {recentQuizzes.length}
-                </div>
-              </div>
-              <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                <div className="text-sm font-medium text-gray-500 dark:text-gray-400">Learning Plan</div>
-                <div className="mt-1 text-3xl font-bold text-gray-900 dark:text-white">
-                  {learningPlan ? `${learningPlan.current_day}/${learningPlan.total_days}` : '—'}
-                </div>
-              </div>
-              <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                <div className="text-sm font-medium text-gray-500 dark:text-gray-400">Progress</div>
-                <div className="mt-1 text-3xl font-bold text-gray-900 dark:text-white">
-                  {learningPlan ? `${learningPlan.completion_percentage}%` : '—'}
-                </div>
-              </div>
-            </div>
+            </section>
 
-            {/* Quick Actions */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Quick Actions</h2>
-                <div className="space-y-3">
-                  <Link
-                    href="/documents/upload"
-                    className="flex items-center p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/30 transition-colors"
-                  >
-                    <svg className="w-6 h-6 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                    </svg>
-                    <span className="ml-3 text-gray-700 dark:text-gray-300">Upload Document</span>
-                  </Link>
-                  <Link
-                    href="/quizzes/generate"
-                    className="flex items-center p-3 bg-green-50 dark:bg-green-900/20 rounded-lg hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors"
-                  >
-                    <svg className="w-6 h-6 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                    </svg>
-                    <span className="ml-3 text-gray-700 dark:text-gray-300">Generate Quiz</span>
-                  </Link>
-                  <Link
-                    href="/chat"
-                    className="flex items-center p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg hover:bg-purple-100 dark:hover:bg-purple-900/30 transition-colors"
-                  >
-                    <svg className="w-6 h-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                    </svg>
-                    <span className="ml-3 text-gray-700 dark:text-gray-300">Ask Questions</span>
-                  </Link>
+            <aside className="space-y-6">
+              <div className="rounded-lg border border-border bg-card p-5">
+                <h2 className="text-base font-semibold">Next actions</h2>
+                <div className="mt-4 space-y-3">
+                  <Action href="/documents/upload" icon={FileText} title="Upload material" copy="PDF, DOCX, TXT, MD, or pasted text." />
+                  <Action href="/quizzes/generate" icon={BookOpenCheck} title="Generate practice" copy="Create mixed questions from processed documents." />
+                  <Action href="/learning-plans/generate" icon={CalendarDays} title="Build a plan" copy="Map documents to days and goals." />
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Recent Documents</h2>
-                {documents.length > 0 ? (
-                  <ul className="space-y-3">
-                    {documents.slice(0, 3).map((doc) => (
-                      <li key={doc.id} className="flex items-center justify-between">
-                        <div className="flex items-center">
-                          <svg className="w-5 h-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                          </svg>
-                          <span className="ml-2 text-gray-700 dark:text-gray-300 truncate max-w-xs">
-                            {doc.title}
-                          </span>
-                        </div>
-                        <span className={`text-xs px-2 py-1 rounded ${
-                          doc.status === 'completed'
-                            ? 'bg-green-100 text-green-700'
-                            : doc.status === 'processing'
-                            ? 'bg-yellow-100 text-yellow-700'
-                            : 'bg-red-100 text-red-700'
-                        }`}>
-                          {doc.status}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+              <div className="rounded-lg border border-border bg-card p-5">
+                <h2 className="text-base font-semibold">Active plan</h2>
+                {learningPlan ? (
+                  <div className="mt-4">
+                    <div className="text-sm font-medium text-foreground">{learningPlan.title}</div>
+                    <div className="mt-3 h-2 rounded-full bg-muted">
+                      <div
+                        className="h-2 rounded-full bg-primary"
+                        style={{ width: `${Math.min(100, learningPlan.completion_percentage)}%` }}
+                      />
+                    </div>
+                    <div className="mt-2 text-xs text-muted-foreground">
+                      Day {learningPlan.current_day} of {learningPlan.total_days}
+                    </div>
+                  </div>
                 ) : (
-                  <p className="text-gray-500 dark:text-gray-400">No documents yet. Upload your first document to get started.</p>
+                  <Link
+                    href="/learning-plans/generate"
+                    className="mt-4 inline-flex h-10 items-center rounded-md border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-accent hover:text-accent-foreground"
+                  >
+                    Create plan
+                  </Link>
                 )}
               </div>
-            </div>
+            </aside>
           </div>
         )}
 
         {activeTab === 'documents' && (
-          <div className="space-y-6">
-            <div className="flex justify-between items-center">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Documents</h1>
-              <Link
-                href="/documents/upload"
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-              >
-                Upload Document
-              </Link>
-            </div>
-            <div className="bg-white dark:bg-gray-800 rounded-lg shadow">
-              {documents.length > 0 ? (
-                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                  <thead className="bg-gray-50 dark:bg-gray-900">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Name
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Status
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Date
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
-                    {documents.map((doc) => (
-                      <tr key={doc.id}>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm font-medium text-gray-900 dark:text-white">{doc.title}</div>
-                          <div className="text-sm text-gray-500 dark:text-gray-400">{doc.original_filename}</div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
-                            doc.status === 'completed'
-                              ? 'bg-green-100 text-green-800'
-                              : doc.status === 'processing'
-                              ? 'bg-yellow-100 text-yellow-800'
-                              : 'bg-red-100 text-red-800'
-                          }`}>
-                            {doc.status}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
-                          {new Date(doc.created_at).toLocaleDateString()}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                          <Link href={`/documents/${doc.id}`} className="text-blue-600 hover:text-blue-900 dark:hover:text-blue-400">
-                            View
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <div className="p-8 text-center text-gray-500 dark:text-gray-400">
-                  No documents found. Upload your first document to get started.
-                </div>
-              )}
-            </div>
-          </div>
+          <Panel title="Documents" actionHref="/documents/upload" actionLabel="Upload document">
+            <DocumentList documents={documents} />
+          </Panel>
         )}
 
         {activeTab === 'quizzes' && (
-          <div className="space-y-6">
-            <div className="flex justify-between items-center">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Quizzes</h1>
-              <Link
-                href="/quizzes/generate"
-                className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
-              >
-                Generate Quiz
-              </Link>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {recentQuizzes.map((quiz) => (
-                <div key={quiz.id} className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{quiz.title}</h3>
-                  <div className="mt-2 space-y-1">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">
-                      {quiz.total_questions} questions
-                    </p>
-                    <p className="text-sm text-gray-500 dark:text-gray-400">
-                      Difficulty: <span className="capitalize">{quiz.difficulty}</span>
-                    </p>
-                  </div>
-                  <div className="mt-4">
-                    <Link
-                      href={`/quizzes/${quiz.id}`}
-                      className="text-blue-600 hover:text-blue-900 dark:hover:text-blue-400 font-medium"
-                    >
-                      Take Quiz →
-                    </Link>
-                  </div>
-                </div>
-              ))}
-              {recentQuizzes.length === 0 && (
-                <div className="col-span-full bg-white dark:bg-gray-800 rounded-lg shadow p-8 text-center">
-                  <p className="text-gray-500 dark:text-gray-400">
-                    No quizzes yet. Generate your first quiz from your documents.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
+          <Panel title="Quizzes" actionHref="/quizzes/generate" actionLabel="Generate quiz">
+            {recentQuizzes.length > 0 ? (
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {recentQuizzes.map((quiz) => (
+                  <Link key={quiz.id} href={`/quizzes/${quiz.id}`} className="rounded-lg border border-border bg-background p-4 hover:border-primary/40 hover:shadow-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold text-foreground">{quiz.title}</h3>
+                        <p className="mt-2 text-sm text-muted-foreground">{quiz.total_questions} questions</p>
+                      </div>
+                      <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium capitalize text-muted-foreground">
+                        {quiz.difficulty}
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <EmptyState title="No quizzes yet" href="/quizzes/generate" label="Generate quiz" />
+            )}
+          </Panel>
         )}
 
         {activeTab === 'plan' && (
-          <div className="space-y-6">
-            <div className="flex justify-between items-center">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Learning Plan</h1>
-              <Link
-                href="/learning-plans/generate"
-                className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
-              >
-                Generate Plan
-              </Link>
-            </div>
+          <Panel title="Learning plan" actionHref="/learning-plans/generate" actionLabel="Generate plan">
             {learningPlan ? (
-              <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">
-                  {learningPlan.title}
-                </h2>
-                <div className="mb-6">
-                  <div className="flex justify-between text-sm mb-2">
-                    <span className="text-gray-500 dark:text-gray-400">
-                      Day {learningPlan.current_day} of {learningPlan.total_days}
-                    </span>
-                    <span className="text-gray-500 dark:text-gray-400">
-                      {learningPlan.completion_percentage}%
-                    </span>
-                  </div>
-                  <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                    <div
-                      className="bg-blue-600 h-2 rounded-full transition-all"
-                      style={{ width: `${learningPlan.completion_percentage}%` }}
-                    />
-                  </div>
+              <div className="rounded-lg border border-border bg-background p-5">
+                <h3 className="text-lg font-semibold">{learningPlan.title}</h3>
+                <div className="mt-5 h-2 rounded-full bg-muted">
+                  <div
+                    className="h-2 rounded-full bg-primary"
+                    style={{ width: `${Math.min(100, learningPlan.completion_percentage)}%` }}
+                  />
                 </div>
-                <Link
-                  href={`/learning-plans/${learningPlan.id}`}
-                  className="text-blue-600 hover:text-blue-900 dark:hover:text-blue-400 font-medium"
-                >
-                  View Plan Details →
-                </Link>
-              </div>
-            ) : (
-              <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-8 text-center">
-                <p className="text-gray-500 dark:text-gray-400">
-                  No active learning plan. Generate one to start your personalized learning journey.
+                <p className="mt-3 text-sm text-muted-foreground">
+                  Day {learningPlan.current_day} of {learningPlan.total_days} - {Math.round(learningPlan.completion_percentage)}% complete
                 </p>
               </div>
+            ) : (
+              <EmptyState title="No active learning plan" href="/learning-plans/generate" label="Generate plan" />
             )}
-          </div>
+          </Panel>
         )}
 
         {activeTab === 'chat' && (
-          <div className="space-y-6">
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">AI Chat Assistant</h1>
-            <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-              <p className="text-gray-500 dark:text-gray-400 mb-4">
-                Ask questions about your uploaded documents. The AI will provide answers with citations.
-              </p>
-              <Link
-                href="/chat"
-                className="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-              >
-                <svg className="w-5 h-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                </svg>
-                Open Chat
-              </Link>
+          <Panel title="AI chat" actionHref="/chat" actionLabel="Open chat">
+            <div className="rounded-lg border border-border bg-background p-5">
+              <div className="flex items-start gap-3">
+                <MessageSquareText className="mt-1 h-5 w-5 text-primary" />
+                <div>
+                  <h3 className="font-semibold text-foreground">Ask from your materials</h3>
+                  <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                    Answers use retrieved source chunks and citations from your private documents.
+                  </p>
+                </div>
+              </div>
             </div>
-          </div>
+          </Panel>
         )}
       </main>
+    </div>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  detail,
+  icon: Icon,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  icon: typeof FileText;
+}) {
+  return (
+      <div className="rounded-lg border border-border bg-card p-4">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-medium text-muted-foreground">{label}</span>
+          <Icon className="h-4 w-4 text-primary" />
+        </div>
+        <div className="mt-3 text-3xl font-semibold tracking-tight text-foreground">{value}</div>
+        <div className="mt-1 text-xs text-muted-foreground">{detail}</div>
+      </div>
+  );
+}
+
+function Action({
+  href,
+  icon: Icon,
+  title,
+  copy,
+}: {
+  href: string;
+  icon: typeof FileText;
+  title: string;
+  copy: string;
+}) {
+  return (
+    <Link href={href} className="flex gap-3 rounded-lg border border-border p-3 hover:border-primary/40 hover:bg-accent/50">
+      <Icon className="mt-0.5 h-4 w-4 text-primary" />
+      <span>
+        <span className="block text-sm font-semibold text-foreground">{title}</span>
+        <span className="mt-1 block text-xs leading-5 text-muted-foreground">{copy}</span>
+      </span>
+    </Link>
+  );
+}
+
+function Panel({
+  title,
+  actionHref,
+  actionLabel,
+  children,
+}: {
+  title: string;
+  actionHref: string;
+  actionLabel: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-lg border border-border bg-card p-5">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <Link href={actionHref} className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90">
+          <Plus className="mr-2 h-4 w-4" />
+          {actionLabel}
+        </Link>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function DocumentList({ documents }: { documents: Document[] }) {
+  if (documents.length === 0) {
+    return <EmptyState title="No documents yet" href="/documents/upload" label="Upload document" />;
+  }
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-border">
+      <div className="hidden grid-cols-[1fr_140px_120px] border-b border-border bg-muted/50 px-4 py-3 text-xs font-semibold uppercase text-muted-foreground md:grid">
+        <div>Name</div>
+        <div>Status</div>
+        <div>Date</div>
+      </div>
+      {documents.map((doc) => (
+        <div key={doc.id} className="grid gap-3 border-b border-border px-4 py-4 last:border-b-0 md:grid-cols-[1fr_140px_120px] md:items-center">
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold text-foreground">{doc.title}</div>
+            <div className="mt-1 truncate text-xs text-muted-foreground">{doc.original_filename}</div>
+          </div>
+          <div>
+            <span className={`inline-flex rounded-md px-2 py-1 text-xs font-semibold capitalize ${
+              doc.status === 'completed'
+                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300'
+                : doc.status === 'processing'
+                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300'
+                : 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300'
+            }`}>
+              {doc.status}
+            </span>
+          </div>
+          <div className="text-sm text-muted-foreground">{new Date(doc.created_at).toLocaleDateString()}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function EmptyState({ title, href, label }: { title: string; href: string; label: string }) {
+  return (
+    <div className="rounded-lg border border-dashed border-border bg-muted/30 p-8 text-center">
+      <p className="text-sm font-medium text-foreground">{title}</p>
+      <Link href={href} className="mt-4 inline-flex h-10 items-center rounded-md bg-foreground px-4 text-sm font-semibold text-background hover:opacity-90">
+        {label}
+      </Link>
     </div>
   );
 }

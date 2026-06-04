@@ -1,219 +1,204 @@
 import Link from "next/link";
+import { ThemeToggle } from "@/components/theme-toggle";
+import {
+  ArrowRight,
+  BookOpenCheck,
+  Bot,
+  CalendarDays,
+  CheckCircle2,
+  FileText,
+  Layers3,
+  MessageSquareText,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+
+const features = [
+  {
+    icon: FileText,
+    title: "Personal knowledge base",
+    copy: "Upload PDFs, notes, transcripts, and text. Ilm AI organizes them into searchable study material.",
+  },
+  {
+    icon: MessageSquareText,
+    title: "Grounded companion chat",
+    copy: "Ask in English, Uzbek, or Russian and get answers tied back to your own source sections.",
+  },
+  {
+    icon: BookOpenCheck,
+    title: "Practice mode",
+    copy: "Generate mixed quizzes from selected material with explanations and saved performance history.",
+  },
+  {
+    icon: CalendarDays,
+    title: "Adaptive planning",
+    copy: "Turn goals, target dates, and knowledge gaps into practical day-by-day learning plans.",
+  },
+];
+
+const workflow = [
+  "Upload your material",
+  "Ask questions with citations",
+  "Practice weak concepts",
+  "Follow a realistic plan",
+];
 
 export default function Home() {
   return (
-    <main className="min-h-screen bg-gradient-to-b from-blue-50 to-white dark:from-gray-900 dark:to-gray-800">
-      {/* Header */}
-      <header className="border-b bg-white/50 backdrop-blur-sm dark:bg-gray-900/50">
-        <div className="container mx-auto flex h-16 items-center justify-between px-4">
-          <Link href="/" className="flex items-center space-x-2">
-            <span className="text-2xl font-bold text-blue-600">Ilm AI</span>
+    <main className="min-h-screen bg-background text-foreground">
+      <header className="sticky top-0 z-20 border-b border-border/80 bg-background/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Layers3 className="h-5 w-5" />
+            </span>
+            Ilm AI
           </Link>
-          <nav className="flex items-center space-x-6">
-            <Link href="/login" className="text-sm font-medium hover:text-blue-600">
-              Login
+          <nav className="flex items-center gap-2">
+            <ThemeToggle />
+            <Link
+              href="/login"
+              className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            >
+              Sign in
             </Link>
             <Link
               href="/register"
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              className="inline-flex items-center rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background hover:opacity-90"
             >
-              Get Started
+              Start
+              <ArrowRight className="ml-2 h-4 w-4" />
             </Link>
           </nav>
         </div>
       </header>
 
-      {/* Hero Section */}
-      <section className="container mx-auto px-4 py-20">
-        <div className="mx-auto max-w-4xl text-center">
-          <h1 className="mb-6 text-5xl font-bold tracking-tight text-gray-900 dark:text-white">
-            Your Personal AI Learning Companion
+      <section className="mx-auto grid max-w-7xl gap-10 px-4 pb-16 pt-10 sm:px-6 lg:grid-cols-[0.95fr_1.05fr] lg:px-8 lg:pb-20 lg:pt-14">
+        <div className="flex flex-col justify-center">
+          <div className="mb-5 inline-flex w-fit items-center gap-2 rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-sm font-medium text-primary">
+            <Sparkles className="h-4 w-4" />
+            Study from your own materials
+          </div>
+          <h1 className="max-w-3xl text-4xl font-semibold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
+            Ilm AI turns your documents into a working study system.
           </h1>
-          <p className="mb-8 text-xl text-gray-600 dark:text-gray-300">
-            Upload your learning materials and let AI create personalized quizzes,
-            learning plans, and answer your questions based on your content.
+          <p className="mt-5 max-w-2xl text-lg leading-8 text-muted-foreground">
+            Bring textbooks, notes, reports, or transcripts. Get grounded answers, practice questions,
+            knowledge-gap feedback, and a plan that fits your deadline.
           </p>
-          <div className="flex justify-center gap-4">
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link
               href="/register"
-              className="rounded-lg bg-blue-600 px-8 py-3 text-lg font-medium text-white hover:bg-blue-700"
+              className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 hover:opacity-90"
             >
-              Start Learning Free
+              Create account
+              <ArrowRight className="ml-2 h-4 w-4" />
             </Link>
             <Link
-              href="#features"
-              className="rounded-lg border border-gray-300 px-8 py-3 text-lg font-medium hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
+              href="/login"
+              className="inline-flex h-11 items-center justify-center rounded-md border border-border bg-background px-5 text-sm font-semibold text-foreground hover:bg-accent hover:text-accent-foreground"
             >
-              Learn More
+              Open workspace
             </Link>
           </div>
-        </div>
-      </section>
-
-      {/* Features Section */}
-      <section id="features" className="container mx-auto px-4 py-20">
-        <div className="mb-16 text-center">
-          <h2 className="mb-4 text-3xl font-bold text-gray-900 dark:text-white">
-            Powerful Learning Features
-          </h2>
-          <p className="text-lg text-gray-600 dark:text-gray-300">
-            Everything you need to master any subject
-          </p>
+          <div className="mt-8 grid max-w-2xl gap-3 sm:grid-cols-2">
+            {workflow.map((item) => (
+              <div key={item} className="flex items-center gap-2 text-sm text-muted-foreground">
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                {item}
+              </div>
+            ))}
+          </div>
         </div>
 
-        <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
-          {/* Feature 1 */}
-          <div className="rounded-xl border bg-white p-6 shadow-sm dark:bg-gray-900">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900">
-              <svg
-                className="h-6 w-6 text-blue-600 dark:text-blue-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                />
-              </svg>
+        <div className="min-h-[520px] rounded-lg border border-border bg-card p-3 shadow-xl shadow-black/5">
+          <div className="flex h-full flex-col overflow-hidden rounded-md border border-border bg-muted/30">
+            <div className="flex h-12 items-center justify-between border-b border-border bg-background px-4">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              </div>
+              <div className="text-xs font-medium text-muted-foreground">Learning workspace</div>
             </div>
-            <h3 className="mb-2 text-xl font-semibold">Document Processing</h3>
-            <p className="text-gray-600 dark:text-gray-400">
-              Upload PDFs, DOCX, or text files. We process them into searchable,
-              embeddable content for AI-powered learning.
-            </p>
-          </div>
-
-          {/* Feature 2 */}
-          <div className="rounded-xl border bg-white p-6 shadow-sm dark:bg-gray-900">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-green-100 dark:bg-green-900">
-              <svg
-                className="h-6 w-6 text-green-600 dark:text-green-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"
-                />
-              </svg>
+            <div className="grid flex-1 gap-0 md:grid-cols-[210px_1fr]">
+              <aside className="hidden border-r border-border bg-background p-4 md:block">
+                <div className="mb-5 text-xs font-semibold uppercase text-muted-foreground">Today</div>
+                {["Read: Chapter 2", "Quiz: core ideas", "Review weak terms"].map((item, index) => (
+                  <div key={item} className="mb-3 rounded-md border border-border bg-muted/40 p-3">
+                    <div className="text-xs font-semibold text-muted-foreground">0{index + 1}</div>
+                    <div className="mt-1 text-sm font-medium text-foreground">{item}</div>
+                  </div>
+                ))}
+              </aside>
+              <div className="space-y-4 p-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {[
+                    ["Documents", "12"],
+                    ["Quiz score", "82%"],
+                    ["Plan", "Day 8"],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-md border border-border bg-background p-4">
+                      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+                      <div className="mt-2 text-2xl font-semibold text-foreground">{value}</div>
+                    </div>
+                  ))}
+                </div>
+                <div className="rounded-md border border-border bg-background p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <div>
+                      <div className="text-sm font-semibold text-foreground">Companion answer</div>
+                      <div className="text-xs text-muted-foreground">Grounded in uploaded material</div>
+                    </div>
+                    <Bot className="h-5 w-5 text-primary" />
+                  </div>
+                  <p className="text-sm leading-6 text-muted-foreground">
+                    The section explains that supervised learning uses labeled examples to map inputs to outputs.
+                    Review source [2] before practicing the next quiz.
+                  </p>
+                  <div className="mt-4 rounded-md bg-primary/10 p-3 text-xs text-primary">
+                    [2] Machine Learning Notes, page 4
+                  </div>
+                </div>
+                <div className="rounded-md border border-border bg-background p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <div className="text-sm font-semibold text-foreground">Knowledge gaps</div>
+                    <ShieldCheck className="h-5 w-5 text-emerald-500" />
+                  </div>
+                  <div className="space-y-3">
+                    {["Model evaluation", "Overfitting", "Feature scaling"].map((gap, index) => (
+                      <div key={gap} className="grid grid-cols-[1fr_96px] items-center gap-3">
+                        <span className="text-sm text-muted-foreground">{gap}</span>
+                        <div className="h-2 rounded-full bg-muted">
+                          <div
+                            className="h-2 rounded-full bg-emerald-500"
+                            style={{ width: `${[74, 48, 62][index]}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
-            <h3 className="mb-2 text-xl font-semibold">AI Quiz Generation</h3>
-            <p className="text-gray-600 dark:text-gray-400">
-              Get instant quizzes generated from your materials with multiple
-              question types, difficulty levels, and detailed explanations.
-            </p>
-          </div>
-
-          {/* Feature 3 */}
-          <div className="rounded-xl border bg-white p-6 shadow-sm dark:bg-gray-900">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-purple-100 dark:bg-purple-900">
-              <svg
-                className="h-6 w-6 text-purple-600 dark:text-purple-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"
-                />
-              </svg>
-            </div>
-            <h3 className="mb-2 text-xl font-semibold">Learning Plans</h3>
-            <p className="text-gray-600 dark:text-gray-400">
-              AI creates personalized day-by-day learning plans based on your
-              goals, available time, and detected knowledge gaps.
-            </p>
-          </div>
-
-          {/* Feature 4 */}
-          <div className="rounded-xl border bg-white p-6 shadow-sm dark:bg-gray-900">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-orange-100 dark:bg-orange-900">
-              <svg
-                className="h-6 w-6 text-orange-600 dark:text-orange-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"
-                />
-              </svg>
-            </div>
-            <h3 className="mb-2 text-xl font-semibold">AI Chat Assistant</h3>
-            <p className="text-gray-600 dark:text-gray-400">
-              Ask questions about your materials and get grounded answers with
-              proper citations back to your documents.
-            </p>
-          </div>
-
-          {/* Feature 5 */}
-          <div className="rounded-xl border bg-white p-6 shadow-sm dark:bg-gray-900">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-red-100 dark:bg-red-900">
-              <svg
-                className="h-6 w-6 text-red-600 dark:text-red-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
-                />
-              </svg>
-            </div>
-            <h3 className="mb-2 text-xl font-semibold">Progress Tracking</h3>
-            <p className="text-gray-600 dark:text-gray-400">
-              Visualize your learning journey with detailed analytics,
-              knowledge gap detection, and performance trends.
-            </p>
-          </div>
-
-          {/* Feature 6 */}
-          <div className="rounded-xl border bg-white p-6 shadow-sm dark:bg-gray-900">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-900">
-              <svg
-                className="h-6 w-6 text-teal-600 dark:text-teal-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"
-                />
-              </svg>
-            </div>
-            <h3 className="mb-2 text-xl font-semibold">Telegram Integration</h3>
-            <p className="text-gray-600 dark:text-gray-400">
-              Get daily reminders, quick quizzes, and learning updates
-              directly in Telegram. Learn on the go!
-            </p>
           </div>
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t bg-gray-50 py-12 dark:bg-gray-900">
-        <div className="container mx-auto px-4 text-center text-gray-600 dark:text-gray-400">
-          <p>&copy; 2024 Ilm AI. Built for lifelong learners.</p>
+      <section className="border-y border-border bg-background/70">
+        <div className="mx-auto grid max-w-7xl gap-4 px-4 py-10 sm:px-6 md:grid-cols-2 lg:grid-cols-4 lg:px-8">
+          {features.map((feature) => {
+            const Icon = feature.icon;
+            return (
+              <article key={feature.title} className="rounded-lg border border-border bg-card p-5">
+                <Icon className="h-5 w-5 text-primary" />
+                <h2 className="mt-4 text-base font-semibold text-foreground">{feature.title}</h2>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{feature.copy}</p>
+              </article>
+            );
+          })}
         </div>
-      </footer>
+      </section>
     </main>
   );
 }

@@ -28,8 +28,30 @@ from app.services.telegram_bot import reminder_scheduler, telegram_bot
 
 # Create database tables (for development - use migrations in production)
 def create_tables():
-    """Create database tables from models."""
+    """Create database tables from models (no pgvector required)."""
     Base.metadata.create_all(bind=engine)
+
+
+def run_migrations():
+    """Run Alembic migrations (production)."""
+    import subprocess
+    import sys
+    import os
+    
+    # Determine the working directory for migrations
+    # In Docker, app code is in /app; locally, use the backend directory
+    migration_cwd = os.environ.get("MIGRATION_CWD", os.path.dirname(os.path.abspath(__file__)))
+    
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        capture_output=True,
+        text=True,
+        cwd=migration_cwd,
+    )
+    if result.returncode != 0:
+        print(f"Migration failed (cwd={migration_cwd}): {result.stderr}")
+    else:
+        print(f"Migrations applied: {result.stdout.strip()}")
 
 
 @asynccontextmanager
@@ -38,6 +60,28 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Startup
     if settings.is_development:
         create_tables()
+    else:
+        # Always run migrations in production
+        run_migrations()
+    
+    # Initialize Sentry if configured
+    if settings.sentry_dsn and "your-sentry-dsn" not in settings.sentry_dsn:
+        try:
+            import sentry_sdk
+            from sentry_sdk.integrations.fastapi import FastApiIntegration
+            from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
+
+            sentry_sdk.init(
+                dsn=settings.sentry_dsn,
+                environment=settings.sentry_environment,
+                traces_sample_rate=settings.sentry_traces_sample_rate,
+                integrations=[
+                    FastApiIntegration(),
+                    SqlalchemyIntegration(),
+                ],
+            )
+        except Exception as e:
+            print(f"⚠️ Sentry initialization failed: {e}")
     
     # Initialize Telegram bot and set webhook if configured
     if settings.telegram_bot_token:

@@ -3,7 +3,7 @@ Database models package.
 Imports all models to ensure they are registered with Base.metadata.
 """
 
-from .user import User, UserRole, UserSubscription
+from .user import User, UserRole
 from .document import Document, DocumentChunk, DocumentStatus
 from .quiz import (
     Quiz,
@@ -22,7 +22,6 @@ __all__ = [
     # User models
     "User",
     "UserRole",
-    "UserSubscription",
     # Document models
     "Document",
     "DocumentChunk",

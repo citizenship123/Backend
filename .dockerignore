@@ -1,0 +1,64 @@
+# Git
+.git/
+.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+ENV/
+env/
+
+# Node
+node_modules/
+.npm/
+.next/
+out/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+.env.production
+backend/.env
+frontend/.env
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.xml
+
+# Logs
+*.log
+logs/
+
+# Uploads
+uploads/
+temp/
+
+# Docker
+docker-compose.override.yml
+
+# Documentation
+docs/
+
+# Terraform
+*.tfstate
+.terraform/
+
+# Misc
+*.md
+*.pem
+*.key

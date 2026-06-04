@@ -1,12 +1,12 @@
 """
 Document models for file storage and processing.
+Uses JSON-based embeddings — no pgvector dependency required.
 """
 
 from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
-from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
     DateTime,
@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    JSON,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -49,10 +50,10 @@ class Document(Base):
 
     # File metadata
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
-    stored_filename: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    stored_filename: Mapped[Optional[str]] = mapped_column(String(255), unique=True, nullable=True)
     file_type: Mapped[str] = mapped_column(String(50), nullable=False)  # pdf, docx, txt, md
     file_size: Mapped[int] = mapped_column(Integer, nullable=False)  # bytes
-    mime_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    mime_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
     # Storage
     storage_path: Mapped[Optional[str]] = mapped_column(
@@ -105,7 +106,8 @@ class Document(Base):
 class DocumentChunk(Base):
     """
     Document chunk model for RAG.
-    Each chunk contains a portion of the document text with its embedding.
+    Each chunk contains a portion of the document text with its embedding as JSON.
+    No pgvector dependency required.
     """
 
     __tablename__ = "document_chunks"
@@ -128,10 +130,8 @@ class DocumentChunk(Base):
     start_char: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     end_char: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
-    # Embedding (pgvector)
-    embedding: Mapped[Optional[list[float]]] = mapped_column(
-        Vector(settings.vector_dimension), nullable=True, index=True
-    )
+    # Embedding stored as JSON array (no pgvector dependency)
+    embedding: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
     # Token count for cost tracking
     token_count: Mapped[int] = mapped_column(Integer, default=0)

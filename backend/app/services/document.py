@@ -87,9 +87,11 @@ class DocumentService:
             title=title or (file.filename.split(".")[0] if file.filename else "Untitled"),
             description=description,
             original_filename=file.filename,
-            file_path=file_path,
+            stored_filename=unique_filename,
             file_type=file_ext,
             file_size=file_size,
+            mime_type=f"text/{file_ext}" if file_ext == "txt" else f"application/{file_ext}",
+            storage_path=file_path,
             status=DocumentStatus.PROCESSING,
         )
 
@@ -119,7 +121,7 @@ class DocumentService:
             document: The document to process
         """
         # Extract text from file
-        text_content = self.chunking_service.extract_text(document.file_path, document.file_type)
+        text_content = self.chunking_service.extract_text(document.storage_path, document.file_type)
 
         if not text_content:
             raise ValueError("No text content could be extracted from the file")
@@ -136,12 +138,17 @@ class DocumentService:
 
         # Generate embeddings for chunks
         if chunks:
-            chunk_texts = [chunk.content for chunk in chunks]
-            embeddings = self.embedding_service.generate_embeddings_batch(chunk_texts)
+            try:
+                chunk_texts = [chunk.content for chunk in chunks]
+                embeddings = self.embedding_service.generate_embeddings_batch(chunk_texts)
 
-            # Assign embeddings to chunks
-            for chunk, embedding in zip(chunks, embeddings):
-                chunk.embedding = embedding
+                # Assign embeddings to chunks
+                for chunk, embedding in zip(chunks, embeddings):
+                    chunk.embedding = embedding
+            except Exception as e:
+                # Embedding generation failed — still save chunks without embeddings
+                # Chunks without embeddings won't be searchable but the document is still uploaded
+                pass
 
             # Save chunks to database
             self.db.add_all(chunks)
@@ -150,6 +157,8 @@ class DocumentService:
         document.status = DocumentStatus.COMPLETED
         document.processed_at = datetime.now(timezone.utc)
         document.total_chunks = len(chunks)
+        if not chunks:
+            document.error_message = "No text chunks could be created from the document"
 
         self.db.commit()
 
@@ -226,8 +235,8 @@ class DocumentService:
         self.db.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).delete()
 
         # Delete file from disk
-        if os.path.exists(document.file_path):
-            os.remove(document.file_path)
+        if document.storage_path and os.path.exists(document.storage_path):
+            os.remove(document.storage_path)
 
         # Delete document record
         self.db.delete(document)

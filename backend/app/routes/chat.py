@@ -98,10 +98,14 @@ async def chat(
             )
     else:
         # Create new conversation
+        doc_ids_json = None
+        if request.document_ids:
+            import json
+            doc_ids_json = json.dumps({"document_ids": request.document_ids})
         conversation = Conversation(
             user_id=current_user.id,
             title=request.query[:50] + "..." if len(request.query) > 50 else request.query,
-            document_ids=",".join(map(str, request.document_ids)) if request.document_ids else None,
+            context_documents=doc_ids_json,
         )
         db.add(conversation)
         db.commit()
@@ -125,13 +129,19 @@ async def chat(
             })
 
     # Generate answer using RAG
-    response = await rag_service.chat(
-        user_id=current_user.id,
-        query=request.query,
-        conversation_id=conversation.id if conversation else None,
-        document_ids=request.document_ids,
-        language=request.language,
-    )
+    try:
+        response = await rag_service.chat(
+            user_id=current_user.id,
+            query=request.query,
+            conversation_id=conversation.id if conversation else None,
+            document_ids=request.document_ids,
+            language=request.language,
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Chat failed: {str(e)[:300]}",
+        )
 
     # Save user message
     user_message = Message(
@@ -142,17 +152,16 @@ async def chat(
     db.add(user_message)
 
     # Save assistant message
+    import json as json_lib
     assistant_message = Message(
         conversation_id=conversation.id,
         role="assistant",
         content=response["answer"],
-        metadata={
-            "sources": response["sources"],
-            "citations": response["citations"],
-            "confidence": response["confidence"],
-            "model": response["model"],
-            "tokens_used": response["tokens_used"],
-        },
+        sources=json_lib.dumps(response.get("sources", [])),
+        retrieved_chunks=json_lib.dumps(response.get("citations", [])),
+        confidence_score=0.8 if response.get("confidence") == "high" else 0.5,
+        model=response.get("model", ""),
+        token_count=response.get("tokens_used", 0),
     )
     db.add(assistant_message)
 
@@ -255,10 +264,13 @@ async def get_conversation(
         "messages": [
             {
                 "id": msg.id,
-                "role": msg.role,
+                "role": msg.role.value if hasattr(msg.role, 'value') else msg.role,
                 "content": msg.content,
-                "created_at": msg.created_at,
-                "metadata": msg.metadata,
+                "created_at": msg.created_at.isoformat() if msg.created_at else None,
+                "sources": msg.sources,
+                "retrieved_chunks": msg.retrieved_chunks,
+                "model": msg.model,
+                "confidence_score": msg.confidence_score,
             }
             for msg in messages
         ],

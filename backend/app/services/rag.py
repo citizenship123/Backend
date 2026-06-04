@@ -2,9 +2,8 @@
 RAG (Retrieval-Augmented Generation) service for document-based Q&A.
 """
 
-import json
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import httpx
 from fastapi import Depends, HTTPException
@@ -42,7 +41,8 @@ class RAGService:
         min_score: float = 0.3,
     ) -> List[Dict]:
         """
-        Retrieve relevant document chunks for a query using semantic search.
+        Retrieve relevant document chunks for a query using semantic search
+        (with fallback to text-based search when pgvector is unavailable).
 
         Args:
             query: The user's question
@@ -54,10 +54,20 @@ class RAGService:
         Returns:
             List of chunks with metadata and scores
         """
-        # Generate query embedding
+        # Use text-based retrieval (no pgvector required)
+        return self._text_retrieval(query, user_id, k, document_ids)
+
+    def _vector_retrieval(
+        self,
+        query: str,
+        user_id: int,
+        k: int,
+        document_ids: Optional[List[int]],
+        min_score: float,
+    ) -> List[Dict]:
+        """Vector-based retrieval using pgvector cosine distance."""
         query_embedding = self.embedding_service.generate_embedding(query)
 
-        # Build base query
         db_query = (
             self.db.query(
                 DocumentChunk,
@@ -73,36 +83,83 @@ class RAGService:
             )
         )
 
-        # Filter by specific documents if provided
         if document_ids:
             db_query = db_query.filter(DocumentChunk.document_id.in_(document_ids))
 
-        # Order by similarity (lower distance = more similar)
         db_query = db_query.order_by(func.lower("distance")).limit(k * 2)
-
         results = db_query.all()
 
-        # Filter by minimum score and format results
         relevant_chunks = []
         for chunk, distance in results:
-            # Convert distance to similarity score (1 - distance)
             score = 1.0 - distance
-
             if score >= min_score:
-                relevant_chunks.append(
-                    {
-                        "id": chunk.id,
-                        "content": chunk.content,
-                        "document_id": chunk.document_id,
-                        "document_title": chunk.document.title if chunk.document else None,
-                        "chunk_index": chunk.chunk_index,
-                        "page_number": chunk.page_number,
-                        "section_title": chunk.section_title,
-                        "score": round(score, 4),
-                    }
-                )
+                relevant_chunks.append(self._format_chunk(chunk, score))
 
         return relevant_chunks[:k]
+
+    def _text_retrieval(
+        self,
+        query: str,
+        user_id: int,
+        k: int,
+        document_ids: Optional[List[int]],
+    ) -> List[Dict]:
+        """Simple text-based retrieval when pgvector is unavailable."""
+        # Get the user's completed documents
+        doc_query = (
+            self.db.query(Document)
+            .filter(
+                and_(
+                    Document.user_id == user_id,
+                    Document.status == DocumentStatus.COMPLETED,
+                )
+            )
+        )
+        if document_ids:
+            doc_query = doc_query.filter(Document.id.in_(document_ids))
+
+        documents = doc_query.all()
+        if not documents:
+            return []
+
+        doc_ids = [d.id for d in documents]
+        chunks = (
+            self.db.query(DocumentChunk)
+            .filter(DocumentChunk.document_id.in_(doc_ids))
+            .limit(k * 3)
+            .all()
+        )
+
+        # Score chunks by keyword overlap with the query
+        query_words = set(query.lower().split())
+        scored_chunks = []
+        for chunk in chunks:
+            chunk_words = set(chunk.content.lower().split())
+            overlap = len(query_words & chunk_words)
+            score = overlap / max(len(query_words), 1)
+            if score > 0:
+                scored_chunks.append(self._format_chunk(chunk, score))
+
+        scored_chunks.sort(key=lambda x: x["score"], reverse=True)
+        if scored_chunks:
+            return scored_chunks[:k]
+
+        # When keyword overlap fails, still provide the first chunks from the
+        # user's selected corpus so chat can answer from uploaded material.
+        return [self._format_chunk(chunk, 0.1) for chunk in chunks[:k]]
+
+    def _format_chunk(self, chunk: Any, score: float) -> Dict:
+        """Format a DocumentChunk into a result dict."""
+        return {
+            "id": chunk.id,
+            "content": chunk.content,
+            "document_id": chunk.document_id,
+            "document_title": chunk.document.title if chunk.document else None,
+            "chunk_index": chunk.chunk_index,
+            "page_number": chunk.page_number,
+            "section_title": chunk.section_title,
+            "score": round(score, 4),
+        }
 
     def generate_answer(
         self,
@@ -123,6 +180,22 @@ class RAGService:
         Returns:
             Dict with answer, sources, and metadata
         """
+        if not retrieved_chunks:
+            return {
+                "answer": (
+                    "I could not find processed source material for this question yet. "
+                    "Upload a document or wait until processing finishes, then ask again."
+                ),
+                "sources": [],
+                "citations": [],
+                "confidence": "low",
+                "model": "local-rag-fallback",
+                "tokens_used": 0,
+            }
+
+        if not self.api_key:
+            return self._generate_local_answer(query, retrieved_chunks)
+
         # Build context from chunks
         context_parts = []
         for i, chunk in enumerate(retrieved_chunks, 1):
@@ -185,7 +258,7 @@ Based on the provided context, please answer the question. If the answer cannot 
                     f"{self.api_base}/chat/completions",
                     headers=headers,
                     json=payload,
-                    timeout=120.0
+                    timeout=25.0
                 )
                 response.raise_for_status()
                 data = response.json()
@@ -209,10 +282,34 @@ Based on the provided context, please answer the question. If the answer cannot 
             }
 
         except Exception as e:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to generate answer: {str(e)}",
-            )
+            return self._generate_local_answer(query, retrieved_chunks)
+
+    def _generate_local_answer(self, query: str, retrieved_chunks: List[Dict]) -> Dict:
+        """Return a useful source-grounded answer without an LLM provider."""
+        answer_lines = [
+            "I could not reach the configured AI model, so I am answering from the most relevant uploaded source sections.",
+        ]
+        for index, chunk in enumerate(retrieved_chunks[:3], 1):
+            preview = chunk["content"].strip()
+            if len(preview) > 520:
+                preview = preview[:520].rsplit(" ", 1)[0] + "..."
+            answer_lines.append(f"[{index}] {preview}")
+
+        answer_lines.append(
+            "Use these cited sections as the basis for review, then ask a narrower follow-up question if needed."
+        )
+
+        return {
+            "answer": "\n\n".join(answer_lines),
+            "sources": retrieved_chunks,
+            "citations": self._extract_citations(
+                " ".join(f"[{i}]" for i in range(1, min(len(retrieved_chunks), 3) + 1)),
+                retrieved_chunks,
+            ),
+            "confidence": self._calculate_confidence(retrieved_chunks),
+            "model": "local-rag-fallback",
+            "tokens_used": 0,
+        }
 
     def _build_system_prompt(self, language: str = "en") -> str:
         """Build the system prompt based on language."""
@@ -347,11 +444,15 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
             Complete response with answer and metadata
         """
         # Retrieve relevant chunks
-        retrieved_chunks = self.retrieve_relevant_chunks(
-            query=query,
-            user_id=user_id,
-            document_ids=document_ids,
-        )
+        try:
+            retrieved_chunks = self.retrieve_relevant_chunks(
+                query=query,
+                user_id=user_id,
+                document_ids=document_ids,
+            )
+        except Exception as e:
+            # Retrieval failed (likely embedding API down) — fall back to no-chunks response
+            retrieved_chunks = []
 
         # Get conversation history if provided
         conversation_history = None
@@ -363,12 +464,25 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
         knowledge_gap = self.detect_knowledge_gaps(user_id, query, retrieved_chunks)
 
         # Generate answer
-        response = self.generate_answer(
-            query=query,
-            retrieved_chunks=retrieved_chunks,
-            conversation_history=conversation_history,
-            language=language,
-        )
+        try:
+            response = self.generate_answer(
+                query=query,
+                retrieved_chunks=retrieved_chunks,
+                conversation_history=conversation_history,
+                language=language,
+            )
+        except HTTPException:
+            raise
+        except Exception as e:
+            # AI generation failed — return a friendly error message
+            response = {
+                "answer": f"I apologize, but I encountered an error processing your question: {str(e)[:200]}. Please try again or ask a different question.",
+                "sources": retrieved_chunks,
+                "citations": [],
+                "confidence": "low",
+                "model": self.model,
+                "tokens_used": 0,
+            }
 
         # Add knowledge gap info if detected
         if knowledge_gap:

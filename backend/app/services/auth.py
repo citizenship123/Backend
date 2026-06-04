@@ -17,7 +17,7 @@ from ..models.user import User
 from ..schemas.auth import TokenData, UserCreate, UserLogin
 
 # Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__ident="2b")
 
 # OAuth2 scheme
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
@@ -148,6 +148,23 @@ class AuthService:
         self.db.commit()
         self.db.refresh(user)
         return user
+
+    def register_user(self, user_data: UserCreate) -> dict:
+        """Create a new user and return auth tokens."""
+        user = self.create_user(user_data)
+        user.last_login_at = datetime.now(timezone.utc)
+        self.db.commit()
+        self.db.refresh(user)
+
+        access_token = self.create_access_token(data={"sub": user.uuid})
+        refresh_token = self.create_refresh_token(data={"sub": user.uuid})
+
+        return {
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": "bearer",
+            "user": user,
+        }
 
     def create_user_with_google(self, google_data: dict) -> User:
         """Create or update a user with Google OAuth data."""

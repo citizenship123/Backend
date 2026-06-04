@@ -189,17 +189,30 @@ class QuizService:
         context = QuizGenerationContext()
 
         # Generate questions using AI with RAG grounding
-        questions = self._generate_questions_with_ai(
-            chunks=retrieved_chunks,
-            documents=documents,
-            num_questions=num_questions,
-            difficulty=difficulty,
-            question_types=question_types,
-            topic=topic,
-            language=language,
-            adaptive=adaptive,
-            context=context,
-        )
+        try:
+            questions = self._generate_questions_with_ai(
+                chunks=retrieved_chunks,
+                documents=documents,
+                num_questions=num_questions,
+                difficulty=difficulty,
+                question_types=question_types,
+                topic=topic,
+                language=language,
+                adaptive=adaptive,
+                context=context,
+            )
+        except HTTPException:
+            questions = []
+
+        if not questions:
+            questions = self._generate_questions_locally(
+                chunks=retrieved_chunks,
+                num_questions=num_questions,
+                difficulty=difficulty,
+                question_types=question_types,
+                topic=topic,
+                language=language,
+            )
 
         # Save questions
         for i, question in enumerate(questions):
@@ -226,6 +239,137 @@ class QuizService:
         self.db.refresh(quiz)
 
         return quiz
+
+    def _generate_questions_locally(
+        self,
+        chunks: List[Dict[str, Any]],
+        num_questions: int,
+        difficulty: QuizDifficulty,
+        question_types: List[QuestionType],
+        topic: Optional[str],
+        language: str,
+    ) -> List[GeneratedQuestion]:
+        """Generate source-grounded questions without an external LLM."""
+        if not chunks:
+            return []
+
+        templates = {
+            "en": {
+                "mcq": "Which statement is directly supported by the source material?",
+                "short": "Explain the main idea from this source section.",
+                "tf": "True or false: {claim}",
+                "blank": "Fill in the missing idea from this source section: {blanked}",
+                "explain": "This is based on source [{index}]. Review the cited section for the full context.",
+            },
+            "uz": {
+                "mcq": "Manba materialiga bevosita mos keladigan javobni tanlang.",
+                "short": "Ushbu manba bo'limidagi asosiy fikrni tushuntiring.",
+                "tf": "To'g'ri yoki noto'g'ri: {claim}",
+                "blank": "Ushbu manba bo'limidagi yetishmayotgan fikrni to'ldiring: {blanked}",
+                "explain": "Bu [{index}]-manbaga asoslangan. To'liq kontekst uchun ko'rsatilgan bo'limni qayta o'qing.",
+            },
+            "ru": {
+                "mcq": "Какое утверждение напрямую подтверждается материалом источника?",
+                "short": "Объясните основную мысль этого раздела источника.",
+                "tf": "Верно или неверно: {claim}",
+                "blank": "Заполните пропущенную мысль из этого раздела источника: {blanked}",
+                "explain": "Основано на источнике [{index}]. Перечитайте указанный раздел для полного контекста.",
+            },
+        }
+        text = templates.get(language, templates["en"])
+
+        selected_types = question_types or [QuestionType.MCQ, QuestionType.SHORT_ANSWER]
+        questions: List[GeneratedQuestion] = []
+
+        for i in range(num_questions):
+            chunk = chunks[i % len(chunks)]
+            content = self._clean_source_text(chunk.get("content", ""))
+            if not content:
+                continue
+
+            q_type = selected_types[i % len(selected_types)]
+            answer_sentence = self._pick_answer_sentence(content)
+            citation_index = (i % len(chunks)) + 1
+            explanation = text["explain"].format(index=citation_index)
+
+            if q_type == QuestionType.MCQ:
+                options = self._build_local_options(answer_sentence, chunks, i)
+                correct_answer = "A"
+                question_text = text["mcq"]
+            elif q_type == QuestionType.TRUE_FALSE:
+                options = {"A": "True", "B": "False", "C": None, "D": None}
+                correct_answer = "true"
+                question_text = text["tf"].format(claim=answer_sentence)
+            elif q_type == QuestionType.FILL_BLANK:
+                blanked, correct_answer = self._blank_key_phrase(answer_sentence)
+                options = None
+                question_text = text["blank"].format(blanked=blanked)
+            else:
+                options = None
+                correct_answer = answer_sentence
+                question_text = f"{text['short']}\n\nSource excerpt: {content[:500]}"
+
+            questions.append(
+                GeneratedQuestion(
+                    question_text=question_text,
+                    question_type=q_type,
+                    correct_answer=correct_answer,
+                    explanation=explanation,
+                    options=options,
+                    difficulty=difficulty,
+                    source_chunk_id=chunk.get("chunk_id") or chunk.get("id"),
+                    source_page=chunk.get("page_number"),
+                    source_text=content,
+                    points=self._calculate_points(difficulty),
+                    semantic_hash=self._generate_semantic_hash(question_text),
+                )
+            )
+
+        return questions
+
+    def _clean_source_text(self, value: str) -> str:
+        """Normalize source text for local quiz generation."""
+        value = re.sub(r"\s+", " ", value or "").strip()
+        return value
+
+    def _pick_answer_sentence(self, content: str) -> str:
+        """Pick a concise sentence that can serve as an answer."""
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", content) if len(s.strip()) > 25]
+        if not sentences:
+            return content[:240].strip()
+        return max(sentences[:5], key=lambda s: min(len(s), 180))[:280].strip()
+
+    def _build_local_options(
+        self, correct: str, chunks: List[Dict[str, Any]], seed_index: int
+    ) -> Dict[str, Optional[str]]:
+        """Build MCQ options from neighboring source chunks."""
+        distractors: List[str] = []
+        for offset in range(1, len(chunks) + 1):
+            candidate = self._pick_answer_sentence(
+                self._clean_source_text(chunks[(seed_index + offset) % len(chunks)].get("content", ""))
+            )
+            if candidate and candidate != correct and candidate not in distractors:
+                distractors.append(candidate[:220])
+            if len(distractors) == 3:
+                break
+
+        while len(distractors) < 3:
+            distractors.append("This statement is not supported by the cited source section.")
+
+        return {
+            "A": correct[:220],
+            "B": distractors[0],
+            "C": distractors[1],
+            "D": distractors[2],
+        }
+
+    def _blank_key_phrase(self, sentence: str) -> Tuple[str, str]:
+        """Create a fill-in-the-blank question from a sentence."""
+        words = sentence.split()
+        candidates = [w.strip(".,;:()[]") for w in words if len(w.strip(".,;:()[]")) >= 7]
+        answer = candidates[0] if candidates else (words[min(2, len(words) - 1)] if words else "")
+        blanked = sentence.replace(answer, "_____", 1) if answer else sentence
+        return blanked, answer
 
     def _validate_documents(
         self, user_id: int, document_ids: List[int]
@@ -291,6 +435,7 @@ class QuizService:
                         "section_title": result.section_title,
                         "language": result.language,
                         "metadata": result.metadata,
+                        "document_title": result.metadata.get("document_title", ""),
                     }
                 )
 
@@ -314,8 +459,9 @@ class QuizService:
                     "score": 1.0,
                     "page_number": chunk.page_number,
                     "section_title": chunk.section_title,
-                    "language": chunk.language,
-                    "metadata": chunk.metadata,
+                    "language": "en",
+                    "metadata": {},
+                    "document_title": "",
                 }
                 for chunk in chunks
             ]
@@ -373,6 +519,9 @@ class QuizService:
 
         # Call AI API
         try:
+            if not self.api_key:
+                raise HTTPException(status_code=503, detail="AI API key is not configured")
+
             headers = {
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json"
@@ -403,7 +552,7 @@ class QuizService:
                     f"{self.api_base}/chat/completions",
                     headers=headers,
                     json=payload,
-                    timeout=120.0
+                    timeout=25.0
                 )
                 response.raise_for_status()
                 response_data = response.json()
@@ -794,7 +943,7 @@ Generate the questions in JSON format as specified."""
             user_id=user_id,
             quiz_id=quiz_id,
             status="in_progress",
-            total_points=quiz.total_questions,
+            total_points=sum(question.points for question in quiz.questions) or quiz.total_questions,
         )
         self.db.add(attempt)
         self.db.commit()
@@ -1016,20 +1165,19 @@ Respond with JSON:
         )
 
         if answered >= total_questions:
-            # Calculate score
-            correct_answers = (
+            answers = (
                 self.db.query(QuizAnswer)
-                .filter(
-                    QuizAnswer.attempt_id == attempt.id,
-                    QuizAnswer.is_correct == True,
-                )
-                .count()
+                .filter(QuizAnswer.attempt_id == attempt.id)
+                .all()
             )
+            total_points = sum(q.points for q in quiz.questions) or total_questions
+            earned_points = sum(answer.points_earned for answer in answers)
 
             attempt.status = "completed"
             attempt.completed_at = datetime.now(timezone.utc)
-            attempt.earned_points = correct_answers
-            attempt.score = (correct_answers / total_questions) * 100.0
+            attempt.total_points = total_points
+            attempt.earned_points = earned_points
+            attempt.score = (earned_points / total_points) * 100.0 if total_points else 0.0
 
             self.db.commit()
             return True
@@ -1091,10 +1239,12 @@ Respond with JSON:
             "quizzes_by_difficulty": difficulty_counts,
         }
 
-    def get_quiz_statistics(self, quiz_id: int) -> Dict[str, Any]:
+    def get_quiz_statistics(self, quiz_id: int, user_id: Optional[int] = None) -> Dict[str, Any]:
         """Get detailed statistics for a quiz."""
         quiz = self.db.query(Quiz).filter(Quiz.id == quiz_id).first()
         if not quiz:
+            raise HTTPException(status_code=404, detail="Quiz not found")
+        if user_id is not None and not self._user_can_access_quiz(quiz, user_id):
             raise HTTPException(status_code=404, detail="Quiz not found")
 
         # Get all attempts
@@ -1529,14 +1679,34 @@ Output JSON format:
 
     # === Utility Methods ===
 
-    def get_quiz_with_questions(self, quiz_id: int) -> Optional[Quiz]:
+    def get_quiz_with_questions(self, quiz_id: int, user_id: Optional[int] = None) -> Optional[Quiz]:
         """Get quiz with all questions."""
-        return (
+        quiz = (
             self.db.query(Quiz)
             .options(joinedload(Quiz.questions))
             .filter(Quiz.id == quiz_id)
             .first()
         )
+        if quiz and user_id is not None and not self._user_can_access_quiz(quiz, user_id):
+            return None
+        return quiz
+
+    def _user_can_access_quiz(self, quiz: Quiz, user_id: int) -> bool:
+        """Check quiz access by validating ownership of its source documents."""
+        document_ids = [
+            int(id.strip())
+            for id in (quiz.document_ids or "").split(",")
+            if id.strip()
+        ]
+        if not document_ids:
+            return False
+
+        accessible_docs = (
+            self.db.query(Document)
+            .filter(Document.id.in_(document_ids), Document.user_id == user_id)
+            .count()
+        )
+        return accessible_docs == len(document_ids)
 
     def list_user_quizzes(
         self,
@@ -1546,11 +1716,29 @@ Output JSON format:
         difficulty: Optional[QuizDifficulty] = None,
     ) -> Dict[str, Any]:
         """List quizzes for a user with pagination and filtering."""
-        query = (
-            self.db.query(Quiz)
-            .join(Document, Document.id.in_([int(id.strip()) for id in (Quiz.document_ids or "").split(",") if id.strip()]))
+        # Get all quiz IDs that have document_ids referencing user's documents
+        user_docs = (
+            self.db.query(Document.id)
             .filter(Document.user_id == user_id)
+            .all()
         )
+        user_doc_ids = set(d[0] for d in user_docs)
+
+        # Find quizzes that reference any of the user's documents
+        all_quizzes = self.db.query(Quiz).all()
+        user_quiz_ids = []
+        for quiz in all_quizzes:
+            quiz_doc_ids = set()
+            if quiz.document_ids:
+                for id_str in quiz.document_ids.split(","):
+                    try:
+                        quiz_doc_ids.add(int(id_str.strip()))
+                    except ValueError:
+                        continue
+            if quiz_doc_ids & user_doc_ids:
+                user_quiz_ids.append(quiz.id)
+
+        query = self.db.query(Quiz).filter(Quiz.id.in_(user_quiz_ids))
 
         if difficulty:
             query = query.filter(Quiz.difficulty == difficulty)

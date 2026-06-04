@@ -15,7 +15,7 @@ Endpoints:
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -56,9 +56,7 @@ def register(
 
     Returns JWT access and refresh tokens.
     """
-    user = auth_service.create_user(user_data)
-    tokens = auth_service.login_user(UserLogin(email=user_data.email, password=user_data.password))
-    return tokens
+    return auth_service.register_user(user_data)
 
 
 @router.post(
@@ -143,7 +141,7 @@ def google_auth(
     summary="Refresh access token",
 )
 def refresh_token(
-    refresh_token: str,
+    req: dict = Body(...),
     auth_service: AuthService = Depends(get_auth_service),
 ):
     """
@@ -153,6 +151,12 @@ def refresh_token(
 
     Returns a new access/refresh token pair.
     """
+    refresh_token = req.get("refresh_token")
+    if not refresh_token:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="refresh_token is required",
+        )
     token_data = auth_service.decode_token(refresh_token)
     if token_data is None:
         raise HTTPException(
