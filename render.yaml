@@ -42,3 +42,12 @@ services:
       # Optional: only needed for a custom (non-*.vercel.app) frontend domain.
       - key: CORS_ORIGINS
         sync: false
+      # --- Telegram bot (optional) ---
+      # 1. Create a bot with @BotFather in Telegram and copy its token.
+      # 2. Paste the token into TELEGRAM_BOT_TOKEN (secret) in the dashboard.
+      # The webhook below auto-registers on startup; leave the token unset to
+      # keep Telegram disabled (the app shows "not connected" until it's set).
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_WEBHOOK_URL
+        value: https://ilm-ai-api.onrender.com/api/v1/telegram/webhook
