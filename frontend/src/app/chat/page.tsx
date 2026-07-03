@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { History, Mic, Plus, Trash2 } from 'lucide-react';
+import { FileText, History, Loader2, Mic, Paperclip, Plus, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { Card } from '@/components/ui';
@@ -36,7 +36,10 @@ export default function ChatPage() {
   const [transcribing, setTranscribing] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [scopedDoc, setScopedDoc] = useState<{ id: number; title: string } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const discardRecordingRef = useRef(false);
@@ -103,6 +106,8 @@ export default function ChatPage() {
       setMessages(msgs);
       setConversationId(id);
       setShowHistory(false);
+      setScopedDoc(null);
+      setSelectedDocIds([]);
     } catch {}
   };
 
@@ -110,6 +115,8 @@ export default function ChatPage() {
     setMessages([]);
     setConversationId(null);
     setShowHistory(false);
+    setScopedDoc(null);
+    setSelectedDocIds([]);
   };
 
   const removeConversation = async (id: number, e: React.MouseEvent) => {
@@ -178,6 +185,41 @@ export default function ChatPage() {
   };
 
   const handleSend = () => sendMessage(input);
+
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setVoiceError(null);
+    setUploading(true);
+    try {
+      const doc = (await api.uploadDocument(file, file.name)) as {
+        id: number;
+        title?: string;
+        original_filename?: string;
+      };
+      const title = doc.title || doc.original_filename || file.name;
+      setDocuments((prev) => [{ id: doc.id, title }, ...prev.filter((d) => d.id !== doc.id)]);
+      setScopedDoc({ id: doc.id, title });
+      setSelectedDocIds([doc.id]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: `Attached **${title}**. I'll answer only from this file — ask me anything about it.`,
+        },
+      ]);
+    } catch (err) {
+      setVoiceError(err instanceof Error ? err.message : 'Failed to upload the file.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const clearScope = () => {
+    setScopedDoc(null);
+    setSelectedDocIds([]);
+  };
 
   const startRecording = async () => {
     if (recording || transcribing || loading) return;
@@ -279,9 +321,19 @@ export default function ChatPage() {
             <option value="ru">Русский</option>
           </select>
           <div className="flex-1" />
-          <div className="hidden text-sm text-muted-foreground sm:block">
-            {documents.length > 0 ? `${documents.length} documents available` : 'No documents yet'}
-          </div>
+          {scopedDoc ? (
+            <div className="flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+              <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="max-w-[150px] truncate">{scopedDoc.title}</span>
+              <button onClick={clearScope} aria-label="Use all documents" className="hover:text-primary/70">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="hidden text-sm text-muted-foreground sm:block">
+              {documents.length > 0 ? `${documents.length} documents available` : 'No documents yet'}
+            </div>
+          )}
 
           {showHistory && (
             <div className="absolute left-3 right-3 top-full z-20 mt-2 max-h-80 overflow-y-auto rounded-lg border bg-card p-2 shadow-lg">
@@ -392,7 +444,26 @@ export default function ChatPage() {
           {voiceError && (
             <p className="mb-2 text-xs text-destructive">{voiceError}</p>
           )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.docx,.txt,.md"
+            className="hidden"
+            onChange={handleUpload}
+          />
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={loading || uploading || recording || transcribing}
+              title="Attach a file to chat about"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground disabled:opacity-50"
+            >
+              {uploading ? (
+                <Loader2 className="h-5 w-5 animate-spin" aria-label="Uploading file" />
+              ) : (
+                <Paperclip className="h-5 w-5" aria-label="Attach a file" />
+              )}
+            </button>
             {recording ? (
               <div className="flex flex-1 items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3">
                 <span className="h-3 w-3 animate-pulse rounded-full bg-destructive" />
@@ -414,7 +485,13 @@ export default function ChatPage() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                placeholder={transcribing ? 'Transcribing your voice message…' : 'Ask a question about your documents...'}
+                placeholder={
+                  transcribing
+                    ? 'Transcribing your voice message…'
+                    : scopedDoc
+                    ? `Ask about ${scopedDoc.title}…`
+                    : 'Ask a question about your documents...'
+                }
                 disabled={transcribing}
                 className="h-12 flex-1 rounded-lg border bg-background px-4 text-sm outline-none ring-primary/40 focus:ring-2 disabled:opacity-60"
               />
