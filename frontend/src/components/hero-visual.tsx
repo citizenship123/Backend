@@ -1,87 +1,103 @@
-import { BookOpenCheck, Brain, CalendarDays, MessageSquareText } from 'lucide-react';
+import { BookOpenCheck, Brain, CalendarDays, MessageSquareText, Mic, Send } from 'lucide-react';
 import { AnimatedLogo } from '@/components/logo';
 
 const CHIPS = [
-  { label: 'Cited answers', Icon: MessageSquareText, pos: 'left-1 top-10', delay: '0s' },
-  { label: 'Adaptive quizzes', Icon: BookOpenCheck, pos: 'right-0 top-24', delay: '1.1s' },
-  { label: 'Knowledge gaps', Icon: Brain, pos: 'bottom-24 left-0', delay: '2s' },
-  { label: 'Study plans', Icon: CalendarDays, pos: 'bottom-10 right-6', delay: '2.9s' },
+  { label: 'Cited answers', Icon: MessageSquareText, pos: 'left-0 top-12', delay: '0s' },
+  { label: 'Voice questions', Icon: Mic, pos: 'left-1/2 -translate-x-1/2 top-0', delay: '0.6s' },
+  { label: 'Adaptive quizzes', Icon: BookOpenCheck, pos: 'right-0 top-16', delay: '1.2s' },
+  { label: 'Study plans', Icon: CalendarDays, pos: 'right-2 bottom-14', delay: '1.8s' },
+  { label: 'Telegram reminders', Icon: Send, pos: 'left-1/2 -translate-x-1/2 bottom-0', delay: '2.4s' },
+  { label: 'Knowledge gaps', Icon: Brain, pos: 'left-2 bottom-20', delay: '3s' },
 ];
 
 const TWINKLES = [
-  'left-[20%] top-[28%] h-1.5 w-1.5 bg-primary/60',
-  'right-[22%] top-[40%] h-1 w-1 bg-teal-400/70',
-  'left-[30%] bottom-[26%] h-1 w-1 bg-primary/50',
-  'right-[28%] bottom-[34%] h-1.5 w-1.5 bg-teal-400/60',
+  'left-[18%] top-[26%] h-1.5 w-1.5 bg-primary/60',
+  'right-[20%] top-[38%] h-1 w-1 bg-teal-400/70',
+  'left-[28%] bottom-[24%] h-1 w-1 bg-primary/50',
+  'right-[26%] bottom-[32%] h-1.5 w-1.5 bg-teal-400/60',
+  'left-[44%] top-[16%] h-1 w-1 bg-teal-400/60',
 ];
 
 /**
- * Decorative landing-hero visual — the mascot as an animated centrepiece over a
- * rich, layered backdrop: dot-grid texture, drifting colour glows, concentric
- * orbit rings with travelling dots, a halo, floating icon chips, and twinkles.
- * Purely visual; all motion respects prefers-reduced-motion.
+ * Rich decorative landing-hero visual: the mascot centrepiece over a rotating
+ * gradient colour wash, dot-grid texture, drifting glows, three concentric
+ * orbit rings with travelling dots, a pulsing halo, floating icon chips, and
+ * twinkles. Purely visual; all motion respects prefers-reduced-motion.
  */
 export function HeroVisual() {
   return (
-    <div className="relative flex min-h-[460px] items-center justify-center overflow-hidden lg:min-h-[560px]">
+    <div className="relative flex min-h-[480px] items-center justify-center overflow-hidden lg:min-h-[600px]">
       <style>{`
-        @keyframes hvA { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(28px,-24px) scale(1.15); } }
-        @keyframes hvB { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-30px,22px) scale(1.12); } }
+        @keyframes hvA { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(30px,-26px) scale(1.15); } }
+        @keyframes hvB { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-32px,24px) scale(1.12); } }
         @keyframes hvSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         @keyframes hvSpinR { from { transform: rotate(0deg); } to { transform: rotate(-360deg); } }
         @keyframes hvChip { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
-        @keyframes hvTwinkle { 0%,100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.2); } }
-        @keyframes hvHalo { 0%,100% { opacity: .5; transform: scale(.95); } 50% { opacity: .85; transform: scale(1.08); } }
+        @keyframes hvTwinkle { 0%,100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.25); } }
+        @keyframes hvHalo { 0%,100% { opacity: .5; transform: scale(.95); } 50% { opacity: .9; transform: scale(1.1); } }
         .hv-a { animation: hvA 15s ease-in-out infinite; }
         .hv-b { animation: hvB 18s ease-in-out infinite; }
-        .hv-cw { animation: hvSpin 24s linear infinite; }
-        .hv-ccw { animation: hvSpinR 32s linear infinite; }
+        .hv-wash { animation: hvSpin 46s linear infinite; }
+        .hv-cw { animation: hvSpin 22s linear infinite; }
+        .hv-cw2 { animation: hvSpin 34s linear infinite; }
+        .hv-ccw { animation: hvSpinR 30s linear infinite; }
         .hv-chip { animation: hvChip 6s ease-in-out infinite; }
         .hv-tw { animation: hvTwinkle 3.5s ease-in-out infinite; }
         .hv-halo { animation: hvHalo 6s ease-in-out infinite; }
         .hv-grid {
           background-image: radial-gradient(circle at center, hsl(var(--border)) 1px, transparent 1.4px);
           background-size: 26px 26px;
-          -webkit-mask-image: radial-gradient(ellipse at center, #000 28%, transparent 72%);
-          mask-image: radial-gradient(ellipse at center, #000 28%, transparent 72%);
+          -webkit-mask-image: radial-gradient(ellipse at center, #000 26%, transparent 74%);
+          mask-image: radial-gradient(ellipse at center, #000 26%, transparent 74%);
           opacity: .55;
         }
         @media (prefers-reduced-motion: reduce) {
-          .hv-a,.hv-b,.hv-cw,.hv-ccw,.hv-chip,.hv-tw,.hv-halo { animation: none; }
+          .hv-a,.hv-b,.hv-wash,.hv-cw,.hv-cw2,.hv-ccw,.hv-chip,.hv-tw,.hv-halo { animation: none; }
         }
       `}</style>
 
-      {/* Textured dot grid + drifting colour glows */}
+      {/* Rotating gradient colour wash + dot-grid texture + drifting glows */}
+      <div
+        className="hv-wash absolute h-[540px] w-[540px] rounded-full blur-[90px]"
+        style={{
+          opacity: 0.5,
+          background:
+            'conic-gradient(from 0deg, hsl(var(--primary) / 0.55), rgb(20 184 166 / 0.45), hsl(var(--primary) / 0.4), rgb(20 184 166 / 0.5), hsl(var(--primary) / 0.55))',
+        }}
+        aria-hidden="true"
+      />
       <div className="hv-grid absolute inset-0" aria-hidden="true" />
-      <div className="absolute h-[420px] w-[420px] rounded-full bg-primary/15 blur-[110px]" aria-hidden="true" />
-      <div className="hv-a absolute left-[8%] top-[8%] h-56 w-56 rounded-full bg-primary/30 blur-3xl" aria-hidden="true" />
-      <div className="hv-b absolute bottom-[8%] right-[6%] h-64 w-64 rounded-full bg-teal-500/25 blur-3xl" aria-hidden="true" />
+      <div className="hv-a absolute left-[6%] top-[8%] h-56 w-56 rounded-full bg-primary/30 blur-3xl" aria-hidden="true" />
+      <div className="hv-b absolute bottom-[8%] right-[4%] h-64 w-64 rounded-full bg-teal-500/25 blur-3xl" aria-hidden="true" />
 
       {/* Concentric rings + travelling dots */}
-      <div className="absolute h-[420px] w-[420px] rounded-full border border-border/40" aria-hidden="true" />
-      <div className="hv-cw absolute h-[420px] w-[420px]" aria-hidden="true">
+      <div className="absolute h-[500px] w-[500px] rounded-full border border-border/40" aria-hidden="true" />
+      <div className="hv-cw absolute h-[500px] w-[500px]" aria-hidden="true">
         <span className="absolute left-1/2 top-0 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-primary shadow-[0_0_14px_2px] shadow-primary/70" />
       </div>
-      <div className="absolute h-[300px] w-[300px] rounded-full border border-dashed border-border/60" aria-hidden="true" />
-      <div className="hv-ccw absolute h-[300px] w-[300px]" aria-hidden="true">
+      <div className="absolute h-[390px] w-[390px] rounded-full border border-dashed border-border/60" aria-hidden="true" />
+      <div className="hv-ccw absolute h-[390px] w-[390px]" aria-hidden="true">
         <span className="absolute left-1/2 top-0 h-2 w-2 -translate-x-1/2 rounded-full bg-teal-400 shadow-[0_0_12px_2px] shadow-teal-400/70" />
       </div>
-      <div className="absolute h-[210px] w-[210px] rounded-full border border-border/50" aria-hidden="true" />
+      <div className="absolute h-[290px] w-[290px] rounded-full border border-border/50" aria-hidden="true" />
+      <div className="hv-cw2 absolute h-[290px] w-[290px]" aria-hidden="true">
+        <span className="absolute left-1/2 top-0 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-primary/80 shadow-[0_0_10px_1px] shadow-primary/60" />
+      </div>
 
       {/* Twinkling accents */}
       {TWINKLES.map((t, i) => (
-        <span key={i} className={`hv-tw absolute rounded-full ${t}`} style={{ animationDelay: `${i * 0.8}s` }} aria-hidden="true" />
+        <span key={i} className={`hv-tw absolute rounded-full ${t}`} style={{ animationDelay: `${i * 0.7}s` }} aria-hidden="true" />
       ))}
 
       {/* Mascot halo + centrepiece */}
-      <div className="hv-halo absolute h-[200px] w-[200px] rounded-[2.5rem] bg-primary/25 blur-2xl" aria-hidden="true" />
-      <AnimatedLogo size={168} />
+      <div className="hv-halo absolute h-[224px] w-[224px] rounded-[2.75rem] bg-primary/25 blur-2xl" aria-hidden="true" />
+      <AnimatedLogo size={200} />
 
       {/* Floating icon chips */}
       {CHIPS.map(({ label, Icon, pos, delay }) => (
         <span
           key={label}
-          className={`hv-chip absolute ${pos} inline-flex items-center gap-1.5 rounded-full border bg-card/85 px-3 py-1.5 text-xs font-medium text-foreground shadow-lg shadow-black/10 backdrop-blur`}
+          className={`hv-chip absolute ${pos} inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border bg-card/85 px-3 py-1.5 text-xs font-medium text-foreground shadow-lg shadow-black/10 backdrop-blur`}
           style={{ animationDelay: delay }}
         >
           <Icon className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
