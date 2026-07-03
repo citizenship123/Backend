@@ -97,10 +97,10 @@ export function HeroVisual() {
       {CHIPS.map(({ label, Icon, pos, delay }) => (
         <span
           key={label}
-          className={`hv-chip absolute ${pos} inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border bg-card/85 px-3 py-1.5 text-xs font-medium text-foreground shadow-lg shadow-black/10 backdrop-blur`}
+          className={`hv-chip absolute ${pos} inline-flex items-center gap-2 whitespace-nowrap rounded-full border bg-card/90 px-4 py-2.5 text-sm font-medium text-foreground shadow-lg shadow-black/10 backdrop-blur`}
           style={{ animationDelay: delay }}
         >
-          <Icon className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+          <Icon className="h-4 w-4 text-primary" aria-hidden="true" />
           {label}
         </span>
       ))}
