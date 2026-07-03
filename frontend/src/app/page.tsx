@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { HeroMockup } from "@/components/hero-mockup";
 import {
   ArrowRight,
   BookOpenCheck,
-  Bot,
   CalendarDays,
   CheckCircle2,
   FileText,
   MessageSquareText,
-  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 
@@ -112,78 +111,7 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="min-h-[520px] rounded-lg border border-border bg-card p-3 shadow-xl shadow-black/5">
-          <div className="flex h-full flex-col overflow-hidden rounded-md border border-border bg-muted/30">
-            <div className="flex h-12 items-center justify-between border-b border-border bg-background px-4">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
-                <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-                <span className="h-2.5 w-2.5 rounded-full bg-teal-500" />
-              </div>
-              <div className="text-xs font-medium text-muted-foreground">Learning workspace</div>
-            </div>
-            <div className="grid flex-1 gap-0 md:grid-cols-[210px_1fr]">
-              <aside className="hidden border-r border-border bg-background p-4 md:block">
-                <div className="mb-5 text-xs font-semibold uppercase text-muted-foreground">Today</div>
-                {["Read: Chapter 2", "Quiz: core ideas", "Review weak terms"].map((item, index) => (
-                  <div key={item} className="mb-3 rounded-md border border-border bg-muted/40 p-3">
-                    <div className="text-xs font-semibold text-muted-foreground">0{index + 1}</div>
-                    <div className="mt-1 text-sm font-medium text-foreground">{item}</div>
-                  </div>
-                ))}
-              </aside>
-              <div className="space-y-4 p-4">
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {[
-                    ["Documents", "12"],
-                    ["Quiz score", "82%"],
-                    ["Plan", "Day 8"],
-                  ].map(([label, value]) => (
-                    <div key={label} className="rounded-md border border-border bg-background p-4">
-                      <div className="text-xs font-medium text-muted-foreground">{label}</div>
-                      <div className="mt-2 text-2xl font-semibold text-foreground">{value}</div>
-                    </div>
-                  ))}
-                </div>
-                <div className="rounded-md border border-border bg-background p-4">
-                  <div className="mb-3 flex items-center justify-between">
-                    <div>
-                      <div className="text-sm font-semibold text-foreground">Companion answer</div>
-                      <div className="text-xs text-muted-foreground">Grounded in uploaded material</div>
-                    </div>
-                    <Bot className="h-5 w-5 text-primary" />
-                  </div>
-                  <p className="text-sm leading-6 text-muted-foreground">
-                    The section explains that supervised learning uses labeled examples to map inputs to outputs.
-                    Review source [2] before practicing the next quiz.
-                  </p>
-                  <div className="mt-4 rounded-md bg-primary/10 p-3 text-xs text-primary">
-                    [2] Machine Learning Notes, page 4
-                  </div>
-                </div>
-                <div className="rounded-md border border-border bg-background p-4">
-                  <div className="mb-3 flex items-center justify-between">
-                    <div className="text-sm font-semibold text-foreground">Knowledge gaps</div>
-                    <ShieldCheck className="h-5 w-5 text-teal-500" />
-                  </div>
-                  <div className="space-y-3">
-                    {["Model evaluation", "Overfitting", "Feature scaling"].map((gap, index) => (
-                      <div key={gap} className="grid grid-cols-[1fr_96px] items-center gap-3">
-                        <span className="text-sm text-muted-foreground">{gap}</span>
-                        <div className="h-2 rounded-full bg-muted">
-                          <div
-                            className="h-2 rounded-full bg-teal-500"
-                            style={{ width: `${[74, 48, 62][index]}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <HeroMockup />
       </section>
 
       <section className="border-y border-border bg-background/70">
