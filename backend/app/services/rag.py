@@ -603,13 +603,23 @@ not contain the answer, say so clearly instead of guessing."""
         ):
             return True
         words = re.findall(r"[a-zа-яё']+", q)
-        has_this = any(t in words for t in ("this", "it", "bu", "это", "этот", "эту"))
+        if not words or len(words) > 6:
+            return False
         meta = any(
             m in q
-            for m in ("what", "about", "tell", "nima", "haqida", "что", "о чём", "о чем", "опиши", "расскажи")
+            for m in ("what", "about", "tell", "describe", "nima", "haqida", "что", "о чём", "о чем", "опиши", "расскажи")
         )
-        doc = any(d in q for d in ("file", "document", "doc", "pdf", "paper", "text", "hujjat", "fayl", "документ", "файл"))
-        return has_this and meta and (len(words) <= 6 or doc)
+        doc = any(
+            d in words
+            for d in (
+                "file", "document", "doc", "pdf", "paper", "text", "report", "material",
+                "notes", "book", "article", "hujjat", "fayl", "hisobot", "kitob",
+                "документ", "файл", "отчёт", "отчет", "статья", "книга",
+            )
+        )
+        has_this = any(t in words for t in ("this", "it", "bu", "это", "этот", "эту"))
+        # Short "what is [the] file about?" / "what is this?" → summarise the doc.
+        return meta and (doc or has_this)
 
     def _get_overview_chunks(
         self, user_id: int, document_ids: Optional[List[int]], limit: int = 10
