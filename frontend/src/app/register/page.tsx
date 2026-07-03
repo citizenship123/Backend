@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail, UserRound } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { AppLogo, AnimatedLogo } from '@/components/logo';
 import { api } from '@/lib/api';
 
 const HIGHLIGHTS = [
@@ -14,11 +15,7 @@ const HIGHLIGHTS = [
 ];
 
 function BrandMark() {
-  return (
-    <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-primary font-serif text-xl font-semibold text-primary-foreground shadow-sm">
-      I
-    </span>
-  );
+  return <AppLogo size={40} />;
 }
 
 export default function RegisterPage() {
@@ -76,6 +73,7 @@ export default function RegisterPage() {
           </Link>
 
           <div>
+            <AnimatedLogo className="mb-8" size={132} />
             <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
               Build a private study workspace around your own sources.
             </h1>
