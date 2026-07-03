@@ -9,6 +9,7 @@ import {
   Brain,
   CalendarCheck2,
   CheckCircle2,
+  MessageSquareText,
   Quote,
   Sparkles,
   Target,
@@ -210,6 +211,27 @@ function GapCard({ gap }: { gap: KnowledgeGap }) {
               </span>
             ))}
           </div>
+        </div>
+      )}
+
+      {!gap.is_resolved && (
+        <div className="mt-4 flex flex-wrap gap-2 border-t pt-4">
+          <Link
+            href={`/quizzes/generate?topic=${encodeURIComponent(gap.topic)}`}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
+          >
+            <BookOpenCheck className="h-4 w-4" aria-hidden />
+            Practice this
+          </Link>
+          <Link
+            href={`/chat?q=${encodeURIComponent(
+              `I'm weak on "${gap.topic}". Explain the key ideas simply, then check my understanding with a couple of questions.`
+            )}`}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm font-semibold text-foreground shadow-sm transition hover:bg-accent"
+          >
+            <MessageSquareText className="h-4 w-4" aria-hidden />
+            Explain in chat
+          </Link>
         </div>
       )}
 

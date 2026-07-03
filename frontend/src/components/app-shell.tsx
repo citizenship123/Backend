@@ -27,15 +27,34 @@ import { api, User } from '@/lib/api';
 // the paywall once there are enough users.
 const SHOW_UPGRADE = false;
 
-const NAV = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/chat', label: 'AI Companion', icon: MessageSquareText },
-  { href: '/documents', label: 'Documents', icon: FileText },
-  { href: '/quizzes/generate', label: 'Quizzes', icon: BookOpenCheck },
-  { href: '/learning-plans', label: 'Learning Plan', icon: CalendarDays },
-  { href: '/gaps', label: 'Gaps Report', icon: Brain },
-  { href: '/profile', label: 'Profile', icon: BarChart3 },
-  { href: '/settings/telegram', label: 'Telegram', icon: Send },
+// Grouped so the sidebar reads as a hierarchy instead of eight equal links:
+// the daily drivers on top, the study loop in the middle, account last.
+const NAV_GROUPS: {
+  label?: string;
+  items: { href: string; label: string; icon: typeof LayoutDashboard }[];
+}[] = [
+  {
+    items: [
+      { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { href: '/chat', label: 'AI Companion', icon: MessageSquareText },
+    ],
+  },
+  {
+    label: 'Study',
+    items: [
+      { href: '/documents', label: 'Documents', icon: FileText },
+      { href: '/quizzes/generate', label: 'Quizzes', icon: BookOpenCheck },
+      { href: '/learning-plans', label: 'Learning Plan', icon: CalendarDays },
+      { href: '/gaps', label: 'Gaps Report', icon: Brain },
+    ],
+  },
+  {
+    label: 'Account',
+    items: [
+      { href: '/profile', label: 'Profile', icon: BarChart3 },
+      { href: '/settings/telegram', label: 'Telegram', icon: Send },
+    ],
+  },
 ];
 
 const MOBILE_NAV = [
@@ -93,24 +112,35 @@ export function AppShell({
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-1">
-      {NAV.map(({ href, label, icon: Icon }) => {
-        const active = isActive(pathname, href);
-        return (
-          <Link
-            key={href}
-            href={href}
-            onClick={() => setDrawerOpen(false)}
-            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-              active
-                ? 'bg-primary/10 text-primary'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-            }`}
-          >
-            <Icon className="h-4 w-4 shrink-0" />
-            {label}
-          </Link>
-        );
-      })}
+      {NAV_GROUPS.map((group, gi) => (
+        <div key={group.label ?? gi} className={gi > 0 ? 'mt-4' : ''}>
+          {group.label && (
+            <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground/60">
+              {group.label}
+            </p>
+          )}
+          <div className="flex flex-col gap-1">
+            {group.items.map(({ href, label, icon: Icon }) => {
+              const active = isActive(pathname, href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => setDrawerOpen(false)}
+                  className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                    active
+                      ? 'bg-primary/10 text-primary'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
       {SHOW_UPGRADE && (
         <Link
           href="/pricing"

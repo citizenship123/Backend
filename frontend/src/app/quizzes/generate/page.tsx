@@ -38,21 +38,55 @@ export default function GenerateQuizPage() {
   const [language, setLanguage] = useState('en');
   const [questionTypes, setQuestionTypes] = useState<string[]>(['mcq', 'short_answer']);
   const [topic, setTopic] = useState('');
+  const [processingCount, setProcessingCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    // Deep-linked from a gap or the chat ("Practice this topic") — prefill the
+    // topic so the user can generate in one tap.
+    const topicParam = new URLSearchParams(window.location.search).get('topic');
+    if (topicParam) setTopic(topicParam);
+
     api
       .listDocuments({ limit: 100 })
       .then((docs: any) => {
-        const completed = (docs as DocumentSummary[]).filter((d) => d.status === 'completed');
+        const all = docs as DocumentSummary[];
+        const completed = all.filter((d) => d.status === 'completed');
         setDocuments(completed);
-        // Preselect when there is exactly one document — the common case
-        if (completed.length === 1) setSelectedDocIds([completed[0].id]);
+        setProcessingCount(
+          all.filter((d) => d.status === 'pending' || d.status === 'processing').length
+        );
+        if (topicParam && completed.length > 0) {
+          // Topic-driven practice spans all the learner's material.
+          setSelectedDocIds(completed.map((d) => d.id));
+        } else if (completed.length === 1) {
+          // Preselect when there is exactly one document — the common case.
+          setSelectedDocIds([completed[0].id]);
+        }
       })
       .catch(() => setError('Could not load your documents. Refresh to try again.'))
       .finally(() => setDocumentsLoaded(true));
   }, []);
+
+  // While a document is still processing, poll so it becomes selectable the
+  // moment it's ready — no manual refresh needed.
+  useEffect(() => {
+    if (processingCount === 0) return;
+    const timer = setTimeout(() => {
+      api
+        .listDocuments({ limit: 100 })
+        .then((docs: any) => {
+          const all = docs as DocumentSummary[];
+          setDocuments(all.filter((d) => d.status === 'completed'));
+          setProcessingCount(
+            all.filter((d) => d.status === 'pending' || d.status === 'processing').length
+          );
+        })
+        .catch(() => {});
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [processingCount]);
 
   const toggleDoc = (id: number) => {
     setError('');
@@ -121,6 +155,15 @@ export default function GenerateQuizPage() {
               <div className="flex items-center gap-2 rounded-lg border px-4 py-6 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 Loading documents…
+              </div>
+            ) : documents.length === 0 && processingCount > 0 ? (
+              <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-4 py-8 text-center">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden="true" />
+                <p className="text-sm text-muted-foreground">
+                  Your document{processingCount === 1 ? ' is' : 's are'} still being prepared.
+                  This page will update on its own — quizzes unlock as soon as
+                  {processingCount === 1 ? ' it is' : ' they are'} ready.
+                </p>
               </div>
             ) : documents.length === 0 ? (
               <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-4 py-8 text-center">

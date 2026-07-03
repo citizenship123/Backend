@@ -146,6 +146,7 @@ export default function QuizRunPage() {
 
   if (showSummary && allAnswered && quiz) {
     const passed = scorePercent >= (quiz.passing_score ?? 70);
+    const wrongCount = questions.filter((q) => feedback[q.id] && !feedback[q.id].is_correct).length;
     return (
       <div className="min-h-screen bg-background text-foreground">
         <header className="border-b bg-card">
@@ -204,13 +205,23 @@ export default function QuizRunPage() {
             </div>
 
             <div className="mt-8 flex flex-wrap justify-center gap-2">
-              <Link
-                href="/quizzes/generate"
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
-              >
-                <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
-                Try another quiz
-              </Link>
+              {wrongCount > 0 ? (
+                <Link
+                  href={`/quizzes/generate?topic=${encodeURIComponent(quiz.title)}`}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
+                >
+                  <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
+                  Practice weak areas
+                </Link>
+              ) : (
+                <Link
+                  href="/quizzes/generate"
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
+                >
+                  <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
+                  Try another quiz
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={reviewWithChat}
@@ -219,6 +230,13 @@ export default function QuizRunPage() {
                 <MessageSquareText className="h-4 w-4" aria-hidden="true" />
                 Review with chat
               </button>
+              <Link
+                href="/gaps"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border bg-card px-4 text-sm font-semibold shadow-sm transition hover:bg-accent hover:text-accent-foreground"
+              >
+                <Trophy className="h-4 w-4" aria-hidden="true" />
+                View gaps report
+              </Link>
             </div>
           </div>
         </main>

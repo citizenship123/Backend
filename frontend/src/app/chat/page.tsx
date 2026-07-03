@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Check, Copy, FileText, History, Loader2, Mic, Paperclip, Plus, Square, Trash2, X } from 'lucide-react';
+import Link from 'next/link';
+import { BookOpenCheck, Check, Copy, FileText, History, Loader2, Mic, Paperclip, Plus, Square, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { Card } from '@/components/ui';
@@ -448,7 +449,18 @@ export default function ChatPage() {
                   </div>
                 )}
                 {msg.role === 'assistant' && msg.content && !(streaming && i === messages.length - 1) && (
-                  <div className="mt-2 flex justify-end">
+                  <div className="mt-2 flex justify-end gap-1">
+                    {messages[i - 1]?.role === 'user' && (
+                      <Link
+                        href={`/quizzes/generate?topic=${encodeURIComponent(
+                          messages[i - 1].content.slice(0, 100)
+                        )}`}
+                        title="Turn this into a quiz"
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+                      >
+                        <BookOpenCheck className="h-3.5 w-3.5" aria-hidden="true" /> Quiz me on this
+                      </Link>
+                    )}
                     <button
                       onClick={() => copyMessage(msg.content, i)}
                       title="Copy answer"
