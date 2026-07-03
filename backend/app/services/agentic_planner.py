@@ -569,8 +569,13 @@ class AgenticLearningPlanner:
                     {
                         "role": "system",
                         "content": (
-                            "You are an expert educational planner. Create detailed, realistic, "
-                            "and adaptive day-by-day learning plans. Output ONLY valid JSON."
+                            "You are an expert learning coach who designs realistic, motivating, "
+                            "day-by-day study plans. Sequence topics so each day builds on the last, "
+                            "prioritise the learner's weak areas, and tie activities to their actual "
+                            "materials when provided. Each day's activity durations must add up to the "
+                            "day's time budget. "
+                            "Respond with ONLY a valid JSON array — no prose, no explanation, and no "
+                            "Markdown code fences."
                         ),
                     },
                     {"role": "user", "content": prompt},
@@ -586,16 +591,40 @@ class AgenticLearningPlanner:
             raise RuntimeError(f"AI plan generation failed after {attempts} attempts: {error}")
 
         try:
-            plan_data = json.loads(result)
-            if isinstance(plan_data, list):
-                return [
-                    self._validate_plan_day(day, i + 1, context)
-                    for i, day in enumerate(plan_data[: context["total_days"]])
-                ]
-            else:
-                raise ValueError("Invalid response format: expected array")
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse AI response as JSON: {e}")
+            plan_days = self._coerce_plan_days(result)
+        except (json.JSONDecodeError, ValueError) as e:
+            raise ValueError(f"Failed to parse AI plan response: {e}")
+
+        return [
+            self._validate_plan_day(day, i + 1, context)
+            for i, day in enumerate(plan_days[: context["total_days"]])
+        ]
+
+    @staticmethod
+    def _coerce_plan_days(result: str) -> List[Dict]:
+        """Parse the model's plan output into a list of day dicts.
+
+        Robust to the two things models do even when told not to: wrapping the
+        JSON in ```json fences, and returning an object like {"days": [...]}
+        instead of a bare array.
+        """
+        text = (result or "").strip()
+        if text.startswith("```"):
+            # Drop the opening fence (``` or ```json) and the closing fence.
+            text = text.split("\n", 1)[-1] if "\n" in text else text
+            if text.endswith("```"):
+                text = text[: -3]
+            text = text.strip()
+
+        data = json.loads(text)
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict):
+            # Bare array is preferred, but accept the common object wrappers.
+            for key in ("days", "plan", "plan_days", "schedule", "learning_plan"):
+                if isinstance(data.get(key), list):
+                    return data[key]
+        raise ValueError("expected a JSON array of days")
 
     def _generate_with_template(self, context: Dict[str, Any], document_context: str) -> List[Dict]:
         """Generate plan using template-based approach (fallback)."""
@@ -954,7 +983,9 @@ class AgenticLearningPlanner:
         elif language == "ru":
             language_instruction = "Составьте план на русском языке."
 
-        prompt = f"""Create a detailed {total_days}-day learning plan.
+        daily_minutes = int(round(hours_per_day * 60))
+
+        prompt = f"""Create a {total_days}-day learning plan.
 
 {goal_info}
 {performance_info}
@@ -963,35 +994,33 @@ class AgenticLearningPlanner:
 {style_info}
 
 Requirements:
-- {hours_per_day} hours of study per day
-- Include variety: reading, practice, review, quizzes
-- Build progressively from basics to advanced
-- Include rest days every 6-7 days
-- Focus on weak areas identified above
-- Reference actual document content when possible
+- About {daily_minutes} minutes of study per day. Each day's activity durations must add up to roughly this budget.
+- Mix activity types (reading, practice, review, quizzes) and give each activity a specific, actionable description tied to a real topic or section — not "study the material".
+- Build progressively from fundamentals to advanced, so each day depends on earlier ones.
+- Prioritise the weak areas and knowledge gaps listed above.
+- Reference the actual materials below (by title/section) whenever relevant.
+- Include a lighter "rest"/review day roughly every 6–7 days.
 {language_instruction}
 
 Available Materials:
 {document_context}
 
-Output format (JSON array):
+Return ONLY a JSON array of day objects in exactly this shape (no prose, no code fences):
 [
   {{
     "day_number": 1,
-    "title": "Introduction to [Topic]",
-    "description": "Brief description",
+    "title": "Short title for the day",
+    "description": "One sentence on the day's focus",
     "activities": [
-      {{"type": "read", "duration": 30, "description": "Read chapter 1"}},
-      {{"type": "practice", "duration": 30, "description": "Complete exercises"}},
-      {{"type": "quiz", "duration": 15, "description": "Take a short quiz"}}
+      {{"type": "read", "duration": 30, "description": "Read section 1.2 on X"}},
+      {{"type": "practice", "duration": 20, "description": "Work through 5 problems on X"}},
+      {{"type": "quiz", "duration": 10, "description": "Short self-check quiz on X"}}
     ],
     "document_sections": {{"document_id": 1, "sections": ["Chapter 1"]}}
   }}
 ]
 
-Activity types: read, practice, review, quiz, video, project, rest
-
-Make the plan realistic and achievable with clear, actionable activities."""
+Valid activity "type" values: read, practice, review, quiz, video, project, rest."""
 
         return prompt
 
