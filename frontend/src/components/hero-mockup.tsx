@@ -60,12 +60,16 @@ export function HeroMockup() {
         @keyframes hmRise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
         .hm-rise { opacity: 0; animation: hmRise .6s cubic-bezier(.16,.84,.44,1) forwards; animation-delay: var(--d, 0ms); }
         .hm-bar > i { display: block; height: 100%; width: 0; border-radius: 9999px; transition: width 1.1s cubic-bezier(.16,.84,.44,1); transition-delay: var(--d, 400ms); }
+        @keyframes hmFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        .hm-float { animation: hmFloat 5s ease-in-out infinite; will-change: transform; }
         @media (prefers-reduced-motion: reduce) {
           .hm-rise { opacity: 1; animation: none; }
           .hm-bar > i { transition: none; }
+          .hm-float { animation: none; }
         }
       `}</style>
 
+      <div className="hm-float" style={preserve}>
       <div
         style={{
           ...preserve,
@@ -169,6 +173,7 @@ export function HeroMockup() {
             </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
