@@ -2,12 +2,12 @@ import { BookOpenCheck, Brain, CalendarDays, MessageSquareText, Mic, Send } from
 import { AnimatedLogo } from '@/components/logo';
 
 const CHIPS = [
-  { label: 'Cited answers', Icon: MessageSquareText, pos: 'left-0 top-12', delay: '0s' },
-  { label: 'Voice questions', Icon: Mic, pos: 'left-1/2 -translate-x-1/2 top-0', delay: '0.6s' },
-  { label: 'Adaptive quizzes', Icon: BookOpenCheck, pos: 'right-0 top-16', delay: '1.2s' },
-  { label: 'Study plans', Icon: CalendarDays, pos: 'right-2 bottom-14', delay: '1.8s' },
-  { label: 'Telegram reminders', Icon: Send, pos: 'left-1/2 -translate-x-1/2 bottom-0', delay: '2.4s' },
-  { label: 'Knowledge gaps', Icon: Brain, pos: 'left-2 bottom-20', delay: '3s' },
+  { label: 'Cited answers', Icon: MessageSquareText },
+  { label: 'Voice questions', Icon: Mic },
+  { label: 'Adaptive quizzes', Icon: BookOpenCheck },
+  { label: 'Study plans', Icon: CalendarDays },
+  { label: 'Telegram reminders', Icon: Send },
+  { label: 'Knowledge gaps', Icon: Brain },
 ];
 
 const TWINKLES = [
@@ -18,11 +18,15 @@ const TWINKLES = [
   'left-[44%] top-[16%] h-1 w-1 bg-teal-400/60',
 ];
 
+// Radius of the chip orbit and shared duration for the spin / counter-spin.
+const CHIP_R = 208;
+const ORBIT_MS = 46000;
+
 /**
- * Rich decorative landing-hero visual: the mascot centrepiece over a rotating
- * gradient colour wash, dot-grid texture, drifting glows, three concentric
- * orbit rings with travelling dots, a pulsing halo, floating icon chips, and
- * twinkles. Purely visual; all motion respects prefers-reduced-motion.
+ * Rich landing-hero visual: the mascot centrepiece with a rotating gradient
+ * colour wash, dot-grid texture, drifting glows, concentric rings with
+ * travelling dots, a halo, twinkles, and six icon chips that ORBIT the mascot
+ * (kept upright by a counter-rotation). Purely visual; motion-safe.
  */
 export function HeroVisual() {
   return (
@@ -32,7 +36,6 @@ export function HeroVisual() {
         @keyframes hvB { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-32px,24px) scale(1.12); } }
         @keyframes hvSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         @keyframes hvSpinR { from { transform: rotate(0deg); } to { transform: rotate(-360deg); } }
-        @keyframes hvChip { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
         @keyframes hvTwinkle { 0%,100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.25); } }
         @keyframes hvHalo { 0%,100% { opacity: .5; transform: scale(.95); } 50% { opacity: .9; transform: scale(1.1); } }
         .hv-a { animation: hvA 15s ease-in-out infinite; }
@@ -41,9 +44,10 @@ export function HeroVisual() {
         .hv-cw { animation: hvSpin 22s linear infinite; }
         .hv-cw2 { animation: hvSpin 34s linear infinite; }
         .hv-ccw { animation: hvSpinR 30s linear infinite; }
-        .hv-chip { animation: hvChip 6s ease-in-out infinite; }
         .hv-tw { animation: hvTwinkle 3.5s ease-in-out infinite; }
         .hv-halo { animation: hvHalo 6s ease-in-out infinite; }
+        .hv-orbit { animation: hvSpin ${ORBIT_MS}ms linear infinite; }
+        .hv-orbit-counter { animation: hvSpinR ${ORBIT_MS}ms linear infinite; }
         .hv-grid {
           background-image: radial-gradient(circle at center, hsl(var(--border)) 1px, transparent 1.4px);
           background-size: 26px 26px;
@@ -52,7 +56,7 @@ export function HeroVisual() {
           opacity: .55;
         }
         @media (prefers-reduced-motion: reduce) {
-          .hv-a,.hv-b,.hv-wash,.hv-cw,.hv-cw2,.hv-ccw,.hv-chip,.hv-tw,.hv-halo { animation: none; }
+          .hv-a,.hv-b,.hv-wash,.hv-cw,.hv-cw2,.hv-ccw,.hv-tw,.hv-halo,.hv-orbit,.hv-orbit-counter { animation: none; }
         }
       `}</style>
 
@@ -80,9 +84,6 @@ export function HeroVisual() {
         <span className="absolute left-1/2 top-0 h-2 w-2 -translate-x-1/2 rounded-full bg-teal-400 shadow-[0_0_12px_2px] shadow-teal-400/70" />
       </div>
       <div className="absolute h-[290px] w-[290px] rounded-full border border-border/50" aria-hidden="true" />
-      <div className="hv-cw2 absolute h-[290px] w-[290px]" aria-hidden="true">
-        <span className="absolute left-1/2 top-0 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-primary/80 shadow-[0_0_10px_1px] shadow-primary/60" />
-      </div>
 
       {/* Twinkling accents */}
       {TWINKLES.map((t, i) => (
@@ -93,17 +94,25 @@ export function HeroVisual() {
       <div className="hv-halo absolute h-[224px] w-[224px] rounded-[2.75rem] bg-primary/25 blur-2xl" aria-hidden="true" />
       <AnimatedLogo size={200} />
 
-      {/* Floating icon chips */}
-      {CHIPS.map(({ label, Icon, pos, delay }) => (
-        <span
-          key={label}
-          className={`hv-chip absolute ${pos} inline-flex items-center gap-2 whitespace-nowrap rounded-full border bg-card/90 px-4 py-2.5 text-sm font-medium text-foreground shadow-lg shadow-black/10 backdrop-blur`}
-          style={{ animationDelay: delay }}
-        >
-          <Icon className="h-4 w-4 text-primary" aria-hidden="true" />
-          {label}
-        </span>
-      ))}
+      {/* Orbiting icon chips — the group spins; each chip counter-spins to stay upright */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
+        <div className="relative" style={{ width: CHIP_R * 2, height: CHIP_R * 2 }}>
+          <div className="hv-orbit absolute inset-0">
+            {CHIPS.map(({ label, Icon }, i) => (
+              <div key={label} className="absolute inset-0" style={{ transform: `rotate(${i * 60}deg)` }}>
+                <div className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2">
+                  <div style={{ transform: `rotate(${-i * 60}deg)` }}>
+                    <span className="hv-orbit-counter inline-flex items-center gap-2 whitespace-nowrap rounded-full border bg-card/90 px-4 py-2.5 text-sm font-medium text-foreground shadow-lg shadow-black/10 backdrop-blur">
+                      <Icon className="h-4 w-4 text-primary" aria-hidden="true" />
+                      {label}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
