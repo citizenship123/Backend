@@ -25,6 +25,31 @@ from ..models.user import User
 
 logger = logging.getLogger(__name__)
 
+# Tokens for spotting greetings / small talk (so "hi" doesn't trigger a document
+# dump) and genuine questions (which are never small talk).
+_GREETING_TOKENS = frozenset(
+    {
+        "hi", "hii", "hello", "helo", "hey", "heyy", "hiya", "howdy", "yo", "sup",
+        "salom", "assalom", "assalomu", "alaykum", "salaam", "salam",
+        "privet", "привет", "здравствуйте", "здравствуй", "прив", "здорово", "здарова",
+        "hola", "namaste", "hallo", "ciao", "bonjour", "selam",
+        "thanks", "thank", "thankyou", "thx", "ty", "rahmat", "raxmat", "spasibo",
+        "спасибо", "gracias",
+        "ok", "okay", "okey", "cool", "nice", "great", "good", "fine", "bye",
+        "goodbye", "cheers",
+    }
+)
+_QUESTION_TOKENS = frozenset(
+    {
+        "what", "why", "how", "who", "when", "where", "which", "whom", "whose",
+        "can", "could", "do", "does", "did", "is", "are", "should", "would",
+        "explain", "define", "list", "summarize", "summarise", "describe", "compare", "tell",
+        "nima", "nega", "qanday", "qanaqa", "kim", "qachon", "qayer", "qaysi", "tushuntir", "ayt",
+        "что", "почему", "как", "кто", "когда", "где", "какой", "какая", "какие",
+        "объясни", "расскажи",
+    }
+)
+
 
 class RAGService:
     """Service for RAG-based document Q&A."""
@@ -438,6 +463,129 @@ not contain the answer, say so clearly instead of guessing."""
             "tokens_used": tokens_used,
         }
 
+    def _is_smalltalk(self, query: str) -> bool:
+        """
+        True when the message is a greeting / thanks / acknowledgement rather than
+        a question about the material — so we answer conversationally instead of
+        retrieving and dumping documents. Anything containing a question word or a
+        "?" is never treated as small talk.
+        """
+        q = (query or "").strip().lower()
+        if not q:
+            return True
+        words = re.findall(r"[a-zа-яё']+", q)
+        if not words:
+            return True
+        if q.endswith("?") or any(w in _QUESTION_TOKENS for w in words):
+            return False
+        # Short message dominated by greeting / thanks / acknowledgement tokens.
+        return len(words) <= 4 and any(w in _GREETING_TOKENS for w in words)
+
+    def _load_history(self, conversation_id: Optional[int], user_id: int) -> Optional[List[Dict]]:
+        """Load the last few messages of a conversation as chat history."""
+        if not conversation_id:
+            return None
+        conversation = (
+            self.db.query(Conversation)
+            .filter(Conversation.id == conversation_id, Conversation.user_id == user_id)
+            .first()
+        )
+        if not conversation:
+            return None
+        recent_messages = (
+            self.db.query(Message)
+            .filter(Message.conversation_id == conversation.id)
+            .order_by(Message.created_at.desc())
+            .limit(6)
+            .all()
+        )
+        return [
+            {"role": m.role.value, "content": m.content} for m in reversed(recent_messages)
+        ]
+
+    def _conversational_system_prompt(self, language: str) -> str:
+        prompt = (
+            "You are Ilm AI, a warm, concise study companion. The user has greeted you "
+            "or made small talk — this is NOT a question about their documents. Reply in "
+            "one or two friendly sentences and invite them to ask about their uploaded "
+            "materials. Do NOT mention, quote, summarize, or cite any documents or sources."
+        )
+        if language == "uz":
+            prompt += " Reply in Uzbek."
+        elif language == "ru":
+            prompt += " Reply in Russian."
+        return prompt
+
+    def _canned_greeting(self, language: str) -> str:
+        if language == "uz":
+            return "Salom! Yuklagan materiallaringiz bo'yicha istalgan savolni bering."
+        if language == "ru":
+            return "Здравствуйте! Задайте любой вопрос по вашим материалам."
+        return "Hi! Ask me anything about your uploaded materials."
+
+    def _conversational_result(self, answer: str, model: str = "", tokens: int = 0) -> Dict:
+        return {
+            "answer": answer,
+            "sources": [],
+            "citations": [],
+            "confidence": "n/a",
+            "model": model,
+            "tokens_used": tokens,
+        }
+
+    async def _conversational_stream(
+        self, query: str, conversation_history: Optional[List[Dict]], language: str
+    ) -> AsyncGenerator[Dict, None]:
+        """Friendly, source-free reply for greetings / small talk."""
+        if not self.api_key:
+            text = self._canned_greeting(language)
+            yield {"type": "delta", "text": text}
+            yield {"type": "done", **self._conversational_result(text, "local")}
+            return
+
+        messages = [{"role": "system", "content": self._conversational_system_prompt(language)}]
+        if conversation_history:
+            messages.extend(conversation_history[-6:])
+        messages.append({"role": "user", "content": query})
+
+        answer = ""
+        tokens_used = 0
+        try:
+            async for event in stream_chat_completion(
+                messages, temperature=0.6, max_tokens=200, timeout=30.0
+            ):
+                if event["type"] == "delta":
+                    answer += event["text"]
+                    yield event
+                elif event["type"] == "usage":
+                    tokens_used = event["total_tokens"]
+        except Exception:
+            logger.exception("Conversational stream failed; using canned greeting")
+            if not answer:
+                answer = self._canned_greeting(language)
+                yield {"type": "delta", "text": answer}
+
+        yield {"type": "done", **self._conversational_result(answer, self.model, tokens_used)}
+
+    def _generate_conversational(
+        self, query: str, conversation_history: Optional[List[Dict]], language: str
+    ) -> Dict:
+        """Non-streaming friendly reply for greetings / small talk."""
+        if not self.api_key:
+            return self._conversational_result(self._canned_greeting(language), "local")
+        messages = [{"role": "system", "content": self._conversational_system_prompt(language)}]
+        if conversation_history:
+            messages.extend(conversation_history[-6:])
+        messages.append({"role": "user", "content": query})
+        try:
+            answer, tokens = chat_completion_with_usage(
+                messages, temperature=0.6, max_tokens=200, timeout=30.0
+            )
+            return self._conversational_result(answer, self.model, tokens)
+        except Exception:
+            logger.exception("Conversational generation failed; using canned greeting")
+            return self._conversational_result(self._canned_greeting(language), "local")
+
     async def chat_stream(
         self,
         user_id: int,
@@ -452,6 +600,14 @@ not contain the answer, say so clearly instead of guessing."""
         Yields the same events as generate_answer_stream; the final "done"
         event additionally carries "knowledge_gap" when detected.
         """
+        conversation_history = self._load_history(conversation_id, user_id)
+
+        # Greetings / small talk get a friendly reply, not a retrieval dump.
+        if self._is_smalltalk(query):
+            async for event in self._conversational_stream(query, conversation_history, language):
+                yield event
+            return
+
         try:
             retrieved_chunks = self.retrieve_relevant_chunks(
                 query=query,
@@ -459,29 +615,8 @@ not contain the answer, say so clearly instead of guessing."""
                 document_ids=document_ids,
             )
         except Exception:
+            logger.exception("Retrieval failed for user=%s", user_id)
             retrieved_chunks = []
-
-        conversation_history = None
-        if conversation_id:
-            conversation = (
-                self.db.query(Conversation)
-                .filter(
-                    Conversation.id == conversation_id,
-                    Conversation.user_id == user_id,
-                )
-                .first()
-            )
-            if conversation:
-                recent_messages = (
-                    self.db.query(Message)
-                    .filter(Message.conversation_id == conversation.id)
-                    .order_by(Message.created_at.desc())
-                    .limit(6)
-                    .all()
-                )
-                conversation_history = [
-                    {"role": m.role.value, "content": m.content} for m in reversed(recent_messages)
-                ]
 
         knowledge_gap = self.detect_knowledge_gaps(user_id, query, retrieved_chunks)
         learner_context = self._build_learner_context(user_id)
@@ -526,24 +661,14 @@ not contain the answer, say so clearly instead of guessing."""
 
     def _build_system_prompt(self, language: str = "en") -> str:
         """Build the system prompt based on language."""
-        base_prompt = """You are an AI learning assistant that answers questions based ONLY on the provided document context.
+        base_prompt = """You are Ilm AI, a helpful learning companion that answers using the user's uploaded study materials.
 
-IMPORTANT RULES:
-1. Answer ONLY using information from the provided context
-2. If the answer is not in the context, clearly state that you don't have enough information
-3. Always cite your sources using [1], [2], etc. when referencing specific parts of the context
-4. Be precise and factual - do not hallucinate or make up information
-5. If you're uncertain about something, acknowledge the uncertainty
-6. Keep answers clear and concise, but thorough enough to be helpful
-
-When answering:
-- Start with a direct answer if possible
-- Provide supporting details from the context
-- Use citations like [1], [2] to reference sources
-- If multiple sources support a point, cite them all like [1][3]
-- End with a brief summary if the answer is complex
-
-Remember: Your goal is to help users learn from their uploaded materials, not to provide general knowledge."""
+Rules:
+1. Answer the user's ACTUAL question using the provided sources, and cite the sources you rely on with [n].
+2. Use ONLY sources that are genuinely relevant to the question. Do NOT pad your answer with loosely-related passages, and do NOT cite a source you did not actually use.
+3. If the sources do not address the question, say so briefly and plainly (e.g. "Your materials don't cover this yet") instead of summarizing unrelated content. Never invent facts.
+4. Be precise, factual, and concise; acknowledge uncertainty when appropriate.
+5. Answer exactly what was asked — do not dump, list, or summarize source content that the user did not request."""
 
         # Add language-specific instructions
         if language == "uz":
@@ -671,6 +796,12 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
         Returns:
             Complete response with answer and metadata
         """
+        # Greetings / small talk get a friendly reply, not a retrieval dump.
+        if self._is_smalltalk(query):
+            return self._generate_conversational(
+                query, self._load_history(conversation_id, user_id), language
+            )
+
         # Retrieve relevant chunks
         try:
             retrieved_chunks = self.retrieve_relevant_chunks(
