@@ -68,6 +68,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     else:
         # Always run migrations in production
         run_migrations()
+        # Safety net: guarantee the schema exists even if Alembic could not run
+        # (create_all is idempotent and uses the sync psycopg2 engine, which
+        # accepts managed-Postgres URLs like Neon's ?sslmode=require). Without
+        # this, a failed migration leaves no tables and every query 500s.
+        try:
+            create_tables()
+            print("✅ Schema ensured via create_all")
+        except Exception as e:
+            print(f"⚠️ create_tables() safety net failed (DB unreachable?): {e}")
 
     # Initialize Sentry if configured
     if settings.sentry_dsn and "your-sentry-dsn" not in settings.sentry_dsn:
