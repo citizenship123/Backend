@@ -77,6 +77,26 @@ export default function QuizRunPage() {
 
   const answerValue = currentQuestion ? answers[currentQuestion.id] || '' : '';
 
+  // Hand the quiz result to the AI Companion so it can review it with the learner.
+  const reviewWithChat = () => {
+    const title = quiz?.title ?? 'the quiz';
+    const wrong = questions.filter((q) => feedback[q.id] && !feedback[q.id].is_correct);
+    let msg: string;
+    if (wrong.length === 0) {
+      msg = `I just scored ${scorePercent}% on the quiz "${title}". Quiz me with harder follow-up questions on the same topics to push me further.`;
+    } else {
+      const lines = wrong
+        .slice(0, 8)
+        .map((q, i) => {
+          const correct = feedback[q.id]?.correct_answer;
+          return `${i + 1}. ${q.question_text}${correct ? ` (correct answer: ${correct})` : ''}`;
+        })
+        .join('\n');
+      msg = `I just took the quiz "${title}" and scored ${scorePercent}% (${correctCount}/${questions.length}). Help me understand the questions I got wrong and explain the concepts:\n${lines}`;
+    }
+    router.push(`/chat?q=${encodeURIComponent(msg)}`);
+  };
+
   const setAnswer = (questionId: number, value: string) => {
     setAnswers((prev) => ({ ...prev, [questionId]: value }));
   };
@@ -191,13 +211,14 @@ export default function QuizRunPage() {
                 <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
                 Try another quiz
               </Link>
-              <Link
-                href="/chat"
+              <button
+                type="button"
+                onClick={reviewWithChat}
                 className="inline-flex h-10 items-center gap-2 rounded-lg border bg-card px-4 text-sm font-semibold shadow-sm transition hover:bg-accent hover:text-accent-foreground"
               >
                 <MessageSquareText className="h-4 w-4" aria-hidden="true" />
                 Review with chat
-              </Link>
+              </button>
             </div>
           </div>
         </main>

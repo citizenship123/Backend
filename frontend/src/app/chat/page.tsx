@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Mic } from 'lucide-react';
+import { History, Mic, Plus, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { Card } from '@/components/ui';
@@ -28,6 +28,10 @@ export default function ChatPage() {
   const [selectedDocIds, setSelectedDocIds] = useState<number[]>([]);
   const [language, setLanguage] = useState('en');
   const [conversationId, setConversationId] = useState<number | null>(null);
+  const [conversations, setConversations] = useState<
+    Array<{ id: number; title: string | null; updated_at: string; message_count: number }>
+  >([]);
+  const [showHistory, setShowHistory] = useState(false);
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -40,6 +44,7 @@ export default function ChatPage() {
 
   useEffect(() => {
     fetchDocuments();
+    void fetchConversations();
   }, []);
 
   // Stop any in-progress recording when leaving the page
@@ -76,6 +81,46 @@ export default function ChatPage() {
     } catch {}
   };
 
+  const fetchConversations = async () => {
+    try {
+      const data = await api.getConversations();
+      setConversations(Array.isArray(data) ? data : []);
+    } catch {}
+  };
+
+  const loadConversation = async (id: number) => {
+    try {
+      const data = await api.getConversation(id);
+      const msgs: Message[] = (data.messages || []).map((m) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.content,
+        citations: Array.isArray(m.sources)
+          ? (m.sources as Array<{ document_title?: string; page_number?: number }>)
+              .filter((s) => s && s.document_title)
+              .map((s) => ({ document_title: s.document_title as string, page_number: s.page_number }))
+          : undefined,
+      }));
+      setMessages(msgs);
+      setConversationId(id);
+      setShowHistory(false);
+    } catch {}
+  };
+
+  const newChat = () => {
+    setMessages([]);
+    setConversationId(null);
+    setShowHistory(false);
+  };
+
+  const removeConversation = async (id: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await api.deleteConversation(id);
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      if (conversationId === id) newChat();
+    } catch {}
+  };
+
   const sendMessage = async (text: string, options?: { voice?: boolean }) => {
     if (!text.trim() || loading) return;
     const userMsg: Message = { role: 'user', content: text, voice: options?.voice };
@@ -109,6 +154,7 @@ export default function ChatPage() {
         onDelta: appendDelta,
         onDone: (meta) => {
           setConversationId(meta.conversation_id);
+          void fetchConversations();
           setMessages(prev => {
             const next = [...prev];
             const last = next[next.length - 1];
@@ -205,7 +251,24 @@ export default function ChatPage() {
       */}
       <div className="mx-auto flex h-[calc(100dvh-198px)] w-full max-w-4xl flex-col gap-3 px-4 py-4 sm:px-6 lg:h-[calc(100dvh-65px)]">
         {/* Controls */}
-        <Card className="flex flex-wrap items-center gap-3 p-3">
+        <Card className="relative flex flex-wrap items-center gap-2 p-3">
+          <button
+            onClick={newChat}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" /> New
+          </button>
+          <button
+            onClick={() => {
+              setShowHistory((v) => !v);
+              if (!showHistory) void fetchConversations();
+            }}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition hover:bg-accent ${
+              showHistory ? 'bg-accent text-foreground' : 'bg-card text-foreground'
+            }`}
+          >
+            <History className="h-4 w-4" aria-hidden="true" /> History
+          </button>
           <select
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
@@ -216,9 +279,41 @@ export default function ChatPage() {
             <option value="ru">Русский</option>
           </select>
           <div className="flex-1" />
-          <div className="text-sm text-muted-foreground">
+          <div className="hidden text-sm text-muted-foreground sm:block">
             {documents.length > 0 ? `${documents.length} documents available` : 'No documents yet'}
           </div>
+
+          {showHistory && (
+            <div className="absolute left-3 right-3 top-full z-20 mt-2 max-h-80 overflow-y-auto rounded-lg border bg-card p-2 shadow-lg">
+              {conversations.length === 0 ? (
+                <p className="px-2 py-6 text-center text-sm text-muted-foreground">No past conversations yet.</p>
+              ) : (
+                conversations.map((c) => (
+                  <div
+                    key={c.id}
+                    onClick={() => loadConversation(c.id)}
+                    className="group flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 transition hover:bg-accent"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-foreground">
+                        {c.title || 'Untitled conversation'}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {new Date(c.updated_at).toLocaleDateString()} · {c.message_count} messages
+                      </div>
+                    </div>
+                    <button
+                      onClick={(e) => removeConversation(c.id, e)}
+                      aria-label="Delete conversation"
+                      className="rounded-md p-1.5 text-muted-foreground opacity-0 transition hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </Card>
 
         {/* Messages */}

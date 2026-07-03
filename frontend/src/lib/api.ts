@@ -521,6 +521,23 @@ class ApiClient {
     }
   }
 
+  // Conversation history
+  async getConversations(
+    limit = 20
+  ): Promise<Array<{ id: number; title: string | null; updated_at: string; message_count: number }>> {
+    return this.request(`/chat/conversations?limit=${limit}`);
+  }
+
+  async getConversation(
+    id: number
+  ): Promise<{ messages: Array<{ role: string; content: string; sources?: unknown }> }> {
+    return this.request(`/chat/conversations/${id}`);
+  }
+
+  async deleteConversation(id: number): Promise<void> {
+    await this.request(`/chat/conversations/${id}`, { method: 'DELETE' });
+  }
+
   // Voice message transcription (uses FormData, handled separately from JSON requests)
   async transcribeAudio(audio: Blob, language?: string): Promise<{ text: string }> {
     const url = `${API_URL}/chat/transcribe`;
