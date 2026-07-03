@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { AppLogo, AnimatedLogo } from '@/components/logo';
 import { api } from '@/lib/api';
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
@@ -22,11 +23,7 @@ const HIGHLIGHTS = [
 ];
 
 function BrandMark() {
-  return (
-    <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-primary font-serif text-xl font-semibold text-primary-foreground shadow-sm">
-      I
-    </span>
-  );
+  return <AppLogo size={40} />;
 }
 
 export default function LoginPage() {
@@ -103,6 +100,7 @@ export default function LoginPage() {
           </Link>
 
           <div>
+            <AnimatedLogo className="mb-8" size={132} />
             <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
               Continue from the material you already uploaded.
             </h1>

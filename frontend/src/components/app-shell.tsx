@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { AppLogo } from '@/components/logo';
 import { api, User } from '@/lib/api';
 
 // Launch mode: every user has full access, so the Upgrade entry is hidden.
@@ -53,9 +54,7 @@ function isActive(pathname: string, href: string) {
 export function Brand({ className = '' }: { className?: string }) {
   return (
     <Link href="/dashboard" className={`flex items-center gap-2.5 ${className}`}>
-      <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-primary font-serif text-lg font-semibold text-primary-foreground shadow-sm">
-        I
-      </span>
+      <AppLogo size={32} />
       <span className="font-serif text-lg font-semibold tracking-tight text-foreground">
         Ilm <span className="text-primary">AI</span>
       </span>
