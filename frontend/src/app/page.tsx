@@ -6,7 +6,6 @@ import {
   ArrowRight,
   BookOpenCheck,
   CalendarDays,
-  CheckCircle2,
   FileText,
   MessageSquareText,
   Sparkles,
@@ -33,13 +32,6 @@ const features = [
     title: "Adaptive planning",
     copy: "Turn goals, target dates, and knowledge gaps into practical day-by-day learning plans.",
   },
-];
-
-const workflow = [
-  "Upload your material",
-  "Ask questions with citations",
-  "Practice weak concepts",
-  "Follow a realistic plan",
 ];
 
 export default function Home() {
@@ -99,14 +91,6 @@ export default function Home() {
             >
               Open workspace
             </Link>
-          </div>
-          <div className="mt-8 grid max-w-2xl gap-3 sm:grid-cols-2">
-            {workflow.map((item) => (
-              <div key={item} className="flex items-center gap-2 text-sm text-muted-foreground">
-                <CheckCircle2 className="h-4 w-4 text-teal-500" />
-                {item}
-              </div>
-            ))}
           </div>
         </div>
 
