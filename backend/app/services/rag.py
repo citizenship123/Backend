@@ -135,6 +135,28 @@ class RAGService:
             results = [self._format_chunk(chunk, score) for score, chunk in scored[:k]]
         return results[:k]
 
+    # Cosine scores: strong matches land ~0.6+, the unrelated-text floor is ~0.45,
+    # so 0.5 cleanly separates "actually about this" from incidental overlap.
+    _GROUNDING_THRESHOLD = 0.5
+
+    def _select_grounding_chunks(
+        self, retrieved_chunks: List[Dict], document_ids: Optional[List[int]]
+    ) -> List[Dict]:
+        """Decide which retrieved chunks to ground the answer on.
+
+        An explicitly attached document is always used (the user chose it). For
+        general chat we keep only chunks that clear the relevance bar, so an
+        unrelated question falls through to a general-knowledge answer instead of
+        being forced to cite loosely-matching passages.
+        """
+        if not retrieved_chunks:
+            return []
+        if document_ids:
+            return retrieved_chunks
+        return [
+            c for c in retrieved_chunks if c.get("score", 0.0) >= self._GROUNDING_THRESHOLD
+        ]
+
     def _rank_by_similarity(self, query_embedding: List[float], chunks: List[Any]) -> List[tuple]:
         """
         Rank chunks by cosine similarity to the query embedding.
@@ -249,11 +271,14 @@ class RAGService:
         Returns:
             Dict with answer, sources, and metadata
         """
-        if not retrieved_chunks:
+        # Without a model provider we can only surface the raw sources (if any).
+        if not self.api_key:
+            if retrieved_chunks:
+                return self._generate_local_answer(query, retrieved_chunks)
             return {
                 "answer": (
-                    "I could not find processed source material for this question yet. "
-                    "Upload a document or wait until processing finishes, then ask again."
+                    "The AI model isn't configured on the server yet, so I can't answer "
+                    "right now. Please try again once it's connected."
                 ),
                 "sources": [],
                 "citations": [],
@@ -261,9 +286,6 @@ class RAGService:
                 "model": "local-rag-fallback",
                 "tokens_used": 0,
             }
-
-        if not self.api_key:
-            return self._generate_local_answer(query, retrieved_chunks)
 
         messages = self._build_messages(
             query, retrieved_chunks, conversation_history, language, user_context
@@ -293,9 +315,21 @@ class RAGService:
                 "tokens_used": tokens_used,
             }
 
-        except Exception:
-            logger.exception("LLM generation failed; using local source-grounded fallback")
-            return self._generate_local_answer(query, retrieved_chunks)
+        except Exception as e:
+            logger.exception("LLM generation failed; using local fallback")
+            if retrieved_chunks:
+                return self._generate_local_answer(query, retrieved_chunks)
+            return {
+                "answer": (
+                    "I'm having trouble reaching the AI model right now "
+                    f"({str(e)[:120]}). Please try again in a moment."
+                ),
+                "sources": [],
+                "citations": [],
+                "confidence": "low",
+                "model": "local-rag-fallback",
+                "tokens_used": 0,
+            }
 
     def _build_learner_context(self, user_id: int) -> str:
         """
@@ -363,29 +397,39 @@ class RAGService:
         language: str,
         user_context: str = "",
     ) -> List[Dict]:
-        """Build the chat messages (system + history + user with context)."""
-        context_parts = []
-        for i, chunk in enumerate(retrieved_chunks, 1):
-            source_info = ""
-            if chunk.get("document_title"):
-                source_info = f" (Source: {chunk['document_title']}"
-                if chunk.get("page_number"):
-                    source_info += f", p. {chunk['page_number']}"
-                source_info += ")"
-            context_parts.append(f"[{i}]{source_info}\n{chunk['content']}")
+        """Build the chat messages (system + history + user with optional context).
 
-        context = "\n\n".join(context_parts)
-        n = len(retrieved_chunks)
-        source_word = "source" if n == 1 else "sources"
+        When relevant sources exist they are attached and the model is told to
+        ground on them and cite; when there are none the question is passed on its
+        own so the model answers from general knowledge (ChatGPT-style).
+        """
+        if retrieved_chunks:
+            context_parts = []
+            for i, chunk in enumerate(retrieved_chunks, 1):
+                source_info = ""
+                if chunk.get("document_title"):
+                    source_info = f" (Source: {chunk['document_title']}"
+                    if chunk.get("page_number"):
+                        source_info += f", p. {chunk['page_number']}"
+                    source_info += ")"
+                context_parts.append(f"[{i}]{source_info}\n{chunk['content']}")
 
-        user_prompt = f"""Context information from documents ({n} numbered {source_word}, [1] to [{n}]):
+            context = "\n\n".join(context_parts)
+            n = len(retrieved_chunks)
+            source_word = "source" if n == 1 else "sources"
+
+            user_prompt = f"""Sources from the user's materials ({n} numbered {source_word}, [1] to [{n}]):
 {context}
 
 Question: {query}
 
-Answer using ONLY the context above. When you reference a source, cite it as [n] \
-where 1 <= n <= {n}; never cite a number outside that range. If the context does \
-not contain the answer, say so clearly instead of guessing."""
+If these sources are relevant, base your answer on them and cite what you use as \
+[n] where 1 <= n <= {n} (never cite a number outside that range). If they do not \
+cover the question, answer from your own general knowledge instead — do not refuse \
+and do not say the materials don't cover it."""
+        else:
+            # No sources — pure general-assistant mode.
+            user_prompt = query
 
         system_content = self._build_system_prompt(language)
         if user_context:
@@ -415,9 +459,10 @@ not contain the answer, say so clearly instead of guessing."""
         - {"type": "done", "answer": ..., "sources": ..., "citations": ...,
            "confidence": ..., "model": ..., "tokens_used": ...} at the end
         """
-        # No chunks or no API key — fall back to the non-streaming path,
-        # emitting the whole answer as a single delta.
-        if not retrieved_chunks or not self.api_key:
+        # No model provider — fall back to the non-streaming path, emitting the
+        # whole answer as a single delta. (With no chunks but a working model we
+        # still stream a general-knowledge answer, ChatGPT-style.)
+        if not self.api_key:
             response = self.generate_answer(
                 query, retrieved_chunks, conversation_history, language, user_context
             )
@@ -447,7 +492,20 @@ not contain the answer, say so clearly instead of guessing."""
             # Stream failed before any token arrived — use the local fallback.
             logger.exception("LLM stream failed after %d chars; falling back", len(answer))
             if not answer:
-                response = self._generate_local_answer(query, retrieved_chunks)
+                if retrieved_chunks:
+                    response = self._generate_local_answer(query, retrieved_chunks)
+                else:
+                    response = {
+                        "answer": (
+                            "I'm having trouble reaching the AI model right now. "
+                            "Please try again in a moment."
+                        ),
+                        "sources": [],
+                        "citations": [],
+                        "confidence": "low",
+                        "model": "local-rag-fallback",
+                        "tokens_used": 0,
+                    }
                 answer = response["answer"]
                 yield {"type": "delta", "text": answer}
                 yield {"type": "done", **response}
@@ -505,9 +563,10 @@ not contain the answer, say so clearly instead of guessing."""
 
     def _conversational_system_prompt(self, language: str) -> str:
         prompt = (
-            "You are Ilm AI, a warm, concise study companion. The user has greeted you "
+            "You are Ilm AI, a warm, helpful AI assistant. The user has greeted you "
             "or made small talk — this is NOT a question about their documents. Reply in "
-            "one or two friendly sentences and invite them to ask about their uploaded "
+            "one or two friendly sentences and invite them to ask you anything — a "
+            "question to explain, something to help with, or their uploaded study "
             "materials. Do NOT mention, quote, summarize, or cite any documents or sources."
         )
         if language == "uz":
@@ -518,10 +577,10 @@ not contain the answer, say so clearly instead of guessing."""
 
     def _canned_greeting(self, language: str) -> str:
         if language == "uz":
-            return "Salom! Yuklagan materiallaringiz bo'yicha istalgan savolni bering."
+            return "Salom! Istalgan savolingizni bering yoki materiallaringiz bo'yicha so'rang."
         if language == "ru":
-            return "Здравствуйте! Задайте любой вопрос по вашим материалам."
-        return "Hi! Ask me anything about your uploaded materials."
+            return "Здравствуйте! Спросите меня о чём угодно или по вашим материалам."
+        return "Hi! Ask me anything — a question to explain, help with a task, or your uploaded materials."
 
     def _conversational_result(self, answer: str, model: str = "", tokens: int = 0) -> Dict:
         return {
@@ -751,12 +810,23 @@ not contain the answer, say so clearly instead of guessing."""
             logger.exception("Retrieval failed for user=%s", user_id)
             retrieved_chunks = []
 
-        knowledge_gap = self.detect_knowledge_gaps(user_id, query, retrieved_chunks)
+        # Only ground on genuinely relevant sources. If nothing clears the bar we
+        # answer from general knowledge like ChatGPT, rather than forcing weak
+        # matches into the prompt. An explicitly attached file is always used.
+        relevant_chunks = self._select_grounding_chunks(retrieved_chunks, document_ids)
+
+        # Never show "your materials don't cover this" on a general question —
+        # only when there's relevant material that happens to be thin.
+        knowledge_gap = (
+            self.detect_knowledge_gaps(user_id, query, relevant_chunks)
+            if relevant_chunks
+            else None
+        )
         learner_context = self._build_learner_context(user_id)
 
         async for event in self.generate_answer_stream(
             query=query,
-            retrieved_chunks=retrieved_chunks,
+            retrieved_chunks=relevant_chunks,
             conversation_history=conversation_history,
             language=language,
             user_context=learner_context,
@@ -794,14 +864,15 @@ not contain the answer, say so clearly instead of guessing."""
 
     def _build_system_prompt(self, language: str = "en") -> str:
         """Build the system prompt based on language."""
-        base_prompt = """You are Ilm AI, a helpful learning companion that answers using the user's uploaded study materials.
+        base_prompt = """You are Ilm AI, a knowledgeable and helpful AI assistant — as capable and general-purpose as ChatGPT — with the added ability to read the user's uploaded study materials.
 
-Rules:
-1. Answer the user's ACTUAL question using the provided sources, and cite the sources you rely on with [n].
-2. Use ONLY sources that are genuinely relevant to the question. Do NOT pad your answer with loosely-related passages, and do NOT cite a source you did not actually use.
-3. If the sources do not address the question, say so briefly and plainly (e.g. "Your materials don't cover this yet") instead of summarizing unrelated content. Never invent facts.
-4. Be precise, factual, and concise; acknowledge uncertainty when appropriate.
-5. Answer exactly what was asked — do not dump, list, or summarize source content that the user did not request."""
+How to answer:
+1. If the user's own sources are provided below and are genuinely relevant, base your answer on them and cite the ones you use with [n]. Prefer their materials when the question is about them.
+2. If the sources don't cover the question — or none are provided — answer from your own general knowledge, exactly like a capable general assistant would. Do NOT refuse, and do NOT say "your materials don't cover this." Just help.
+3. Answer any kind of question: explanations, coding, math, writing, brainstorming, definitions, step-by-step help, general knowledge — not only questions about the uploaded documents.
+4. Be accurate, clear, and genuinely helpful. Think it through and give a complete answer. Use markdown (headings, lists, tables, fenced code blocks) whenever it makes the answer easier to read.
+5. Never invent facts or citations. Only cite a source you actually used; never cite a number that isn't in the provided sources.
+6. Answer exactly what was asked — don't pad, and don't dump or summarize source content the user didn't ask for."""
 
         # Add language-specific instructions
         if language == "uz":
@@ -947,6 +1018,10 @@ Rules:
             logger.exception("Retrieval failed for user=%s; answering without sources", user_id)
             retrieved_chunks = []
 
+        # Ground only on genuinely relevant sources; otherwise answer from general
+        # knowledge (ChatGPT-style). An attached document is always used.
+        retrieved_chunks = self._select_grounding_chunks(retrieved_chunks, document_ids)
+
         # Get conversation history if provided
         conversation_history = None
         if conversation_id:
@@ -970,8 +1045,13 @@ Rules:
                     {"role": m.role.value, "content": m.content} for m in reversed(recent_messages)
                 ]
 
-        # Detect knowledge gaps
-        knowledge_gap = self.detect_knowledge_gaps(user_id, query, retrieved_chunks)
+        # Detect knowledge gaps — only when there's relevant material that's thin,
+        # never on a general-knowledge question (which has no grounding chunks).
+        knowledge_gap = (
+            self.detect_knowledge_gaps(user_id, query, retrieved_chunks)
+            if retrieved_chunks
+            else None
+        )
 
         # Generate answer
         try:

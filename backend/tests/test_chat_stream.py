@@ -57,9 +57,12 @@ class TestRAGServiceChatStream:
         assert "confidence" in done
         assert "model" in done
 
-    def test_stream_without_documents_reports_no_sources(
+    def test_stream_without_documents_answers_generally(
         self, db_session, test_user, embedding_service_mock
     ):
+        """With no uploaded material, a general question is answered from general
+        knowledge (ChatGPT-style): no grounding sources, and — crucially — no
+        'your materials don't cover this' knowledge-gap banner."""
         service = RAGService(db_session, embedding_service_mock)
         events = collect_events(
             service.chat_stream(user_id=test_user.id, query="What is quantum physics?")
@@ -68,9 +71,46 @@ class TestRAGServiceChatStream:
         done = events[-1]
         assert done["type"] == "done"
         assert done["sources"] == []
-        assert done["confidence"] == "low"
-        # No retrieval results → knowledge gap should be reported
-        assert "knowledge_gap" in done
+        # General-knowledge answer → we no longer flag a missing-coverage gap.
+        assert "knowledge_gap" not in done
+
+
+class TestGroundingSelection:
+    """The gate that decides RAG-grounding vs. general-knowledge answering."""
+
+    def _service(self, db_session, embedding_service_mock):
+        return RAGService(db_session, embedding_service_mock)
+
+    def test_general_chat_drops_weak_matches(self, db_session, embedding_service_mock):
+        """Unscoped chat keeps only chunks above the relevance bar, so an
+        unrelated question falls through to a general-knowledge answer."""
+        service = self._service(db_session, embedding_service_mock)
+        chunks = [
+            {"content": "a", "score": 0.61},  # clearly relevant
+            {"content": "b", "score": 0.47},  # noise-floor overlap
+            {"content": "c", "score": 0.5},   # exactly at the bar — kept
+        ]
+        kept = service._select_grounding_chunks(chunks, document_ids=None)
+        assert [c["content"] for c in kept] == ["a", "c"]
+
+    def test_general_chat_all_weak_falls_through(self, db_session, embedding_service_mock):
+        """When nothing clears the bar, we ground on nothing (→ general answer)."""
+        service = self._service(db_session, embedding_service_mock)
+        chunks = [{"content": "a", "score": 0.44}, {"content": "b", "score": 0.46}]
+        assert service._select_grounding_chunks(chunks, document_ids=None) == []
+
+    def test_attached_document_is_always_used(self, db_session, embedding_service_mock):
+        """An explicitly attached file is used even if similarity is weak — the
+        user chose it, so we answer about it rather than ignoring it."""
+        service = self._service(db_session, embedding_service_mock)
+        chunks = [{"content": "a", "score": 0.30}, {"content": "b", "score": 0.20}]
+        kept = service._select_grounding_chunks(chunks, document_ids=[7])
+        assert kept == chunks
+
+    def test_empty_stays_empty(self, db_session, embedding_service_mock):
+        service = self._service(db_session, embedding_service_mock)
+        assert service._select_grounding_chunks([], document_ids=None) == []
+        assert service._select_grounding_chunks([], document_ids=[1]) == []
 
 
 class TestChatStreamEndpoint:

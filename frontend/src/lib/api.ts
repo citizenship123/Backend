@@ -460,6 +460,8 @@ class ApiClient {
         message_id: number;
         knowledge_gap?: any;
       }) => void;
+      // Lets the caller cancel an in-flight stream (the "Stop generating" button).
+      signal?: AbortSignal;
     }
   ): Promise<void> {
     const url = `${API_URL}/chat/stream`;
@@ -471,6 +473,7 @@ class ApiClient {
           ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
         },
         body: JSON.stringify(data),
+        signal: handlers.signal,
       });
 
     let response = await makeRequest();
@@ -491,33 +494,41 @@ class ApiClient {
     const decoder = new TextDecoder();
     let buffer = '';
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
 
-      // SSE events are separated by a blank line
-      const events = buffer.split('\n\n');
-      buffer = events.pop() || '';
+        // SSE events are separated by a blank line
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
 
-      for (const rawEvent of events) {
-        for (const line of rawEvent.split('\n')) {
-          if (!line.startsWith('data: ')) continue;
-          let event: any;
-          try {
-            event = JSON.parse(line.slice(6));
-          } catch {
-            continue;
-          }
-          if (event.type === 'delta') {
-            handlers.onDelta(event.text);
-          } else if (event.type === 'done') {
-            handlers.onDone(event);
-          } else if (event.type === 'error') {
-            throw new Error(event.detail || 'Streaming failed');
+        for (const rawEvent of events) {
+          for (const line of rawEvent.split('\n')) {
+            if (!line.startsWith('data: ')) continue;
+            let event: any;
+            try {
+              event = JSON.parse(line.slice(6));
+            } catch {
+              continue;
+            }
+            if (event.type === 'delta') {
+              handlers.onDelta(event.text);
+            } else if (event.type === 'done') {
+              handlers.onDone(event);
+            } else if (event.type === 'error') {
+              throw new Error(event.detail || 'Streaming failed');
+            }
           }
         }
       }
+    } catch (err) {
+      // A user-initiated stop (AbortController) is not an error — keep whatever
+      // was streamed so far. Re-throw anything else for the caller to surface.
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (err instanceof Error && err.name === 'AbortError') return;
+      throw err;
     }
   }
 

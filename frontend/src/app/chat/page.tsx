@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { FileText, History, Loader2, Mic, Paperclip, Plus, Trash2, X } from 'lucide-react';
+import { Check, Copy, FileText, History, Loader2, Mic, Paperclip, Plus, Square, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { Card } from '@/components/ui';
@@ -24,6 +24,8 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [streaming, setStreaming] = useState(false);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [documents, setDocuments] = useState<Array<{ id: number; title: string }>>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<number[]>([]);
   const [language, setLanguage] = useState('en');
@@ -44,13 +46,14 @@ export default function ChatPage() {
   const chunksRef = useRef<Blob[]>([]);
   const discardRecordingRef = useRef(false);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     fetchDocuments();
     void fetchConversations();
   }, []);
 
-  // Stop any in-progress recording when leaving the page
+  // Stop any in-progress recording or stream when leaving the page
   useEffect(() => {
     return () => {
       discardRecordingRef.current = true;
@@ -58,6 +61,7 @@ export default function ChatPage() {
         recorderRef.current.stop();
       }
       if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      abortRef.current?.abort();
     };
   }, []);
 
@@ -129,11 +133,14 @@ export default function ChatPage() {
   };
 
   const sendMessage = async (text: string, options?: { voice?: boolean }) => {
-    if (!text.trim() || loading) return;
+    if (!text.trim() || streaming) return;
     const userMsg: Message = { role: 'user', content: text, voice: options?.voice };
     setMessages(prev => [...prev, userMsg]);
     setInput('');
     setLoading(true);
+    setStreaming(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     // Placeholder assistant message that fills in as tokens stream
     let started = false;
@@ -158,6 +165,7 @@ export default function ChatPage() {
       if (conversationId) body.conversation_id = conversationId;
 
       await api.chatStreamWithDocuments(body, {
+        signal: controller.signal,
         onDelta: appendDelta,
         onDone: (meta) => {
           setConversationId(meta.conversation_id);
@@ -173,15 +181,34 @@ export default function ChatPage() {
         },
       });
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Something went wrong. Please try again.';
-      if (started) {
-        appendDelta(`\n\n_${errorMsg}_`);
+      // A user-initiated stop is not an error — keep the partial answer as-is.
+      if (controller.signal.aborted) {
+        // no-op
       } else {
-        setMessages(prev => [...prev, { role: 'assistant', content: errorMsg }]);
+        const errorMsg = err instanceof Error ? err.message : 'Something went wrong. Please try again.';
+        if (started) {
+          appendDelta(`\n\n_${errorMsg}_`);
+        } else {
+          setMessages(prev => [...prev, { role: 'assistant', content: errorMsg }]);
+        }
       }
     } finally {
       setLoading(false);
+      setStreaming(false);
+      abortRef.current = null;
     }
+  };
+
+  const stopGenerating = () => {
+    abortRef.current?.abort();
+  };
+
+  const copyMessage = async (content: string, index: number) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedIndex(index);
+      setTimeout(() => setCopiedIndex((c) => (c === index ? null : c)), 1500);
+    } catch {}
   };
 
   const handleSend = () => sendMessage(input);
@@ -376,8 +403,10 @@ export default function ChatPage() {
         >
           {messages.length === 0 && (
             <div className="mt-16 text-center text-muted-foreground">
-              <p className="text-lg font-medium text-foreground">Ask questions about your uploaded documents</p>
-              <p className="mt-2 text-sm">The AI will answer with citations from your materials</p>
+              <p className="text-lg font-medium text-foreground">Ask me anything</p>
+              <p className="mt-2 text-sm">
+                I answer any question — and cite your uploaded materials when they&apos;re relevant.
+              </p>
             </div>
           )}
           {messages.map((msg, i) => (
@@ -418,6 +447,25 @@ export default function ChatPage() {
                     </div>
                   </div>
                 )}
+                {msg.role === 'assistant' && msg.content && !(streaming && i === messages.length - 1) && (
+                  <div className="mt-2 flex justify-end">
+                    <button
+                      onClick={() => copyMessage(msg.content, i)}
+                      title="Copy answer"
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+                    >
+                      {copiedIndex === i ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -454,7 +502,7 @@ export default function ChatPage() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => fileInputRef.current?.click()}
-              disabled={loading || uploading || recording || transcribing}
+              disabled={streaming || uploading || recording || transcribing}
               title="Attach a file to chat about"
               className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground disabled:opacity-50"
             >
@@ -492,7 +540,7 @@ export default function ChatPage() {
                     ? 'Transcribing your voice message…'
                     : scopedDoc
                     ? `Ask about ${scopedDoc.title}…`
-                    : 'Ask a question about your documents...'
+                    : 'Ask me anything…'
                 }
                 disabled={transcribing || uploading}
                 className="h-12 flex-1 rounded-lg border bg-background px-4 text-sm outline-none ring-primary/40 focus:ring-2 disabled:opacity-60"
@@ -500,7 +548,7 @@ export default function ChatPage() {
             )}
             <button
               onClick={recording ? () => stopRecording() : startRecording}
-              disabled={loading || transcribing}
+              disabled={streaming || transcribing}
               title={recording ? 'Stop and send' : 'Record a voice message'}
               className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-50 ${
                 recording
@@ -524,13 +572,24 @@ export default function ChatPage() {
                 </svg>
               )}
             </button>
-            <button
-              onClick={handleSend}
-              disabled={loading || recording || transcribing || !input.trim()}
-              className="inline-flex h-12 items-center justify-center rounded-lg bg-primary px-6 text-sm font-medium text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Send
-            </button>
+            {streaming ? (
+              <button
+                onClick={stopGenerating}
+                title="Stop generating"
+                className="inline-flex h-12 items-center justify-center gap-1.5 rounded-lg border bg-card px-5 text-sm font-medium text-foreground shadow-sm transition hover:bg-accent"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                Stop
+              </button>
+            ) : (
+              <button
+                onClick={handleSend}
+                disabled={recording || transcribing || !input.trim()}
+                className="inline-flex h-12 items-center justify-center rounded-lg bg-primary px-6 text-sm font-medium text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Send
+              </button>
+            )}
           </div>
         </Card>
       </div>
