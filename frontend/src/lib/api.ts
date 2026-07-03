@@ -1,0 +1,731 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+
+export interface User {
+  id: number;
+  uuid: string;
+  email: string;
+  full_name?: string;
+  is_active: boolean;
+  is_verified: boolean;
+  role: string;
+  preferred_language: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  user: User;
+}
+
+export interface QuizQuestion {
+  id: number;
+  quiz_id: number;
+  question_text: string;
+  question_type: 'mcq' | 'true_false' | 'short_answer' | 'fill_blank';
+  option_a?: string | null;
+  option_b?: string | null;
+  option_c?: string | null;
+  option_d?: string | null;
+  correct_answer: string;
+  explanation?: string | null;
+  source_chunk_id?: number | null;
+  source_page?: number | null;
+  source_text?: string | null;
+  difficulty: string;
+  points: number;
+  order_index: number;
+  created_at: string;
+}
+
+export interface Quiz {
+  id: number;
+  title: string;
+  description?: string | null;
+  difficulty: string;
+  time_limit_minutes?: number | null;
+  passing_score: number;
+  document_ids?: string | null;
+  total_questions: number;
+  language: string;
+  topic?: string | null;
+  created_at: string;
+  updated_at: string;
+  average_score?: number | null;
+  questions?: QuizQuestion[];
+}
+
+export interface ScoreTrendPoint {
+  date: string;
+  average_score: number;
+  attempts: number;
+}
+
+export interface ProfileStats {
+  email: string;
+  full_name?: string | null;
+  member_since?: string | null;
+  plan: string;
+  sessions_completed: number;
+  average_score?: number | null;
+  best_score?: number | null;
+  pass_rate?: number | null;
+  topics_covered: string[];
+  documents_count: number;
+  conversations_count: number;
+  active_plans: number;
+  score_trend: ScoreTrendPoint[];
+  knowledge_gaps_open: number;
+  knowledge_gaps_resolved: number;
+  active_goal?: {
+    id: number;
+    title: string;
+    description?: string | null;
+    target_date?: string | null;
+    days_remaining?: number | null;
+    progress_percentage: number;
+  } | null;
+  current_streak?: number | null;
+  best_streak?: number | null;
+  usage: Usage;
+}
+
+export interface LearningGoal {
+  id: number;
+  title: string;
+  description?: string | null;
+  target_date?: string | null;
+  is_active: boolean;
+  progress_percentage: number;
+  created_at: string;
+}
+
+export interface Usage {
+  plan: string;
+  is_premium: boolean;
+  quizzes_today: number;
+  quiz_daily_limit?: number | null;
+  documents_count: number;
+  document_limit?: number | null;
+  quiz_remaining_today?: number | null;
+  uploads_remaining?: number | null;
+}
+
+export interface Subscription {
+  status: string;
+  plan: string;
+  is_premium: boolean;
+  interval?: string | null;
+  amount: number;
+  currency: string;
+  current_period_end?: string | null;
+  days_until_renewal?: number | null;
+  cancel_at_period_end: boolean;
+  canceled_at?: string | null;
+}
+
+export interface PaymentRecord {
+  id: number;
+  amount: number;
+  currency: string;
+  status: string;
+  payment_type: string;
+  description?: string | null;
+  receipt_url?: string | null;
+  created_at: string;
+  paid_at?: string | null;
+}
+
+class ApiClient {
+  private token: string | null = null;
+  private refreshToken: string | null = null;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      this.token = localStorage.getItem('access_token');
+      this.refreshToken = localStorage.getItem('refresh_token');
+    }
+  }
+
+  setToken(token: string | null) {
+    this.token = token;
+    if (typeof window !== 'undefined') {
+      if (token) {
+        localStorage.setItem('access_token', token);
+      } else {
+        localStorage.removeItem('access_token');
+      }
+    }
+  }
+
+  setRefreshToken(token: string | null) {
+    this.refreshToken = token;
+    if (typeof window !== 'undefined') {
+      if (token) {
+        localStorage.setItem('refresh_token', token);
+      } else {
+        localStorage.removeItem('refresh_token');
+      }
+    }
+  }
+
+  getToken() {
+    return this.token;
+  }
+
+  getRefreshToken() {
+    return this.refreshToken;
+  }
+
+  private isRefreshing = false;
+  private refreshPromise: Promise<boolean> | null = null;
+
+  private async tryRefreshToken(): Promise<boolean> {
+    if (this.isRefreshing && this.refreshPromise) {
+      return this.refreshPromise;
+    }
+
+    if (!this.refreshToken) {
+      return false;
+    }
+
+    this.isRefreshing = true;
+    this.refreshPromise = (async () => {
+      try {
+        const response = await fetch(`${API_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: this.refreshToken }),
+        });
+
+        if (!response.ok) {
+          this.setToken(null);
+          this.setRefreshToken(null);
+          return false;
+        }
+
+        const data: AuthResponse = await response.json();
+        this.setToken(data.access_token);
+        this.setRefreshToken(data.refresh_token);
+        return true;
+      } catch {
+        this.setToken(null);
+        this.setRefreshToken(null);
+        return false;
+      } finally {
+        this.isRefreshing = false;
+        this.refreshPromise = null;
+      }
+    })();
+
+    return this.refreshPromise;
+  }
+
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {}
+  ): Promise<T> {
+    const url = `${API_URL}${endpoint}`;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(options.headers as Record<string, string> | undefined),
+    };
+
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    let response = await fetch(url, {
+      ...options,
+      headers,
+    });
+
+    if (response.status === 401 && this.refreshToken) {
+      const refreshed = await this.tryRefreshToken();
+      if (refreshed) {
+        headers['Authorization'] = `Bearer ${this.token}`;
+        response = await fetch(url, {
+          ...options,
+          headers,
+        });
+      }
+    }
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: 'An error occurred' }));
+      throw new Error(error.detail || 'An error occurred');
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    return response.json();
+  }
+
+  // Auth endpoints
+  async login(email: string, password: string): Promise<AuthResponse> {
+    const response = await this.request<AuthResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    this.setToken(response.access_token);
+    this.setRefreshToken(response.refresh_token);
+    return response;
+  }
+
+  async register(email: string, password: string, full_name?: string): Promise<AuthResponse> {
+    const response = await this.request<AuthResponse>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, full_name }),
+    });
+    this.setToken(response.access_token);
+    this.setRefreshToken(response.refresh_token);
+    return response;
+  }
+
+  async logout() {
+    await this.request('/auth/logout', { method: 'POST' });
+    this.setToken(null);
+    this.setRefreshToken(null);
+    if (typeof window !== 'undefined') {
+      window.location.href = '/login';
+    }
+  }
+
+  async getCurrentUser(): Promise<User> {
+    return this.request<User>('/auth/me');
+  }
+
+  // Quiz endpoints
+  async getQuizzes(params?: { page?: number; page_size?: number; difficulty?: string }) {
+    const searchParams = new URLSearchParams();
+    if (params?.page) searchParams.set('page', params.page.toString());
+    if (params?.page_size) searchParams.set('page_size', params.page_size.toString());
+    if (params?.difficulty) searchParams.set('difficulty', params.difficulty);
+    return this.request(`/quizzes?${searchParams.toString()}`);
+  }
+
+  async generateQuiz(data: {
+    document_ids: number[];
+    num_questions?: number;
+    difficulty?: string;
+    question_types?: string[];
+    topic?: string;
+    language?: string;
+  }) {
+    return this.request('/quizzes/generate', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getQuiz(quizId: number): Promise<Quiz> {
+    return this.request<Quiz>(`/quizzes/${quizId}`);
+  }
+
+  async startQuizAttempt(quizId: number) {
+    return this.request(`/quizzes/${quizId}/attempts`, { method: 'POST' });
+  }
+
+  async submitAnswer(attemptId: number, questionId: number, answer: string) {
+    return this.request(`/quizzes/attempts/${attemptId}/answers`, {
+      method: 'POST',
+      body: JSON.stringify({ question_id: questionId, answer }),
+    });
+  }
+
+  async getQuizAttempt(attemptId: number) {
+    return this.request(`/quizzes/attempts/${attemptId}`);
+  }
+
+  // Learning plan endpoints
+  async getLearningPlans(active_only = true) {
+    return this.request(`/learning/plans?active_only=${active_only}`);
+  }
+
+  async generateLearningPlan(data: {
+    goal_id?: number;
+    document_ids?: number[];
+    total_days?: number;
+    hours_per_day?: number;
+    title?: string;
+    description?: string;
+    focus_areas?: string[];
+  }) {
+    return this.request('/learning/plans/generate', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getPlanProgress(planId: number) {
+    return this.request(`/learning/plans/${planId}/progress`);
+  }
+
+  async completePlanDay(planId: number, dayNumber: number, time_spent?: number) {
+    const params = time_spent ? `?time_spent=${time_spent}` : '';
+    return this.request(`/learning/plans/${planId}/days/${dayNumber}/complete${params}`, {
+      method: 'POST',
+    });
+  }
+
+  // Knowledge gaps
+  async getKnowledgeGaps(unresolved_only = true) {
+    return this.request(`/learning/knowledge-gaps?unresolved_only=${unresolved_only}`);
+  }
+
+  // Document management
+  async listDocuments(params?: { limit?: number; offset?: number; status?: string }) {
+    const searchParams = new URLSearchParams();
+    if (params?.limit) searchParams.set('limit', params.limit.toString());
+    if (params?.offset) searchParams.set('offset', params.offset.toString());
+    if (params?.status) searchParams.set('status', params.status);
+    return this.request(`/documents?${searchParams.toString()}`);
+  }
+
+  async deleteDocument(documentId: number): Promise<void> {
+    await this.request(`/documents/${documentId}`, { method: 'DELETE' });
+  }
+
+  /** Fetch the original uploaded file as a Blob (authenticated). */
+  async getDocumentFile(documentId: number): Promise<Blob> {
+    const url = `${API_URL}/documents/${documentId}/file`;
+    const headers: Record<string, string> = {};
+    if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+
+    let response = await fetch(url, { headers });
+    if (response.status === 401 && this.refreshToken) {
+      const refreshed = await this.tryRefreshToken();
+      if (refreshed) {
+        headers['Authorization'] = `Bearer ${this.token}`;
+        response = await fetch(url, { headers });
+      }
+    }
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: 'Could not open the file' }));
+      throw new Error(error.detail || 'Could not open the file');
+    }
+    return response.blob();
+  }
+
+  // Chat
+  async chatWithDocuments(data: {
+    query: string;
+    document_ids?: number[];
+    conversation_id?: number;
+    language?: string;
+  }): Promise<{
+    answer: string;
+    sources: any[];
+    citations: any[];
+    confidence: string;
+    model: string;
+    tokens_used: number;
+    conversation_id: number;
+    message_id: number;
+    knowledge_gap?: any;
+  }> {
+    return this.request('/chat', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // Streaming chat via Server-Sent Events
+  async chatStreamWithDocuments(
+    data: {
+      query: string;
+      document_ids?: number[];
+      conversation_id?: number;
+      language?: string;
+    },
+    handlers: {
+      onDelta: (text: string) => void;
+      onDone: (meta: {
+        citations: any[];
+        confidence: string;
+        model: string;
+        tokens_used: number;
+        conversation_id: number;
+        message_id: number;
+        knowledge_gap?: any;
+      }) => void;
+    }
+  ): Promise<void> {
+    const url = `${API_URL}/chat/stream`;
+    const makeRequest = () =>
+      fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+        },
+        body: JSON.stringify(data),
+      });
+
+    let response = await makeRequest();
+
+    if (response.status === 401 && this.refreshToken) {
+      const refreshed = await this.tryRefreshToken();
+      if (refreshed) {
+        response = await makeRequest();
+      }
+    }
+
+    if (!response.ok || !response.body) {
+      const error = await response.json().catch(() => ({ detail: 'An error occurred' }));
+      throw new Error(error.detail || 'An error occurred');
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      // SSE events are separated by a blank line
+      const events = buffer.split('\n\n');
+      buffer = events.pop() || '';
+
+      for (const rawEvent of events) {
+        for (const line of rawEvent.split('\n')) {
+          if (!line.startsWith('data: ')) continue;
+          let event: any;
+          try {
+            event = JSON.parse(line.slice(6));
+          } catch {
+            continue;
+          }
+          if (event.type === 'delta') {
+            handlers.onDelta(event.text);
+          } else if (event.type === 'done') {
+            handlers.onDone(event);
+          } else if (event.type === 'error') {
+            throw new Error(event.detail || 'Streaming failed');
+          }
+        }
+      }
+    }
+  }
+
+  // Voice message transcription (uses FormData, handled separately from JSON requests)
+  async transcribeAudio(audio: Blob, language?: string): Promise<{ text: string }> {
+    const url = `${API_URL}/chat/transcribe`;
+    const extension = (audio.type.split(';')[0].split('/')[1] || 'webm').replace('x-', '');
+    const formData = new FormData();
+    formData.append('audio', audio, `voice.${extension}`);
+    if (language) formData.append('language', language);
+
+    const makeRequest = () =>
+      fetch(url, {
+        method: 'POST',
+        headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+        body: formData,
+      });
+
+    let response = await makeRequest();
+
+    if (response.status === 401 && this.refreshToken) {
+      const refreshed = await this.tryRefreshToken();
+      if (refreshed) {
+        response = await makeRequest();
+      }
+    }
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: 'Transcription failed' }));
+      throw new Error(error.detail || 'Transcription failed');
+    }
+
+    return response.json();
+  }
+
+  // Document upload (uses FormData, handled separately from JSON requests)
+  async uploadDocument(
+    file: File,
+    title?: string,
+    description?: string,
+    topic?: string
+  ): Promise<any> {
+    const url = `${API_URL}/documents/upload`;
+    const formData = new FormData();
+    formData.append('file', file);
+    if (title) formData.append('title', title);
+    if (description) formData.append('description', description);
+    if (topic) formData.append('topic', topic);
+
+    const headers: Record<string, string> = {};
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    let response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+
+    if (response.status === 401 && this.refreshToken) {
+      const refreshed = await this.tryRefreshToken();
+      if (refreshed) {
+        headers['Authorization'] = `Bearer ${this.token}`;
+        response = await fetch(url, {
+          method: 'POST',
+          headers,
+          body: formData,
+        });
+      }
+    }
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: 'Upload failed' }));
+      throw new Error(error.detail || 'Upload failed');
+    }
+
+    return response.json();
+  }
+
+  // === Telegram ===
+
+  async generateTelegramLinkCode(): Promise<{
+    status: string;
+    link_code: string;
+    expires_in: number;
+    bot_username: string | null;
+    deep_link: string | null;
+    instructions: string;
+  }> {
+    return this.request('/telegram/link/generate-code', { method: 'POST' });
+  }
+
+  async getTelegramLinkStatus(): Promise<{
+    is_linked: boolean;
+    telegram_username: string | null;
+    telegram_id: string | null;
+  }> {
+    return this.request('/telegram/link/me');
+  }
+
+  async unlinkTelegram(): Promise<{ status: string; message: string }> {
+    return this.request('/telegram/link/me', { method: 'DELETE' });
+  }
+
+  // === Google OAuth ===
+
+  async loginWithGoogle(idToken: string): Promise<AuthResponse> {
+    const response = await this.request<AuthResponse>('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ token: idToken }),
+    });
+    this.setToken(response.access_token);
+    this.setRefreshToken(response.refresh_token);
+    return response;
+  }
+
+  // === Profile ===
+
+  async getProfileStats(): Promise<ProfileStats> {
+    return this.request<ProfileStats>('/profile/stats');
+  }
+
+  // === Learning goals ===
+
+  async getLearningGoals(): Promise<LearningGoal[]> {
+    return this.request<LearningGoal[]>('/learning/goals');
+  }
+
+  async createLearningGoal(data: {
+    title: string;
+    description?: string;
+    target_date?: string;
+  }): Promise<LearningGoal> {
+    return this.request<LearningGoal>('/learning/goals', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateLearningGoal(
+    goalId: number,
+    data: { title?: string; description?: string; target_date?: string; is_active?: boolean }
+  ): Promise<LearningGoal> {
+    return this.request<LearningGoal>(`/learning/goals/${goalId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // === Learning plan detail ===
+
+  async getLearningPlan(planId: number): Promise<any> {
+    return this.request(`/learning/plans/${planId}`);
+  }
+
+  async getLearningPlanDays(planId: number): Promise<any[]> {
+    return this.request(`/learning/plans/${planId}/days`);
+  }
+
+  // === Documents: collections/topics ===
+
+  async listDocumentTopics(): Promise<{ topic: string; documents: number }[]> {
+    return this.request('/documents/topics');
+  }
+
+  async updateDocument(
+    documentId: number,
+    data: { title?: string; description?: string; topic?: string }
+  ): Promise<any> {
+    return this.request(`/documents/${documentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // === Payments & subscription ===
+
+  async getPaymentConfig(): Promise<{
+    publishable_key: string | null;
+    premium_price_id: string | null;
+    payments_enabled: boolean;
+    currency: string;
+  }> {
+    return this.request('/payments/config');
+  }
+
+  async getUsage(): Promise<Usage> {
+    return this.request<Usage>('/payments/usage');
+  }
+
+  async createCheckoutSession(): Promise<{ checkout_url: string; session_id: string }> {
+    return this.request('/payments/checkout', { method: 'POST', body: JSON.stringify({}) });
+  }
+
+  async openBillingPortal(): Promise<{ portal_url: string }> {
+    return this.request('/payments/portal', { method: 'POST' });
+  }
+
+  async getSubscription(): Promise<Subscription> {
+    return this.request<Subscription>('/payments/subscription');
+  }
+
+  async cancelSubscription(reason?: string): Promise<Subscription> {
+    return this.request<Subscription>('/payments/subscription/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  async resumeSubscription(): Promise<Subscription> {
+    return this.request<Subscription>('/payments/subscription/resume', { method: 'POST' });
+  }
+
+  async getBillingHistory(): Promise<PaymentRecord[]> {
+    return this.request<PaymentRecord[]>('/payments/history');
+  }
+}
+
+export const api = new ApiClient();
