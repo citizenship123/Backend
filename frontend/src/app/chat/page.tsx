@@ -486,13 +486,15 @@ export default function ChatPage() {
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSend()}
                 placeholder={
-                  transcribing
+                  uploading
+                    ? 'Processing your file…'
+                    : transcribing
                     ? 'Transcribing your voice message…'
                     : scopedDoc
                     ? `Ask about ${scopedDoc.title}…`
                     : 'Ask a question about your documents...'
                 }
-                disabled={transcribing}
+                disabled={transcribing || uploading}
                 className="h-12 flex-1 rounded-lg border bg-background px-4 text-sm outline-none ring-primary/40 focus:ring-2 disabled:opacity-60"
               />
             )}

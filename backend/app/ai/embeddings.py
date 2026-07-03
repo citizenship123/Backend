@@ -5,6 +5,7 @@ Embedding service for generating vector embeddings using Gemini or OpenAI.
 import hashlib
 import logging
 import math
+import time
 from typing import List, Optional
 
 import httpx
@@ -92,30 +93,37 @@ class EmbeddingService:
         """Call the embedding API and return results."""
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
 
-        payload = {"model": self.model, "input": text_or_texts}
         # Request vectors matching the configured pgvector dimension
         # (gemini-embedding-001 defaults to 3072, text-embedding-3-* to 1536).
-        payload["dimensions"] = self.dimension
+        payload = {"model": self.model, "input": text_or_texts, "dimensions": self.dimension}
 
-        with httpx.Client() as client:
-            response = client.post(
-                f"{self.api_base}/embeddings", headers=headers, json=payload, timeout=30.0
-            )
-            response.raise_for_status()
-            data = response.json()
+        # Retry transient rate limits (429) with backoff so chunks aren't dropped
+        # (a dropped batch is stored un-embedded and becomes unsearchable).
+        response = None
+        for attempt in range(3):
+            with httpx.Client() as client:
+                response = client.post(
+                    f"{self.api_base}/embeddings", headers=headers, json=payload, timeout=30.0
+                )
+            if response.status_code == 429 and attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            break
 
-            if isinstance(text_or_texts, list):
-                items = data["data"]
-                # OpenAI returns an "index" on each item; Gemini's OpenAI-compat
-                # layer does not. Sort by index only when present — otherwise rely
-                # on the documented guarantee that results come back in input order.
-                # (Assuming "index" unconditionally silently broke every batch call,
-                # tripping the hash fallback and corrupting the vector store.)
-                if all("index" in item for item in items):
-                    items = sorted(items, key=lambda x: x["index"])
-                return [item["embedding"] for item in items]
-            else:
-                return data["data"][0]["embedding"]
+        response.raise_for_status()
+        data = response.json()
+
+        if isinstance(text_or_texts, list):
+            items = data["data"]
+            # OpenAI returns an "index" on each item; Gemini's OpenAI-compat layer
+            # does not. Sort by index only when present — otherwise rely on the
+            # documented guarantee that results come back in input order. (Assuming
+            # "index" unconditionally silently broke every batch call, tripping the
+            # hash fallback and corrupting the vector store.)
+            if all("index" in item for item in items):
+                items = sorted(items, key=lambda x: x["index"])
+            return [item["embedding"] for item in items]
+        return data["data"][0]["embedding"]
 
     def generate_embeddings_batch(
         self, texts: List[str], batch_size: int = 32

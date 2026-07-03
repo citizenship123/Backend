@@ -586,6 +586,120 @@ not contain the answer, say so clearly instead of guessing."""
             logger.exception("Conversational generation failed; using canned greeting")
             return self._conversational_result(self._canned_greeting(language), "local")
 
+    def _is_summary_query(self, query: str) -> bool:
+        """
+        True for meta questions about the document itself ("what is this file?",
+        "summarize this", "o'zi nima haqida", "о чём это"). These must be answered
+        by summarizing the document's leading content, NOT by semantic-matching the
+        literal words (which pulls random chunks that merely contain "file").
+        """
+        q = (query or "").strip().lower()
+        if any(
+            k in q
+            for k in (
+                "summarize", "summarise", "summary", "overview", "tl;dr", "tldr",
+                "xulosa", "qisqacha", "краткое содержание", "кратко",
+            )
+        ):
+            return True
+        words = re.findall(r"[a-zа-яё']+", q)
+        has_this = any(t in words for t in ("this", "it", "bu", "это", "этот", "эту"))
+        meta = any(
+            m in q
+            for m in ("what", "about", "tell", "nima", "haqida", "что", "о чём", "о чем", "опиши", "расскажи")
+        )
+        doc = any(d in q for d in ("file", "document", "doc", "pdf", "paper", "text", "hujjat", "fayl", "документ", "файл"))
+        return has_this and meta and (len(words) <= 6 or doc)
+
+    def _get_overview_chunks(
+        self, user_id: int, document_ids: Optional[List[int]], limit: int = 10
+    ) -> List[Dict]:
+        """Leading chunks (in document order) so the model can summarise the doc."""
+        q = (
+            self.db.query(DocumentChunk)
+            .join(Document, DocumentChunk.document_id == Document.id)
+            .options(joinedload(DocumentChunk.document))
+            .filter(and_(Document.user_id == user_id, Document.status == DocumentStatus.COMPLETED))
+        )
+        if document_ids:
+            q = q.filter(DocumentChunk.document_id.in_(document_ids))
+        chunks = (
+            q.order_by(DocumentChunk.document_id, DocumentChunk.chunk_index).limit(limit).all()
+        )
+        return [self._format_chunk(c, 1.0) for c in chunks]
+
+    def _summary_system_prompt(self, language: str) -> str:
+        prompt = (
+            "You are Ilm AI. The user wants to know what their document is about. Using the "
+            "excerpts below (the start of the document), explain in 2-4 clear sentences what "
+            "the document is — its topic, purpose, and main points. Base it ONLY on the excerpts; "
+            "do not invent details or list unrelated fragments."
+        )
+        if language == "uz":
+            prompt += " Reply in Uzbek."
+        elif language == "ru":
+            prompt += " Reply in Russian."
+        return prompt
+
+    async def _summarize_stream(
+        self,
+        query: str,
+        overview_chunks: List[Dict],
+        conversation_history: Optional[List[Dict]],
+        language: str,
+    ) -> AsyncGenerator[Dict, None]:
+        """Summarise a (usually scoped) document from its leading chunks."""
+        if not self.api_key or not overview_chunks:
+            async for event in self.generate_answer_stream(
+                query, overview_chunks, conversation_history, language
+            ):
+                yield event
+            return
+
+        context = "\n\n".join(
+            f"[{i}] {c['content']}" for i, c in enumerate(overview_chunks, 1)
+        )
+        title = overview_chunks[0].get("document_title") or "the document"
+        user_prompt = (
+            f'Excerpts from the start of "{title}":\n{context}\n\n'
+            f"Task: {query}\n\nExplain what this document is about — topic, purpose, and main "
+            f"points — in 2-4 clear sentences based only on the excerpts above."
+        )
+        messages = [{"role": "system", "content": self._summary_system_prompt(language)}]
+        if conversation_history:
+            messages.extend(conversation_history[-6:])
+        messages.append({"role": "user", "content": user_prompt})
+
+        answer = ""
+        tokens_used = 0
+        try:
+            async for event in stream_chat_completion(
+                messages, temperature=0.3, max_tokens=settings.openai_max_tokens, timeout=45.0
+            ):
+                if event["type"] == "delta":
+                    answer += event["text"]
+                    yield event
+                elif event["type"] == "usage":
+                    tokens_used = event["total_tokens"]
+        except Exception:
+            logger.exception("Summary stream failed; falling back to normal answer")
+            if not answer:
+                async for event in self.generate_answer_stream(
+                    query, overview_chunks, conversation_history, language
+                ):
+                    yield event
+                return
+
+        yield {
+            "type": "done",
+            "answer": answer,
+            "sources": overview_chunks,
+            "citations": self._extract_citations(answer, overview_chunks),
+            "confidence": "high",
+            "model": self.model,
+            "tokens_used": tokens_used,
+        }
+
     async def chat_stream(
         self,
         user_id: int,
@@ -607,6 +721,15 @@ not contain the answer, say so clearly instead of guessing."""
             async for event in self._conversational_stream(query, conversation_history, language):
                 yield event
             return
+
+        # "What is this file?" / "summarize this" → summarise the (scoped) document
+        # from its leading content instead of semantic-matching a meta query.
+        if document_ids and self._is_summary_query(query):
+            overview = self._get_overview_chunks(user_id, document_ids)
+            if overview:
+                async for event in self._summarize_stream(query, overview, conversation_history, language):
+                    yield event
+                return
 
         try:
             retrieved_chunks = self.retrieve_relevant_chunks(
