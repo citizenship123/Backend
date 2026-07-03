@@ -15,15 +15,15 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-import httpx
+from sqlalchemy import case
 from sqlalchemy.orm import Session
 
+from ..ai import EmbeddingService, chat_completion
 from ..config import settings
 from ..models.document import Document, DocumentChunk
 from ..models.learning import KnowledgeGap, LearningGoal, LearningPlan, LearningPlanDay
 from ..models.quiz import QuizAttempt
 from ..models.user import User
-from .embedding import EmbeddingService
 
 logger = logging.getLogger(__name__)
 
@@ -91,15 +91,11 @@ class WorkloadBalancer:
 
         # Determine difficulty progression
         if len(minutes_list) >= 3:
-            first_third = sum(minutes_list[: len(minutes_list) // 3]) / (
-                len(minutes_list) // 3
-            )
-            last_third = sum(minutes_list[-(len(minutes_list) // 3) :]) / (
-                len(minutes_list) // 3
-            )
-            if last_third > first_third * 1.2:
+            first_third = sum(minutes_list[: len(minutes_list) // 3]) / (len(minutes_list) // 3)
+            last_third = sum(minutes_list[-(len(minutes_list) // 3) :]) / (len(minutes_list) // 3)
+            if last_third > first_third * 1.5:
                 progression = "intensive"
-            elif last_third > first_third * 1.05:
+            elif last_third > first_third * 1.15:
                 progression = "moderate"
             else:
                 progression = "gradual"
@@ -122,9 +118,7 @@ class DocumentTaskGenerator:
         self.db = db
         self.embedding_service = embedding_service
 
-    def get_document_structure(
-        self, document_id: int, max_chunks: int = 50
-    ) -> Dict[str, Any]:
+    def get_document_structure(self, document_id: int, max_chunks: int = 50) -> Dict[str, Any]:
         """Extract document structure from chunks."""
         chunks = (
             self.db.query(DocumentChunk)
@@ -272,9 +266,7 @@ class RetryManager:
                 return result, attempt, None
             except Exception as e:
                 last_error = str(e)
-                logger.warning(
-                    f"Attempt {attempt + 1}/{self.max_retries + 1} failed: {last_error}"
-                )
+                logger.warning(f"Attempt {attempt + 1}/{self.max_retries + 1} failed: {last_error}")
 
                 if attempt < self.max_retries:
                     delay = self.calculate_delay(attempt)
@@ -305,11 +297,11 @@ class ExplainabilityEngine:
         hours_per_day = plan_context.get("hours_per_day", 2.0)
         target_date = plan_context.get("target_date")
 
-        rationale = (
-            f"This {total_days}-day learning plan is designed for {hours_per_day} hours of daily study. "
-        )
+        rationale = f"This {total_days}-day learning plan is designed for {hours_per_day} hours of daily study. "
         if target_date:
-            rationale += f"The plan is structured to meet your target completion date of {target_date}. "
+            rationale += (
+                f"The plan is structured to meet your target completion date of {target_date}. "
+            )
 
         rationale += (
             "The plan follows a progressive difficulty curve, starting with foundational concepts "
@@ -385,13 +377,9 @@ class AgenticLearningPlanner:
         self.db = db
         self.embedding_service = embedding_service
         self.provider = settings.ai_provider
-        self.model = settings.openrouter_model if self.provider == "openrouter" else settings.openai_model
-        self.api_key = settings.openrouter_api_key if self.provider == "openrouter" else settings.openai_api_key
-        
-        if self.provider == "openrouter":
-            self.api_base = "https://openrouter.ai/api/v1"
-        else:
-            self.api_base = "https://api.openai.com/v1"
+        self.model = settings.ai_chat_model
+        self.api_key = settings.ai_api_key
+        self.api_base = settings.ai_api_base
 
         # Components
         self.workload_balancer: Optional[WorkloadBalancer] = None
@@ -501,7 +489,7 @@ class AgenticLearningPlanner:
             end_date=end_date,
             hours_per_day=hours_per_day,
             document_ids=",".join(map(str, document_ids)) if document_ids else None,
-            ai_model=settings.openai_model,
+            ai_model=settings.ai_chat_model,
             learning_style=learning_style,
             difficulty_progression=workload_metrics.get("difficulty_progression", "gradual"),
             workload_balance_score=1.0 - min(1.0, workload_metrics.get("load_variance", 0) / 1000),
@@ -556,7 +544,7 @@ class AgenticLearningPlanner:
                 context=context,
                 document_context=document_context,
             )
-            return plan_days, {"method": "ai_generation", "model": settings.openai_model}
+            return plan_days, {"method": "ai_generation", "model": self.model}
         except Exception as e:
             logger.warning(f"AI generation failed: {e}. Falling back to template-based generation.")
 
@@ -570,23 +558,14 @@ class AgenticLearningPlanner:
     def _generate_with_ai(self, context: Dict[str, Any], document_context: str) -> List[Dict]:
         """Generate plan using AI API."""
 
+        if not self.api_key:
+            raise RuntimeError(f"No API key configured for provider '{self.provider}'")
+
         prompt = self._build_ai_prompt(context, document_context)
 
         def api_call():
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json"
-            }
-            
-            if self.provider == "openrouter":
-                headers.update({
-                    "HTTP-Referer": "https://ilm-ai.com",
-                    "X-Title": "Ilm AI"
-                })
-
-            payload = {
-                "model": self.model,
-                "messages": [
+            return chat_completion(
+                [
                     {
                         "role": "system",
                         "content": (
@@ -596,21 +575,10 @@ class AgenticLearningPlanner:
                     },
                     {"role": "user", "content": prompt},
                 ],
-                "temperature": 0.7,
-                "max_tokens": 4000,
-            }
-
-            with httpx.Client() as client:
-                response = client.post(
-                    f"{self.api_base}/chat/completions",
-                    headers=headers,
-                    json=payload,
-                    timeout=120.0
-                )
-                response.raise_for_status()
-                response_data = response.json()
-                
-            return response_data["choices"][0]["message"]["content"]
+                temperature=0.7,
+                max_tokens=4000,
+                timeout=120.0,
+            )
 
         result, attempts, error = self.retry_manager.execute_with_retry(api_call)
 
@@ -620,7 +588,10 @@ class AgenticLearningPlanner:
         try:
             plan_data = json.loads(result)
             if isinstance(plan_data, list):
-                return [self._validate_plan_day(day, i + 1, context) for i, day in enumerate(plan_data[: context["total_days"]])]
+                return [
+                    self._validate_plan_day(day, i + 1, context)
+                    for i, day in enumerate(plan_data[: context["total_days"]])
+                ]
             else:
                 raise ValueError("Invalid response format: expected array")
         except json.JSONDecodeError as e:
@@ -882,9 +853,7 @@ class AgenticLearningPlanner:
             },
         ]
 
-    def _validate_plan_day(
-        self, day: Dict, day_number: int, context: Dict
-    ) -> Dict[str, Any]:
+    def _validate_plan_day(self, day: Dict, day_number: int, context: Dict) -> Dict[str, Any]:
         """Validate and enrich a plan day."""
         hours_per_day = context.get("hours_per_day", 2.0)
         default_minutes = int(hours_per_day * 60)
@@ -958,7 +927,9 @@ class AgenticLearningPlanner:
         hours_per_day = context["hours_per_day"]
         language = context.get("language", "en")
 
-        goal_info = f"Learning Goal: {goal.title}\nDescription: {goal.description}\n" if goal else ""
+        goal_info = (
+            f"Learning Goal: {goal.title}\nDescription: {goal.description}\n" if goal else ""
+        )
 
         gaps_info = ""
         if knowledge_gaps:
@@ -1219,7 +1190,17 @@ Make the plan realistic and achievable with clear, actionable activities."""
                 KnowledgeGap.user_id == user_id,
                 KnowledgeGap.is_resolved == False,
             )
-            .order_by(KnowledgeGap.severity.desc(), KnowledgeGap.detected_at.desc())
+            .order_by(
+                # severity is stored as text; rank it explicitly so "high"
+                # sorts above "medium" (lexicographic order would not).
+                case(
+                    (KnowledgeGap.severity == "critical", 4),
+                    (KnowledgeGap.severity == "high", 3),
+                    (KnowledgeGap.severity == "medium", 2),
+                    else_=1,
+                ).desc(),
+                KnowledgeGap.detected_at.desc(),
+            )
             .limit(10)
             .all()
         )
@@ -1303,6 +1284,9 @@ Make the plan realistic and achievable with clear, actionable activities."""
 
     def _update_plan_progress(self, plan: LearningPlan) -> None:
         """Update plan completion percentage."""
+        # Sessions run with autoflush=False, so pending day updates must be
+        # flushed before the completed-day count query can see them.
+        self.db.flush()
         total_days = plan.total_days
         completed_days = (
             self.db.query(LearningPlanDay)
@@ -1353,10 +1337,10 @@ Make the plan realistic and achievable with clear, actionable activities."""
 
 def get_agentic_planner() -> AgenticLearningPlanner:
     """Dependency for getting AgenticLearningPlanner."""
+    from ..ai import get_embedding_service
     from ..database import get_db
-    from .embedding import get_embedding_service
 
     db = next(get_db())
-    embedding_service = next(get_embedding_service())
+    embedding_service = get_embedding_service()
 
     return AgenticLearningPlanner(db, embedding_service)

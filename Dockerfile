@@ -79,9 +79,11 @@ FROM node:20-alpine AS frontend-builder
 
 WORKDIR /app
 
-# Copy package files and install dependencies
+# Copy package files and install all dependencies.
+# Dev dependencies are required at build time (typescript, tailwind, postcss);
+# the runtime image only copies the standalone output, so they never ship.
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --omit=dev
+RUN npm ci
 
 # Copy source code
 COPY frontend/ .

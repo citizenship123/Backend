@@ -18,30 +18,29 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-import httpx
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import and_, desc, func, or_
 from sqlalchemy.orm import Session, joinedload
 
+from ..ai import EmbeddingService, chat_completion, get_embedding_service
 from ..config import settings
 from ..database import get_db
 from ..models.document import Document, DocumentChunk, DocumentStatus
 from ..models.quiz import (
+    QuestionType,
     Quiz,
     QuizAnswer,
     QuizAttempt,
     QuizDifficulty,
     QuizQuestion,
-    QuestionType,
 )
 from ..models.user import User
 from ..schemas.quiz import (
     AdaptiveQuizConfig,
     AdaptiveQuizState,
-    QuizDifficulty as QuizDifficultySchema,
 )
+from ..schemas.quiz import QuizDifficulty as QuizDifficultySchema
 from .citations import Citation, CitationManager, citation_manager
-from .embedding import EmbeddingService, get_embedding_service
 from .retrieval import RetrievalService, get_retrieval_service
 
 
@@ -77,7 +76,7 @@ class QuizGenerationContext:
 class QuizService:
     """
     Advanced quiz service with GPT-4o integration.
-    
+
     Features:
     - RAG-based question generation (grounded in retrieved chunks)
     - Adaptive difficulty scaling
@@ -94,18 +93,12 @@ class QuizService:
     ):
         self.db = db
         self.embedding_service = embedding_service
-        self.retrieval_service = retrieval_service or RetrievalService(
-            db, embedding_service
-        )
+        self.retrieval_service = retrieval_service or RetrievalService(db, embedding_service)
         self.provider = settings.ai_provider
-        self.model = settings.openrouter_model if self.provider == "openrouter" else settings.openai_model
-        self.api_key = settings.openrouter_api_key if self.provider == "openrouter" else settings.openai_api_key
-        
-        if self.provider == "openrouter":
-            self.api_base = "https://openrouter.ai/api/v1"
-        else:
-            self.api_base = "https://api.openai.com/v1"
-            
+        self.model = settings.ai_chat_model
+        self.api_key = settings.ai_api_key
+        self.api_base = settings.ai_api_base
+
         self.citation_manager = citation_manager
 
         # Difficulty scaling parameters
@@ -346,7 +339,9 @@ class QuizService:
         distractors: List[str] = []
         for offset in range(1, len(chunks) + 1):
             candidate = self._pick_answer_sentence(
-                self._clean_source_text(chunks[(seed_index + offset) % len(chunks)].get("content", ""))
+                self._clean_source_text(
+                    chunks[(seed_index + offset) % len(chunks)].get("content", "")
+                )
             )
             if candidate and candidate != correct and candidate not in distractors:
                 distractors.append(candidate[:220])
@@ -371,9 +366,7 @@ class QuizService:
         blanked = sentence.replace(answer, "_____", 1) if answer else sentence
         return blanked, answer
 
-    def _validate_documents(
-        self, user_id: int, document_ids: List[int]
-    ) -> List[Document]:
+    def _validate_documents(self, user_id: int, document_ids: List[int]) -> List[Document]:
         """Validate that documents exist and are processed."""
         documents = (
             self.db.query(Document)
@@ -403,7 +396,7 @@ class QuizService:
     ) -> List[Dict[str, Any]]:
         """
         Retrieve relevant chunks for quiz generation using semantic search.
-        
+
         This ensures questions are grounded in actual document content.
         """
         # If topic provided, use it as query; otherwise generate a general query
@@ -466,9 +459,7 @@ class QuizService:
                 for chunk in chunks
             ]
 
-    def _generate_quiz_title(
-        self, documents: List[Document], topic: Optional[str]
-    ) -> str:
+    def _generate_quiz_title(self, documents: List[Document], topic: Optional[str]) -> str:
         """Generate a descriptive quiz title."""
         if topic:
             return f"Quiz: {topic}"
@@ -493,7 +484,7 @@ class QuizService:
     ) -> List[GeneratedQuestion]:
         """
         Generate quiz questions using GPT-4o with RAG grounding.
-        
+
         Key features:
         - Questions grounded ONLY in retrieved chunks
         - Duplicate prevention via semantic hashing
@@ -519,54 +510,22 @@ class QuizService:
 
         # Call AI API
         try:
-            if not self.api_key:
-                raise HTTPException(status_code=503, detail="AI API key is not configured")
-
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json"
-            }
-            
-            if self.provider == "openrouter":
-                headers.update({
-                    "HTTP-Referer": "https://ilm-ai.com",
-                    "X-Title": "Ilm AI"
-                })
-
-            payload = {
-                "model": self.model,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": self._get_system_prompt(),
-                    },
+            response_content = chat_completion(
+                [
+                    {"role": "system", "content": self._get_system_prompt()},
                     {"role": "user", "content": prompt},
                 ],
-                "temperature": 0.7,
-                "max_tokens": 4000,
-                "response_format": {"type": "json_object"},
-            }
-
-            with httpx.Client() as client:
-                response = client.post(
-                    f"{self.api_base}/chat/completions",
-                    headers=headers,
-                    json=payload,
-                    timeout=25.0
-                )
-                response.raise_for_status()
-                response_data = response.json()
-
-            # Parse response
-            response_content = response_data["choices"][0]["message"]["content"]
+                temperature=0.7,
+                max_tokens=4000,
+                response_format={"type": "json_object"},
+                timeout=25.0,
+            )
             questions_data = json.loads(response_content)
 
             # Process and validate questions
             generated_questions = []
             for q_data in questions_data.get("questions", []):
-                question = self._parse_generated_question(
-                    q_data, chunks, documents, context
-                )
+                question = self._parse_generated_question(q_data, chunks, documents, context)
                 if question:
                     # Check for duplicates
                     if not self._is_duplicate_question(question, context):
@@ -772,7 +731,7 @@ Generate the questions in JSON format as specified."""
     def _generate_semantic_hash(self, text: str) -> str:
         """
         Generate a semantic hash for duplicate detection.
-        
+
         Uses normalized text hashing for quick comparison.
         For more accurate duplicate detection, semantic similarity
         should be used during generation.
@@ -792,7 +751,7 @@ Generate the questions in JSON format as specified."""
     ) -> bool:
         """
         Check if a question is a duplicate of an existing one.
-        
+
         Uses both semantic hash and similarity checking.
         """
         # Check hash-based duplicates
@@ -814,7 +773,7 @@ Generate the questions in JSON format as specified."""
     def _calculate_text_similarity(self, text1: str, text2: str) -> float:
         """
         Calculate similarity between two texts using Jaccard similarity.
-        
+
         For production, consider using embedding-based similarity.
         """
         words1 = set(text1.lower().split())
@@ -844,7 +803,7 @@ Generate the questions in JSON format as specified."""
     ) -> List[GeneratedQuestion]:
         """
         Apply adaptive difficulty scaling to questions.
-        
+
         Distributes questions across difficulty levels for better assessment.
         """
         if len(questions) <= 1:
@@ -871,10 +830,9 @@ Generate the questions in JSON format as specified."""
 
         return adapted
 
-    def _sort_by_complexity(
-        self, questions: List[GeneratedQuestion]
-    ) -> List[GeneratedQuestion]:
+    def _sort_by_complexity(self, questions: List[GeneratedQuestion]) -> List[GeneratedQuestion]:
         """Sort questions by estimated complexity."""
+
         def complexity_score(q: GeneratedQuestion) -> float:
             score = 0.0
 
@@ -906,9 +864,7 @@ Generate the questions in JSON format as specified."""
 
         # Check if user has access to the quiz documents
         document_ids = [
-            int(id.strip())
-            for id in (quiz.document_ids or "").split(",")
-            if id.strip()
+            int(id.strip()) for id in (quiz.document_ids or "").split(",") if id.strip()
         ]
         if document_ids:
             accessible_docs = (
@@ -943,7 +899,8 @@ Generate the questions in JSON format as specified."""
             user_id=user_id,
             quiz_id=quiz_id,
             status="in_progress",
-            total_points=sum(question.points for question in quiz.questions) or quiz.total_questions,
+            total_points=sum(question.points for question in quiz.questions)
+            or quiz.total_questions,
         )
         self.db.add(attempt)
         self.db.commit()
@@ -971,9 +928,7 @@ Generate the questions in JSON format as specified."""
             .first()
         )
         if not attempt:
-            raise HTTPException(
-                status_code=404, detail="Active attempt not found"
-            )
+            raise HTTPException(status_code=404, detail="Active attempt not found")
 
         # Get question
         question = (
@@ -988,11 +943,7 @@ Generate the questions in JSON format as specified."""
             raise HTTPException(status_code=404, detail="Question not found")
 
         # Get answer text
-        answer_text = (
-            answer_data.answer
-            if hasattr(answer_data, "answer")
-            else str(answer_data)
-        )
+        answer_text = answer_data.answer if hasattr(answer_data, "answer") else str(answer_data)
 
         # Check if already answered
         existing_answer = (
@@ -1054,19 +1005,13 @@ Generate the questions in JSON format as specified."""
 
         if question.question_type == QuestionType.MCQ:
             # Exact match for MCQ
-            is_correct = (
-                user_answer.strip().upper()
-                == question.correct_answer.strip().upper()
-            )
+            is_correct = user_answer.strip().upper() == question.correct_answer.strip().upper()
             feedback = None
             confidence = 1.0 if is_correct else 0.95
             return is_correct, feedback, confidence
 
         elif question.question_type == QuestionType.TRUE_FALSE:
-            is_correct = (
-                user_answer.strip().lower()
-                == question.correct_answer.strip().lower()
-            )
+            is_correct = user_answer.strip().lower() == question.correct_answer.strip().lower()
             feedback = None
             confidence = 1.0 if is_correct else 0.95
             return is_correct, feedback, confidence
@@ -1082,20 +1027,8 @@ Generate the questions in JSON format as specified."""
     ) -> Tuple[bool, Optional[str], Optional[float]]:
         """Evaluate short answer using AI."""
         try:
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json"
-            }
-            
-            if self.provider == "openrouter":
-                headers.update({
-                    "HTTP-Referer": "https://ilm-ai.com",
-                    "X-Title": "Ilm AI"
-                })
-
-            payload = {
-                "model": self.model,
-                "messages": [
+            eval_content = chat_completion(
+                [
                     {
                         "role": "system",
                         "content": "You are an expert evaluator. Assess if the user's answer demonstrates understanding of the correct answer. Be fair and consider partial credit scenarios.",
@@ -1119,22 +1052,13 @@ Respond with JSON:
 }}""",
                     },
                 ],
-                "temperature": 0.1,
-                "max_tokens": 300,
-                "response_format": {"type": "json_object"},
-            }
+                temperature=0.1,
+                max_tokens=1000,
+                response_format={"type": "json_object"},
+                timeout=60.0,
+            )
 
-            with httpx.Client() as client:
-                response = client.post(
-                    f"{self.api_base}/chat/completions",
-                    headers=headers,
-                    json=payload,
-                    timeout=60.0
-                )
-                response.raise_for_status()
-                response_data = response.json()
-                
-            eval_result = json.loads(response_data["choices"][0]["message"]["content"])
+            eval_result = json.loads(eval_content)
             return (
                 eval_result.get("is_correct", False),
                 eval_result.get("feedback"),
@@ -1143,33 +1067,20 @@ Respond with JSON:
 
         except Exception:
             # Fallback to simple text matching
-            is_correct = (
-                user_answer.strip().lower()
-                in question.correct_answer.strip().lower()
-            )
+            is_correct = user_answer.strip().lower() in question.correct_answer.strip().lower()
             return is_correct, None, 0.7 if is_correct else 0.5
 
     def _check_attempt_completion(self, attempt: QuizAttempt) -> bool:
         """Check if all questions have been answered and complete the attempt."""
         quiz = self.db.query(Quiz).filter(Quiz.id == attempt.quiz_id).first()
         total_questions = (
-            self.db.query(QuizQuestion)
-            .filter(QuizQuestion.quiz_id == quiz.id)
-            .count()
+            self.db.query(QuizQuestion).filter(QuizQuestion.quiz_id == quiz.id).count()
         )
 
-        answered = (
-            self.db.query(QuizAnswer)
-            .filter(QuizAnswer.attempt_id == attempt.id)
-            .count()
-        )
+        answered = self.db.query(QuizAnswer).filter(QuizAnswer.attempt_id == attempt.id).count()
 
         if answered >= total_questions:
-            answers = (
-                self.db.query(QuizAnswer)
-                .filter(QuizAnswer.attempt_id == attempt.id)
-                .all()
-            )
+            answers = self.db.query(QuizAnswer).filter(QuizAnswer.attempt_id == attempt.id).all()
             total_points = sum(q.points for q in quiz.questions) or total_questions
             earned_points = sum(answer.points_earned for answer in answers)
 
@@ -1180,6 +1091,10 @@ Respond with JSON:
             attempt.score = (earned_points / total_points) * 100.0 if total_points else 0.0
 
             self.db.commit()
+
+            from .gap_detection import analyze_completed_attempt
+
+            analyze_completed_attempt(self.db, attempt)
             return True
 
         return False
@@ -1204,18 +1119,12 @@ Respond with JSON:
             .all()
         )
 
-        total = (
-            self.db.query(QuizAttempt)
-            .filter(QuizAttempt.user_id == user_id)
-            .count()
-        )
+        total = self.db.query(QuizAttempt).filter(QuizAttempt.user_id == user_id).count()
 
         # Calculate statistics
         completed_attempts = [a for a in attempts if a.completed_at]
         best_score = (
-            max((a.score for a in completed_attempts), default=None)
-            if completed_attempts
-            else None
+            max((a.score for a in completed_attempts), default=None) if completed_attempts else None
         )
         average_score = (
             sum(a.score for a in completed_attempts) / len(completed_attempts)
@@ -1248,11 +1157,7 @@ Respond with JSON:
             raise HTTPException(status_code=404, detail="Quiz not found")
 
         # Get all attempts
-        attempts = (
-            self.db.query(QuizAttempt)
-            .filter(QuizAttempt.quiz_id == quiz_id)
-            .all()
-        )
+        attempts = self.db.query(QuizAttempt).filter(QuizAttempt.quiz_id == quiz_id).all()
 
         completed_attempts = [a for a in attempts if a.completed_at]
 
@@ -1264,32 +1169,23 @@ Respond with JSON:
             else 0.0
         )
         pass_rate = (
-            len([a for a in completed_attempts if a.passed])
-            / len(completed_attempts)
+            len([a for a in completed_attempts if a.passed]) / len(completed_attempts)
             if completed_attempts
             else 0.0
         )
+        timed_attempts = [a for a in completed_attempts if a.time_spent_seconds]
         average_time = (
-            sum(a.time_spent_seconds for a in completed_attempts if a.time_spent_seconds)
-            / len([a for a in completed_attempts if a.time_spent_seconds])
-            if completed_attempts
+            sum(a.time_spent_seconds for a in timed_attempts) / len(timed_attempts)
+            if timed_attempts
             else 0.0
         )
 
         # Question-level statistics
-        questions = (
-            self.db.query(QuizQuestion)
-            .filter(QuizQuestion.quiz_id == quiz_id)
-            .all()
-        )
+        questions = self.db.query(QuizQuestion).filter(QuizQuestion.quiz_id == quiz_id).all()
 
         question_stats = []
         for q in questions:
-            total_answers = (
-                self.db.query(QuizAnswer)
-                .filter(QuizAnswer.question_id == q.id)
-                .count()
-            )
+            total_answers = self.db.query(QuizAnswer).filter(QuizAnswer.question_id == q.id).count()
             correct_answers = (
                 self.db.query(QuizAnswer)
                 .filter(
@@ -1307,9 +1203,7 @@ Respond with JSON:
                     "type": q.question_type.value,
                     "total_attempts": total_answers,
                     "correct_attempts": correct_answers,
-                    "success_rate": (
-                        correct_answers / total_answers if total_answers > 0 else 0.0
-                    ),
+                    "success_rate": (correct_answers / total_answers if total_answers > 0 else 0.0),
                 }
             )
 
@@ -1361,7 +1255,7 @@ Respond with JSON:
     ) -> Dict[str, Any]:
         """
         Create an adaptive quiz session that adjusts difficulty based on performance.
-        
+
         Returns a session ID and initial question.
         """
         if config is None:
@@ -1470,16 +1364,12 @@ Respond with JSON:
         attempt = self.db.query(QuizAttempt).filter(QuizAttempt.id == session_id).first()
         quiz = self.db.query(Quiz).filter(Quiz.id == attempt.quiz_id).first()
         document_ids = [
-            int(id.strip())
-            for id in (quiz.document_ids or "").split(",")
-            if id.strip()
+            int(id.strip()) for id in (quiz.document_ids or "").split(",") if id.strip()
         ]
 
         # Check if we should continue
         total_questions = (
-            self.db.query(QuizQuestion)
-            .filter(QuizQuestion.quiz_id == quiz.id)
-            .count()
+            self.db.query(QuizQuestion).filter(QuizQuestion.quiz_id == quiz.id).count()
         )
 
         if state.questions_answered >= total_questions:
@@ -1584,44 +1474,20 @@ Respond with JSON:
         )
 
         try:
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json"
-            }
-            
-            if self.provider == "openrouter":
-                headers.update({
-                    "HTTP-Referer": "https://ilm-ai.com",
-                    "X-Title": "Ilm AI"
-                })
-
-            payload = {
-                "model": self.model,
-                "messages": [
+            question_content = chat_completion(
+                [
                     {"role": "system", "content": self._get_system_prompt()},
                     {"role": "user", "content": prompt},
                 ],
-                "temperature": 0.7,
-                "max_tokens": 2000,
-                "response_format": {"type": "json_object"},
-            }
-
-            with httpx.Client() as client:
-                response = client.post(
-                    f"{self.api_base}/chat/completions",
-                    headers=headers,
-                    json=payload,
-                    timeout=60.0
-                )
-                response.raise_for_status()
-                response_data = response.json()
-                
-            question_data = json.loads(response_data["choices"][0]["message"]["content"])
+                temperature=0.7,
+                max_tokens=3000,
+                response_format={"type": "json_object"},
+                timeout=60.0,
+            )
+            question_data = json.loads(question_content)
 
             # Parse the question
-            question = self._parse_generated_question(
-                question_data, chunks, documents, context
-            )
+            question = self._parse_generated_question(question_data, chunks, documents, context)
 
             if question:
                 # Save question to quiz
@@ -1679,7 +1545,9 @@ Output JSON format:
 
     # === Utility Methods ===
 
-    def get_quiz_with_questions(self, quiz_id: int, user_id: Optional[int] = None) -> Optional[Quiz]:
+    def get_quiz_with_questions(
+        self, quiz_id: int, user_id: Optional[int] = None
+    ) -> Optional[Quiz]:
         """Get quiz with all questions."""
         quiz = (
             self.db.query(Quiz)
@@ -1694,9 +1562,7 @@ Output JSON format:
     def _user_can_access_quiz(self, quiz: Quiz, user_id: int) -> bool:
         """Check quiz access by validating ownership of its source documents."""
         document_ids = [
-            int(id.strip())
-            for id in (quiz.document_ids or "").split(",")
-            if id.strip()
+            int(id.strip()) for id in (quiz.document_ids or "").split(",") if id.strip()
         ]
         if not document_ids:
             return False
@@ -1717,11 +1583,7 @@ Output JSON format:
     ) -> Dict[str, Any]:
         """List quizzes for a user with pagination and filtering."""
         # Get all quiz IDs that have document_ids referencing user's documents
-        user_docs = (
-            self.db.query(Document.id)
-            .filter(Document.user_id == user_id)
-            .all()
-        )
+        user_docs = self.db.query(Document.id).filter(Document.user_id == user_id).all()
         user_doc_ids = set(d[0] for d in user_docs)
 
         # Find quizzes that reference any of the user's documents
@@ -1767,9 +1629,7 @@ Output JSON format:
 
         # Check ownership via documents
         document_ids = [
-            int(id.strip())
-            for id in (quiz.document_ids or "").split(",")
-            if id.strip()
+            int(id.strip()) for id in (quiz.document_ids or "").split(",") if id.strip()
         ]
         if document_ids:
             owned = (
@@ -1792,7 +1652,7 @@ Output JSON format:
 
 
 def get_quiz_service(
-    db = Depends(get_db),
+    db=Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
     retrieval_service: RetrievalService = Depends(get_retrieval_service),
 ) -> QuizService:

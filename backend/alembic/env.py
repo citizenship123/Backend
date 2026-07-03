@@ -4,17 +4,18 @@ Supports both sync and async database operations.
 """
 
 import asyncio
-from logging.config import fileConfig
 
-from alembic import context
+# Import your models' Base
+import sys
+from logging.config import fileConfig
+from pathlib import Path
+
 from sqlalchemy import engine_from_config, pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 from sqlalchemy.pool import NullPool
 
-# Import your models' Base
-import sys
-from pathlib import Path
+from alembic import context
 
 # Add the backend directory to the path
 sys.path.insert(0, str(Path(__file__).parent.parent))

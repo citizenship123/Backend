@@ -14,6 +14,7 @@ Provides:
 import asyncio
 import json
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Optional
 
@@ -33,11 +34,14 @@ from telegram.ext import (
     filters,
 )
 
+from ..ai import EmbeddingService
 from ..config import settings
 from ..database import get_db_session
-from ..models.document import Document
+from ..models.document import Document, DocumentStatus
+from ..models.quiz import QuestionType, QuizDifficulty
 from ..models.telegram import TelegramReminder, TelegramStreak, TelegramUser
 from ..models.user import User
+from ..services.link_codes import consume_link_code
 from ..services.quiz import QuizService
 
 if TYPE_CHECKING:
@@ -148,6 +152,7 @@ def get_text(language: str, key: str, **kwargs) -> str:
 # Telegram Bot Service
 # ============================================================================
 
+
 class TelegramBotService:
     """Main Telegram bot service with async handlers."""
 
@@ -182,6 +187,7 @@ class TelegramBotService:
             MessageHandler(filters.TEXT & ~filters.COMMAND, self.message_handler)
         )
 
+        await self.application.initialize()
         self._initialized = True
         logger.info("Telegram bot initialized successfully")
 
@@ -206,6 +212,27 @@ class TelegramBotService:
             await self.application.stop()
             logger.info("Telegram webhook deleted and bot stopped")
 
+    async def start_polling(self) -> None:
+        """Start the bot in polling mode (local development — no public URL needed)."""
+        await self.initialize()
+
+        if not self.application:
+            raise RuntimeError("Bot not initialized")
+
+        # Polling and webhooks are mutually exclusive on Telegram's side
+        await self.application.bot.delete_webhook()
+
+        await self.application.start()
+        await self.application.updater.start_polling(drop_pending_updates=True)
+        logger.info("Telegram bot polling for updates (development mode)")
+
+    async def stop_polling(self) -> None:
+        """Stop polling mode."""
+        if self.application and self.application.updater.running:
+            await self.application.updater.stop()
+            await self.application.stop()
+            logger.info("Telegram bot polling stopped")
+
     async def process_update(self, update_data: dict) -> None:
         """Process an incoming webhook update."""
         if not self.application:
@@ -221,7 +248,7 @@ class TelegramBotService:
     @staticmethod
     def get_db() -> "Session":
         """Get a database session."""
-        return next(get_db_session())
+        return get_db_session()
 
     def get_telegram_user(
         self, telegram_id: str, db: Optional["Session"] = None
@@ -276,6 +303,8 @@ class TelegramBotService:
                     language_code=language_code or "en",
                 )
                 db.add(user)
+                # Flush so user.id is assigned before the streak references it
+                db.flush()
 
                 # Initialize streak
                 streak = TelegramStreak(telegram_user_id=user.id)
@@ -301,7 +330,9 @@ class TelegramBotService:
             if close_db:
                 db.close()
 
-    def get_streak(self, telegram_user: TelegramUser, db: Optional["Session"] = None) -> TelegramStreak:
+    def get_streak(
+        self, telegram_user: TelegramUser, db: Optional["Session"] = None
+    ) -> TelegramStreak:
         """Get or create streak for a TelegramUser."""
         close_db = False
         if db is None:
@@ -391,8 +422,30 @@ class TelegramBotService:
     # Command Handlers
     # -------------------------------------------------------------------------
 
+    def try_link_with_code(self, telegram_user: TelegramUser, code: str, db: "Session") -> bool:
+        """Redeem a link code and attach this Telegram account to the user.
+
+        Returns True when the account was linked.
+        """
+        user_id = consume_link_code(code)
+        if user_id is None:
+            return False
+
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            return False
+
+        telegram_user.user_id = user.id
+        telegram_user.is_active = True
+        if user.preferred_language:
+            telegram_user.language_code = user.preferred_language
+        db.commit()
+        db.refresh(telegram_user)
+        logger.info(f"Linked Telegram {telegram_user.telegram_id} to user {user.email}")
+        return True
+
     async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle /start command."""
+        """Handle /start command (optionally with a deep-link link code)."""
         if not update.effective_user:
             return
 
@@ -406,6 +459,18 @@ class TelegramBotService:
                 language_code=update.effective_user.language_code,
                 db=db,
             )
+
+            # Deep link: t.me/<bot>?start=<link_code>
+            if context.args:
+                if self.try_link_with_code(telegram_user, context.args[0], db):
+                    await update.message.reply_text(
+                        get_text(telegram_user.language_code, "auth_linked")
+                    )
+                    return
+                await update.message.reply_text(
+                    "❌ Invalid or expired link code. Generate a new one in the Ilm AI app."
+                )
+                return
 
             name = telegram_user.telegram_first_name or "learner"
             text = get_text(telegram_user.language_code, "welcome", name=name)
@@ -455,8 +520,17 @@ class TelegramBotService:
                 await update.message.reply_text(get_text("en", "auth_required"))
                 return
 
-            # Check if user has linked account with documents
-            user_documents = db.query(Document).filter(Document.user_id == telegram_user.user_id).all()
+            # Check if user has linked account with processed documents
+            user_documents = (
+                db.query(Document)
+                .filter(
+                    Document.user_id == telegram_user.user_id,
+                    Document.status == DocumentStatus.COMPLETED,
+                )
+                .order_by(Document.created_at.desc())
+                .limit(3)
+                .all()
+            )
 
             if not user_documents:
                 await update.message.reply_text(
@@ -468,20 +542,63 @@ class TelegramBotService:
                 )
                 return
 
-            # Generate a quick quiz
-            quiz_service = QuizService()
-            quiz_data = quiz_service.generate_quick_quiz(
+            # Generate a quick MCQ-only quiz that can be answered with Telegram buttons.
+            quiz_service = QuizService(db=db, embedding_service=EmbeddingService())
+            quiz = quiz_service.generate_quiz(
                 user_id=telegram_user.user_id,
+                document_ids=[document.id for document in user_documents],
                 num_questions=5,
-                db=db,
+                difficulty=QuizDifficulty.MEDIUM,
+                question_types=[QuestionType.MCQ],
+                language=telegram_user.language_code,
             )
+
+            questions = []
+            for question in sorted(quiz.questions, key=lambda item: item.order_index):
+                options = [
+                    option
+                    for option in [
+                        question.option_a,
+                        question.option_b,
+                        question.option_c,
+                        question.option_d,
+                    ]
+                    if option
+                ]
+                if not options:
+                    continue
+
+                if not question.correct_answer:
+                    continue
+
+                correct_index = ord(question.correct_answer.upper()[0]) - ord("A")
+                if correct_index < 0 or correct_index >= len(options):
+                    continue
+
+                questions.append(
+                    {
+                        "question": question.question_text,
+                        "options": options,
+                        "correct_index": correct_index,
+                    }
+                )
+
+            if not questions:
+                await update.message.reply_text(
+                    get_text(
+                        telegram_user.language_code,
+                        "error",
+                        message="Could not create a button-based quiz from your documents yet.",
+                    )
+                )
+                return
 
             # Store quiz state in context
             context.user_data["quiz"] = {
-                "questions": quiz_data["questions"],
+                "questions": questions,
                 "current": 0,
                 "answers": [],
-                "quiz_id": quiz_data.get("quiz_id"),
+                "quiz_id": quiz.id,
             }
 
             # Send first question
@@ -509,7 +626,9 @@ class TelegramBotService:
         keyboard = []
         for i, option in enumerate(question.get("options", [])):
             options_text += f"{chr(65 + i)}) {option}\n"
-            keyboard.append([InlineKeyboardButton(f"{chr(65 + i)}) {option}", callback_data=f"quiz_{i}")])
+            keyboard.append(
+                [InlineKeyboardButton(f"{chr(65 + i)}) {option}", callback_data=f"quiz_{i}")]
+            )
 
         text = get_text(
             lang,
@@ -663,7 +782,9 @@ class TelegramBotService:
         keyboard = []
         for lang_code, label in languages:
             current = "✓" if telegram_user.language_code == lang_code else ""
-            keyboard.append([InlineKeyboardButton(f"{label} {current}", callback_data=f"lang_{lang_code}")])
+            keyboard.append(
+                [InlineKeyboardButton(f"{label} {current}", callback_data=f"lang_{lang_code}")]
+            )
 
         await update.message.reply_text(
             "🌐 Select your preferred language:",
@@ -754,7 +875,9 @@ class TelegramBotService:
 
                 lang_names = {"en": "English", "uz": "O'zbek", "ru": "Русский"}
                 await query.message.reply_text(
-                    get_text(new_lang, "language_changed", language=lang_names.get(new_lang, new_lang))
+                    get_text(
+                        new_lang, "language_changed", language=lang_names.get(new_lang, new_lang)
+                    )
                 )
 
             # Reminder time selection
@@ -791,6 +914,32 @@ class TelegramBotService:
         if context.user_data.get("quiz"):
             # Ignore text messages during quiz (use buttons instead)
             return
+
+        text = (update.message.text or "").strip()
+
+        # A bare 8-character code is treated as an account link code
+        if re.fullmatch(r"[A-Za-z0-9]{8}", text):
+            db = self.get_db()
+            try:
+                telegram_user = self.get_or_create_telegram_user(
+                    telegram_id=str(update.effective_user.id),
+                    username=update.effective_user.username,
+                    first_name=update.effective_user.first_name,
+                    last_name=update.effective_user.last_name,
+                    language_code=update.effective_user.language_code,
+                    db=db,
+                )
+                if self.try_link_with_code(telegram_user, text, db):
+                    await update.message.reply_text(
+                        get_text(telegram_user.language_code, "auth_linked")
+                    )
+                    return
+                await update.message.reply_text(
+                    "❌ Invalid or expired link code. Generate a new one in the Ilm AI app."
+                )
+                return
+            finally:
+                db.close()
 
         telegram_user = self.get_telegram_user(str(update.effective_user.id))
         if not telegram_user:
@@ -907,6 +1056,7 @@ telegram_bot = TelegramBotService()
 # ============================================================================
 # Background Task for Daily Reminders
 # ============================================================================
+
 
 async def reminder_scheduler():
     """Background task that sends daily reminders every minute."""

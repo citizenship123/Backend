@@ -4,48 +4,49 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
-    --radius: 0.5rem;
+    /* Calm premium academic — warm paper, deep ink, indigo, teal accent */
+    --background: 40 33% 97%;
+    --foreground: 222 22% 15%;
+    --card: 42 40% 99%;
+    --card-foreground: 222 22% 15%;
+    --popover: 42 40% 99%;
+    --popover-foreground: 222 22% 15%;
+    --primary: 231 48% 45%;
+    --primary-foreground: 40 40% 98%;
+    --secondary: 40 22% 93%;
+    --secondary-foreground: 222 22% 20%;
+    --muted: 40 22% 94%;
+    --muted-foreground: 38 8% 42%;
+    --accent: 40 24% 92%;
+    --accent-foreground: 222 22% 20%;
+    --destructive: 4 74% 51%;
+    --destructive-foreground: 40 40% 98%;
+    --border: 40 22% 88%;
+    --input: 40 22% 88%;
+    --ring: 231 48% 45%;
+    --radius: 0.625rem;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
+    --background: 228 16% 11%;
+    --foreground: 40 20% 92%;
+    --card: 228 15% 14%;
+    --card-foreground: 40 20% 92%;
+    --popover: 228 15% 14%;
+    --popover-foreground: 40 20% 92%;
+    --primary: 230 62% 66%;
+    --primary-foreground: 228 30% 12%;
+    --secondary: 228 12% 20%;
+    --secondary-foreground: 40 20% 92%;
+    --muted: 228 12% 18%;
+    --muted-foreground: 40 9% 63%;
+    --accent: 228 12% 21%;
+    --accent-foreground: 40 20% 92%;
+    --destructive: 4 62% 47%;
+    --destructive-foreground: 40 30% 96%;
+    --border: 228 12% 20%;
+    --input: 228 12% 22%;
+    --ring: 230 62% 64%;
   }
 }
 
@@ -61,6 +62,14 @@
   }
   body {
     @apply bg-background text-foreground transition-colors duration-200;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Serif display for the biggest headings gives the "premium academic" voice. */
+  h1,
+  h2 {
+    @apply font-serif tracking-tight;
   }
   input,
   textarea,
@@ -71,5 +80,36 @@
   ::selection {
     background: hsl(var(--primary));
     color: hsl(var(--primary-foreground));
+  }
+  /* Neutralise the browser's bright autofill background so fields keep the theme. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: hsl(var(--foreground));
+    -webkit-box-shadow: 0 0 0 1000px hsl(var(--background)) inset;
+    caret-color: hsl(var(--foreground));
+    transition: background-color 9999s ease-out 0s;
+  }
+  /* Consistent, on-brand keyboard focus ring for anything without its own.
+     :where() keeps specificity 0 so component-level focus styles still win. */
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  /* Tabular figures keep numeric data (stats, scores, prices) from shifting. */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Respect users who prefer reduced motion (WCAG 2.3.3 / prefers-reduced-motion). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

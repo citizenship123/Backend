@@ -2,6 +2,7 @@
 Document service for file upload, processing, and management.
 """
 
+import logging
 import os
 import uuid
 from datetime import datetime, timezone
@@ -10,11 +11,13 @@ from typing import List, Optional
 from fastapi import Depends, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from ..ai import EmbeddingService, get_embedding_service
 from ..config import settings
 from ..database import get_db
 from ..models.document import Document, DocumentChunk, DocumentStatus
 from .chunking import ChunkingService, get_chunking_service
-from .embedding import EmbeddingService, get_embedding_service
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentService:
@@ -29,7 +32,7 @@ class DocumentService:
         self.db = db
         self.embedding_service = embedding_service
         self.chunking_service = chunking_service
-        self.upload_dir = settings.upload_dir if hasattr(settings, 'upload_dir') else "./uploads"
+        self.upload_dir = settings.upload_dir if hasattr(settings, "upload_dir") else "./uploads"
 
     def upload_document(
         self,
@@ -37,6 +40,7 @@ class DocumentService:
         user_id: int,
         title: Optional[str] = None,
         description: Optional[str] = None,
+        topic: Optional[str] = None,
     ) -> Document:
         """
         Upload and process a document.
@@ -46,6 +50,7 @@ class DocumentService:
             user_id: ID of the user uploading
             title: Optional document title
             description: Optional document description
+            topic: Optional user-named collection/topic
 
         Returns:
             Created Document record
@@ -86,6 +91,7 @@ class DocumentService:
             user_id=user_id,
             title=title or (file.filename.split(".")[0] if file.filename else "Untitled"),
             description=description,
+            topic=topic.strip() if topic else None,
             original_filename=file.filename,
             stored_filename=unique_filename,
             file_type=file_ext,
@@ -136,19 +142,18 @@ class DocumentService:
             },
         )
 
-        # Generate embeddings for chunks
+        # Generate embeddings for chunks. embed_texts_or_none() returns real
+        # vectors or None (never hash pseudo-vectors), so a failed/unavailable
+        # embedding API leaves chunks un-embedded (keyword-searchable, and
+        # re-embeddable later) instead of silently poisoning semantic search.
         if chunks:
             try:
                 chunk_texts = [chunk.content for chunk in chunks]
-                embeddings = self.embedding_service.generate_embeddings_batch(chunk_texts)
-
-                # Assign embeddings to chunks
+                embeddings = self.embedding_service.embed_texts_or_none(chunk_texts)
                 for chunk, embedding in zip(chunks, embeddings):
                     chunk.embedding = embedding
-            except Exception as e:
-                # Embedding generation failed — still save chunks without embeddings
-                # Chunks without embeddings won't be searchable but the document is still uploaded
-                pass
+            except Exception:
+                logger.exception("Embedding generation failed for document %s", document.id)
 
             # Save chunks to database
             self.db.add_all(chunks)
@@ -278,7 +283,7 @@ class DocumentService:
 
 
 def get_document_service(
-    db = Depends(get_db),
+    db=Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
     chunking_service: ChunkingService = Depends(get_chunking_service),
 ) -> DocumentService:

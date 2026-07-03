@@ -1,0 +1,257 @@
+"""
+Shared chat-completions client for the configured AI provider.
+
+All providers (Gemini, OpenAI) are reached through the same
+OpenAI-compatible API, so services should call this module instead of
+hand-rolling httpx requests.
+"""
+
+import json
+import logging
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
+
+import httpx
+
+from ..config import settings
+
+logger = logging.getLogger(__name__)
+
+# Dedicated JSONL log of every LLM call: prompt, response, latency, tokens.
+_llm_log = logging.getLogger("ilm_ai.llm_calls")
+if not _llm_log.handlers:
+    _llm_log.setLevel(logging.INFO)
+    _llm_log.propagate = False
+    try:
+        log_dir = Path("logs")
+        log_dir.mkdir(exist_ok=True)
+        _llm_log.addHandler(logging.FileHandler(log_dir / "llm_calls.jsonl", encoding="utf-8"))
+    except OSError:  # read-only filesystem — fall back to app logger only
+        _llm_log.addHandler(logging.NullHandler())
+
+
+class AIClientError(RuntimeError):
+    """Raised when a chat completion cannot be produced."""
+
+
+def _log_call(
+    payload: Dict[str, Any],
+    latency_ms: int,
+    *,
+    content: Optional[str] = None,
+    usage: Optional[Dict[str, Any]] = None,
+    error: Optional[str] = None,
+) -> None:
+    """Record one LLM call (prompt, response, latency, token counts)."""
+    usage = usage or {}
+    record = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "provider": settings.ai_provider,
+        "model": payload.get("model"),
+        "temperature": payload.get("temperature"),
+        "latency_ms": latency_ms,
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "completion_tokens": usage.get("completion_tokens"),
+        "total_tokens": usage.get("total_tokens"),
+        "messages": payload.get("messages"),
+        "response": content,
+        "error": error,
+    }
+    try:
+        _llm_log.info(json.dumps(record, ensure_ascii=False, default=str))
+    except Exception:  # logging must never break the call path
+        pass
+    logger.info(
+        "llm_call model=%s latency_ms=%s total_tokens=%s error=%s",
+        payload.get("model"),
+        latency_ms,
+        usage.get("total_tokens"),
+        error or "-",
+    )
+
+
+def _build_headers() -> Dict[str, str]:
+    return {
+        "Authorization": f"Bearer {settings.ai_api_key}",
+        "Content-Type": "application/json",
+    }
+
+
+def chat_completion(
+    messages: List[Dict[str, str]],
+    *,
+    temperature: float = 0.7,
+    max_tokens: int = 4000,
+    response_format: Optional[Dict[str, Any]] = None,
+    timeout: float = 60.0,
+    model: Optional[str] = None,
+) -> str:
+    """Run a chat completion and return the assistant message content.
+
+    Raises AIClientError when no API key is configured or the provider
+    returns no usable content — callers decide their own fallback.
+    """
+    if not settings.ai_api_key:
+        raise AIClientError(f"No API key configured for provider '{settings.ai_provider}'")
+
+    payload: Dict[str, Any] = {
+        "model": model or settings.ai_chat_model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if response_format is not None:
+        payload["response_format"] = response_format
+
+    started = time.perf_counter()
+    try:
+        with httpx.Client() as client:
+            response = client.post(
+                f"{settings.ai_api_base}/chat/completions",
+                headers=_build_headers(),
+                json=payload,
+                timeout=timeout,
+            )
+            response.raise_for_status()
+            data = response.json()
+    except httpx.HTTPError as e:
+        _log_call(payload, round((time.perf_counter() - started) * 1000), error=str(e))
+        raise
+    latency_ms = round((time.perf_counter() - started) * 1000)
+
+    try:
+        content = data["choices"][0]["message"].get("content")
+    except (KeyError, IndexError) as e:
+        _log_call(payload, latency_ms, usage=data.get("usage"), error=f"malformed: {e}")
+        raise AIClientError(f"Malformed AI response: {e}") from e
+
+    _log_call(payload, latency_ms, content=content, usage=data.get("usage"))
+
+    if not content:
+        # Thinking models can burn the whole token budget on reasoning
+        raise AIClientError("AI returned empty content (token budget may be too small)")
+
+    return content
+
+
+def chat_completion_with_usage(
+    messages: List[Dict[str, str]],
+    *,
+    temperature: float = 0.7,
+    max_tokens: int = 4000,
+    timeout: float = 60.0,
+    model: Optional[str] = None,
+) -> Tuple[str, int]:
+    """Like chat_completion, but also returns the total token count."""
+    if not settings.ai_api_key:
+        raise AIClientError(f"No API key configured for provider '{settings.ai_provider}'")
+
+    payload: Dict[str, Any] = {
+        "model": model or settings.ai_chat_model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+
+    started = time.perf_counter()
+    try:
+        with httpx.Client() as client:
+            response = client.post(
+                f"{settings.ai_api_base}/chat/completions",
+                headers=_build_headers(),
+                json=payload,
+                timeout=timeout,
+            )
+            response.raise_for_status()
+            data = response.json()
+    except httpx.HTTPError as e:
+        _log_call(payload, round((time.perf_counter() - started) * 1000), error=str(e))
+        raise
+    latency_ms = round((time.perf_counter() - started) * 1000)
+
+    usage = data.get("usage") or {}
+    try:
+        content = data["choices"][0]["message"].get("content")
+    except (KeyError, IndexError) as e:
+        _log_call(payload, latency_ms, usage=usage, error=f"malformed: {e}")
+        raise AIClientError(f"Malformed AI response: {e}") from e
+
+    _log_call(payload, latency_ms, content=content, usage=usage)
+
+    if not content:
+        raise AIClientError("AI returned empty content (token budget may be too small)")
+
+    return content, usage.get("total_tokens", 0)
+
+
+async def stream_chat_completion(
+    messages: List[Dict[str, str]],
+    *,
+    temperature: float = 0.7,
+    max_tokens: int = 4000,
+    timeout: float = 60.0,
+    model: Optional[str] = None,
+) -> AsyncGenerator[Dict[str, Any], None]:
+    """Stream a chat completion as server-sent events.
+
+    Yields {"type": "delta", "text": str} per token and a final
+    {"type": "usage", "total_tokens": int}. Raises on transport errors —
+    callers own their fallback strategy.
+    """
+    if not settings.ai_api_key:
+        raise AIClientError(f"No API key configured for provider '{settings.ai_provider}'")
+
+    payload: Dict[str, Any] = {
+        "model": model or settings.ai_chat_model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }
+
+    started = time.perf_counter()
+    answer = ""
+    total_tokens = 0
+    try:
+        async with httpx.AsyncClient() as client:
+            async with client.stream(
+                "POST",
+                f"{settings.ai_api_base}/chat/completions",
+                headers=_build_headers(),
+                json=payload,
+                timeout=timeout,
+            ) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    data = line[len("data: ") :].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        event = json.loads(data)
+                    except json.JSONDecodeError:
+                        continue
+                    if event.get("usage"):
+                        total_tokens = event["usage"].get("total_tokens", 0)
+                    choices = event.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = (choices[0].get("delta") or {}).get("content")
+                    if delta:
+                        answer += delta
+                        yield {"type": "delta", "text": delta}
+    except httpx.HTTPError as e:
+        _log_call(payload, round((time.perf_counter() - started) * 1000), error=str(e))
+        raise
+
+    _log_call(
+        payload,
+        round((time.perf_counter() - started) * 1000),
+        content=answer,
+        usage={"total_tokens": total_tokens},
+    )
+    yield {"type": "usage", "total_tokens": total_tokens}

@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 class ConversationCreate(BaseModel):
     """Schema for creating a conversation."""
+
     title: Optional[str] = None
     document_ids: Optional[list[int]] = None
 
@@ -19,6 +20,7 @@ class ConversationCreate(BaseModel):
 
 class ConversationResponse(BaseModel):
     """Schema for conversation response."""
+
     id: int
     title: Optional[str] = None
     user_id: int
@@ -31,12 +33,14 @@ class ConversationResponse(BaseModel):
 
 class MessageCreate(BaseModel):
     """Schema for creating a message."""
+
     content: str
     role: str = "user"
 
 
 class MessageResponse(BaseModel):
     """Schema for message response."""
+
     id: int
     conversation_id: int
     content: str
@@ -49,6 +53,7 @@ class MessageResponse(BaseModel):
 
 class ChatRequest(BaseModel):
     """Schema for chat request."""
+
     conversation_id: Optional[int] = None
     message: str
     document_ids: Optional[list[int]] = None
@@ -56,6 +61,7 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     """Schema for chat response."""
+
     message: str
     conversation_id: int
     citations: Optional[list[dict]] = None

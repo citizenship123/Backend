@@ -7,7 +7,6 @@ import {
   CalendarDays,
   CheckCircle2,
   FileText,
-  Layers3,
   MessageSquareText,
   ShieldCheck,
   Sparkles,
@@ -48,11 +47,13 @@ export default function Home() {
     <main className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-20 border-b border-border/80 bg-background/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Layers3 className="h-5 w-5" />
+          <Link href="/" className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-primary font-serif text-lg font-semibold text-primary-foreground shadow-sm">
+              I
             </span>
-            Ilm AI
+            <span className="font-serif text-lg font-semibold tracking-tight">
+              Ilm <span className="text-primary">AI</span>
+            </span>
           </Link>
           <nav className="flex items-center gap-2">
             <ThemeToggle />
@@ -104,7 +105,7 @@ export default function Home() {
           <div className="mt-8 grid max-w-2xl gap-3 sm:grid-cols-2">
             {workflow.map((item) => (
               <div key={item} className="flex items-center gap-2 text-sm text-muted-foreground">
-                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                <CheckCircle2 className="h-4 w-4 text-teal-500" />
                 {item}
               </div>
             ))}
@@ -117,7 +118,7 @@ export default function Home() {
               <div className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
                 <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                <span className="h-2.5 w-2.5 rounded-full bg-teal-500" />
               </div>
               <div className="text-xs font-medium text-muted-foreground">Learning workspace</div>
             </div>
@@ -163,7 +164,7 @@ export default function Home() {
                 <div className="rounded-md border border-border bg-background p-4">
                   <div className="mb-3 flex items-center justify-between">
                     <div className="text-sm font-semibold text-foreground">Knowledge gaps</div>
-                    <ShieldCheck className="h-5 w-5 text-emerald-500" />
+                    <ShieldCheck className="h-5 w-5 text-teal-500" />
                   </div>
                   <div className="space-y-3">
                     {["Model evaluation", "Overfitting", "Feature scaling"].map((gap, index) => (
@@ -171,7 +172,7 @@ export default function Home() {
                         <span className="text-sm text-muted-foreground">{gap}</span>
                         <div className="h-2 rounded-full bg-muted">
                           <div
-                            className="h-2 rounded-full bg-emerald-500"
+                            className="h-2 rounded-full bg-teal-500"
                             style={{ width: `${[74, 48, 62][index]}%` }}
                           />
                         </div>

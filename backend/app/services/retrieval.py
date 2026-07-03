@@ -7,15 +7,14 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from fastapi import Depends
 from sqlalchemy import and_, func, text
 from sqlalchemy.orm import Session
 
-from fastapi import Depends
-
+from ..ai import EmbeddingService, get_embedding_service
 from ..config import settings
 from ..database import get_db
 from ..models.document import Document, DocumentChunk, DocumentStatus
-from .embedding import EmbeddingService, get_embedding_service
 
 
 @dataclass
@@ -66,9 +65,10 @@ class RetrievalService:
 
         # Retrieval parameters
         self.initial_k = 20  # Initial candidates from vector search
-        self.final_k = 5     # Final results after reranking
+        self.final_k = 5  # Final results after reranking
         self.similarity_threshold = 0.3
         self.language_boost = 0.1  # Boost for matching language
+        self.enable_reranking = True  # MMR diversity re-rank of candidates
 
     def retrieve(
         self,
@@ -122,8 +122,8 @@ class RetrievalService:
             )
         metrics.after_metadata_filter = len(candidates)
 
-        # Stage 4: Re-ranking (if enabled)
-        if candidates and False:
+        # Stage 4: Re-ranking (MMR diversity re-rank)
+        if candidates and self.enable_reranking:
             candidates = self._rerank(
                 query=query,
                 candidates=candidates,
@@ -150,18 +150,20 @@ class RetrievalService:
         embedding_str = "[" + ",".join(map(str, query_embedding)) + "]"
 
         # Build base query
-        query = self.db.query(
-            DocumentChunk,
-            (1 - DocumentChunk.embedding.cosine_distance(query_embedding)).label("similarity"),
-            Document.title.label("document_title"),
-            Document.language.label("document_language"),
-        ).join(
-            Document, DocumentChunk.document_id == Document.id
-        ).filter(
-            and_(
-                Document.user_id == user_id,
-                Document.status == DocumentStatus.COMPLETED,
-                DocumentChunk.embedding.isnot(None),
+        query = (
+            self.db.query(
+                DocumentChunk,
+                (1 - DocumentChunk.embedding.cosine_distance(query_embedding)).label("similarity"),
+                Document.title.label("document_title"),
+                Document.language.label("document_language"),
+            )
+            .join(Document, DocumentChunk.document_id == Document.id)
+            .filter(
+                and_(
+                    Document.user_id == user_id,
+                    Document.status == DocumentStatus.COMPLETED,
+                    DocumentChunk.embedding.isnot(None),
+                )
             )
         )
 
@@ -170,9 +172,9 @@ class RetrievalService:
             query = query.filter(DocumentChunk.document_id.in_(document_ids))
 
         # Order by similarity and limit
-        query = query.order_by(
-            DocumentChunk.embedding.cosine_distance(query_embedding)
-        ).limit(k * 2)  # Get more for filtering
+        query = query.order_by(DocumentChunk.embedding.cosine_distance(query_embedding)).limit(
+            k * 2
+        )  # Get more for filtering
 
         results = query.all()
 
@@ -284,9 +286,7 @@ class RetrievalService:
 
             for idx in remaining:
                 # Relevance to query
-                query_sim = self._cosine_similarity(
-                    query_embedding, candidate_embeddings[idx]
-                )
+                query_sim = self._cosine_similarity(query_embedding, candidate_embeddings[idx])
 
                 # Diversity from selected results
                 max_selected_sim = 0
@@ -357,94 +357,9 @@ class RetrievalService:
         return results, metrics
 
 
-class MultilingualRetriever(RetrievalService):
-    """Multilingual retrieval with language-aware processing."""
-
-    def __init__(self, db: Session, embedding_service: EmbeddingService):
-        super().__init__(db, embedding_service)
-
-        # Language-specific configurations
-        self.language_configs = {
-            "en": {"boost": 1.0, "model": "text-embedding-3-small"},
-            "uz": {"boost": 1.2, "model": "text-embedding-3-small"},  # Boost for under-resourced
-            "ru": {"boost": 1.1, "model": "text-embedding-3-small"},
-        }
-
-    def retrieve_multilingual(
-        self,
-        query: str,
-        user_id: int,
-        user_languages: List[str],
-        **kwargs,
-    ) -> Tuple[List[RetrievalResult], RetrievalMetrics]:
-        """
-        Retrieve with multilingual awareness.
-
-        Args:
-            query: Search query
-            user_id: User ID
-            user_languages: User's preferred languages
-            **kwargs: Additional retrieval parameters
-
-        Returns:
-            Tuple of (results, metrics)
-        """
-        # Detect query language (simple heuristic)
-        query_language = self._detect_language(query)
-
-        # Build language priority list
-        search_languages = [query_language]
-        for lang in user_languages:
-            if lang not in search_languages:
-                search_languages.append(lang)
-        if "en" not in search_languages:
-            search_languages.append("en")  # Always include English fallback
-
-        # Retrieve with language boosting
-        results, metrics = self.retrieve(
-            query=query,
-            user_id=user_id,
-            languages=search_languages,
-            **kwargs,
-        )
-
-        # Apply language-specific score adjustments
-        for result in results:
-            lang_config = self.language_configs.get(result.language, {})
-            boost = lang_config.get("boost", 1.0)
-            result.score *= boost
-
-        # Re-sort after boosting
-        results.sort(key=lambda x: x.score, reverse=True)
-
-        return results, metrics
-
-    def _detect_language(self, text: str) -> str:
-        """Simple language detection based on character patterns."""
-        # Cyrillic characters indicate Russian or Uzbek
-        if any("\u0400" <= c <= "\u04FF" for c in text):
-            # Distinguish between Russian and Uzbek
-            # Uzbek uses some Latin characters and specific patterns
-            if any(c in text for c in "ғўқҳ"):
-                return "uz"
-            return "ru"
-
-        # Latin script - assume English for now
-        # In production, use langdetect or fasttext
-        return "en"
-
-
 def get_retrieval_service(
-    db = Depends(get_db),
+    db=Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ) -> RetrievalService:
     """Get retrieval service instance."""
     return RetrievalService(db, embedding_service)
-
-
-def get_multilingual_retriever(
-    db: Session,
-    embedding_service: EmbeddingService,
-) -> MultilingualRetriever:
-    """Get multilingual retriever instance."""
-    return MultilingualRetriever(db, embedding_service)

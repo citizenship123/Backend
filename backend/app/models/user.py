@@ -10,7 +10,9 @@ from typing import TYPE_CHECKING, Optional
 from sqlalchemy import (
     Boolean,
     DateTime,
-    Enum as SQLEnum,
+)
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
@@ -22,12 +24,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ..database import Base
 
 if TYPE_CHECKING:
-    from .document import Document
-    from .quiz import QuizAttempt
-    from .learning import LearningPlan, LearningGoal, KnowledgeGap
     from .conversation import Conversation
-    from .telegram import TelegramUser
+    from .document import Document
+    from .learning import KnowledgeGap, LearningGoal, LearningPlan
     from .payment import Subscription
+    from .quiz import QuizAttempt
+    from .telegram import TelegramUser
 
 
 class UserRole(str, Enum):
@@ -70,9 +72,7 @@ class User(Base):
     timezone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
 
     # Role (derived from subscription status)
-    role: Mapped[UserRole] = mapped_column(
-        SQLEnum(UserRole), default=UserRole.FREE, nullable=False
-    )
+    role: Mapped[UserRole] = mapped_column(SQLEnum(UserRole), default=UserRole.FREE, nullable=False)
 
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
@@ -118,7 +118,6 @@ class User(Base):
     @property
     def is_premium(self) -> bool:
         """Check if user has premium access."""
-        return (
-            self.role == UserRole.PREMIUM
-            or (self.subscription and self.subscription.status == "active")
+        return self.role == UserRole.PREMIUM or (
+            self.subscription and self.subscription.status == "active"
         )

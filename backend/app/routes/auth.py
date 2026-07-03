@@ -85,27 +85,28 @@ def login(
     summary="Login or register with Google OAuth",
 )
 def google_auth(
-    google_token: str,
+    token: str = Body(..., embed=True, description="Google ID token from Google Identity Services"),
     auth_service: AuthService = Depends(get_auth_service),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """
     Authenticate with Google OAuth.
 
-    Send the Google ID token as a Bearer token in the Authorization header.
+    Send the Google ID token as JSON: {"token": "<id_token>"}.
     The system will create a new account or link to an existing one.
     """
+    from ..config import settings
+
     # Verify Google token and get user info
     try:
-        from google.auth import jwt as google_jwt
-        from google.oauth2 import id_token
         from google.auth.transport import requests
+        from google.oauth2 import id_token
 
-        # Verify the token
+        # Verify signature (and audience, when a client ID is configured)
         id_info = id_token.verify_oauth2_token(
-            google_token,
+            token,
             requests.Request(),
-            # In production, use the actual client ID
+            audience=settings.google_client_id or None,
         )
 
         google_data = {
@@ -208,7 +209,7 @@ def update_me(
     preferred_language: Optional[str] = None,
     avatar_url: Optional[str] = None,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """
     Update the current user's profile.
