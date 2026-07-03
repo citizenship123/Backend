@@ -110,17 +110,9 @@ export default function UploadPage() {
   return (
     <AppShell title="Upload material">
       <main className="mx-auto max-w-3xl">
-        <div className="mb-8 flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <UploadCloud className="h-5 w-5" aria-hidden />
-          </span>
-          <div>
-            <h1 className="font-serif text-lg font-medium">Upload study material</h1>
-            <p className="text-sm text-muted-foreground">
-              Add a PDF, Word document, or text file — then generate quizzes and chat with it.
-            </p>
-          </div>
-        </div>
+        <p className="mb-8 text-sm text-muted-foreground">
+          Add a PDF, Word document, or text file — then generate quizzes and chat with it.
+        </p>
 
         {uploaded ? (
           <Card className="p-5">
