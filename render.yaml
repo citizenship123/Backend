@@ -30,6 +30,8 @@ services:
       - key: ALLOWED_HOSTS
         value: "*"
       # Generated once by Render and kept stable across deploys.
+      - key: SECRET_KEY
+        generateValue: true
       - key: JWT_SECRET_KEY
         generateValue: true
       # --- Set these two by hand in the Render dashboard (marked secret) ---
