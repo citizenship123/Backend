@@ -1,4 +1,13 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+// Use the build-time env var when present. Otherwise fall back by host so a
+// deployed build still reaches the hosted API even if NEXT_PUBLIC_API_URL was
+// never set on the platform — only local dev falls back to localhost.
+const FALLBACK_API =
+  typeof window !== 'undefined' &&
+  !/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
+    ? 'https://ilm-ai-api.onrender.com/api/v1'
+    : 'http://localhost:8000/api/v1';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || FALLBACK_API;
 
 export interface User {
   id: number;
