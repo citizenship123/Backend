@@ -8,11 +8,15 @@ import {
   ArrowRight,
   BookOpenCheck,
   CalendarDays,
+  CheckCircle2,
+  Circle,
   FileText,
+  Loader2,
   Plus,
   Sparkles,
   Target,
   Trash2,
+  X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { StatusBadge } from '@/components/ui';
@@ -70,6 +74,10 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [deletingDocId, setDeletingDocId] = useState<number | null>(null);
   const [ask, setAsk] = useState('');
+  const [goal, setGoal] = useState<string | null>(null);
+  // Default hidden so it never flashes before we've read localStorage; the real
+  // value is set in the effect below (the dashboard shows a spinner until then).
+  const [onboardingDismissed, setOnboardingDismissed] = useState(true);
 
   useEffect(() => {
     const token = localStorage.getItem('access_token');
@@ -77,8 +85,15 @@ export default function DashboardPage() {
       router.push('/login');
       return;
     }
+    setGoal(localStorage.getItem('ilm_goal'));
+    setOnboardingDismissed(localStorage.getItem('ilm_onboarding_dismissed') === '1');
     void fetchDashboardData();
   }, [router]);
+
+  const dismissOnboarding = () => {
+    localStorage.setItem('ilm_onboarding_dismissed', '1');
+    setOnboardingDismissed(true);
+  };
 
   const fetchDashboardData = async () => {
     const token = localStorage.getItem('access_token');
@@ -114,6 +129,32 @@ export default function DashboardPage() {
       setLoading(false);
     }
   };
+
+  // Lightweight refresh of just the documents list (used while polling).
+  const refreshDocuments = async () => {
+    const token = localStorage.getItem('access_token');
+    try {
+      const res = await fetch(`${API_URL}/documents?limit=20`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) setDocuments(await res.json());
+    } catch {
+      /* ignore — the next poll will retry */
+    }
+  };
+
+  const processingCount = useMemo(
+    () => documents.filter((d) => d.status === 'pending' || d.status === 'processing').length,
+    [documents]
+  );
+
+  // While a document is still being processed, poll so its status flips to
+  // "ready" on its own — the user never has to refresh to start quizzing.
+  useEffect(() => {
+    if (processingCount === 0) return;
+    const timer = setTimeout(() => void refreshDocuments(), 4000);
+    return () => clearTimeout(timer);
+  }, [processingCount, documents]);
 
   const deleteDocument = async (doc: Document) => {
     const confirmed = window.confirm(
@@ -172,6 +213,31 @@ export default function DashboardPage() {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
+  const onboardingSteps = [
+    {
+      done: documents.length > 0,
+      title: 'Upload your first document',
+      desc: 'Your material powers chat, quizzes, and plans.',
+      href: '/documents/upload',
+      cta: 'Upload',
+    },
+    {
+      done: recentQuizzes.length > 0,
+      title: 'Take your first quiz',
+      desc: 'Test yourself on what you just uploaded.',
+      href: '/quizzes/generate',
+      cta: 'Generate a quiz',
+    },
+    {
+      done: !!learningPlan,
+      title: 'Create a study plan',
+      desc: 'Turn your material into a day-by-day schedule.',
+      href: goal ? `/learning-plans/generate?focus=${encodeURIComponent(goal)}` : '/learning-plans/generate',
+      cta: 'Create a plan',
+    },
+  ];
+  const showOnboarding = !onboardingDismissed && !onboardingSteps.every((s) => s.done);
+
   return (
     <AppShell>
       <div className="mx-auto max-w-7xl space-y-6">
@@ -201,6 +267,66 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {/* First-run guide — an ordered path through the core loop for new users */}
+        {showOnboarding && (
+          <section className="rounded-xl border border-primary/20 bg-primary/5 p-5 shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-lg font-medium">
+                  {goal ? `Let's get you started with ${goal}` : 'Get started in 3 steps'}
+                </h2>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  Follow these to see how Ilm AI turns your material into a study loop.
+                </p>
+              </div>
+              <button
+                onClick={dismissOnboarding}
+                aria-label="Dismiss getting-started guide"
+                className="rounded-md p-1.5 text-muted-foreground transition hover:bg-background hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <ol className="mt-4 space-y-2">
+              {onboardingSteps.map((step, i) => {
+                const isNext = !step.done && onboardingSteps.slice(0, i).every((s) => s.done);
+                return (
+                  <li
+                    key={step.title}
+                    className={`flex items-center gap-3 rounded-lg border bg-card p-3 ${
+                      step.done ? 'opacity-70' : ''
+                    }`}
+                  >
+                    {step.done ? (
+                      <CheckCircle2 className="h-5 w-5 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden />
+                    ) : (
+                      <Circle className={`h-5 w-5 shrink-0 ${isNext ? 'text-primary' : 'text-muted-foreground/50'}`} aria-hidden />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-sm font-medium ${step.done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
+                        {step.title}
+                      </p>
+                      {!step.done && <p className="text-xs text-muted-foreground">{step.desc}</p>}
+                    </div>
+                    {!step.done && (
+                      <Link
+                        href={step.href}
+                        className={`inline-flex h-9 shrink-0 items-center rounded-lg px-3 text-sm font-semibold transition ${
+                          isNext
+                            ? 'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90'
+                            : 'border bg-card text-foreground hover:bg-accent'
+                        }`}
+                      >
+                        {step.cta}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        )}
+
         {/* Ask Ilm AI — the product's centre of gravity */}
         <form
           onSubmit={(e) => {
@@ -229,6 +355,21 @@ export default function DashboardPage() {
             </button>
           </div>
         </form>
+
+        {/* Processing notice — only while a document is still being prepared */}
+        {processingCount > 0 && (
+          <div className="flex items-center gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden />
+            <span className="text-foreground">
+              Preparing {processingCount} document{processingCount === 1 ? '' : 's'}…
+              <span className="text-muted-foreground">
+                {' '}
+                quizzes and chat will use {processingCount === 1 ? 'it' : 'them'} as soon as
+                {processingCount === 1 ? ' it is' : ' they are'} ready.
+              </span>
+            </span>
+          </div>
+        )}
 
         {/* Metrics */}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

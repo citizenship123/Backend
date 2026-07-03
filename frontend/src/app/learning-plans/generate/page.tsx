@@ -28,6 +28,10 @@ export default function GenerateLearningPlanPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    // Prefilled from the first-run guide / sign-up goal ("Create a plan").
+    const focusParam = new URLSearchParams(window.location.search).get('focus');
+    if (focusParam) setFocusAreas(focusParam);
+
     api
       .listDocuments({ limit: 100 })
       .then((docs: any) => {
@@ -48,7 +52,7 @@ export default function GenerateLearningPlanPage() {
     setLoading(true);
     setError('');
     try {
-      await api.generateLearningPlan({
+      const plan = (await api.generateLearningPlan({
         total_days: totalDays,
         hours_per_day: hoursPerDay,
         title: title || undefined,
@@ -57,8 +61,9 @@ export default function GenerateLearningPlanPage() {
         focus_areas: focusAreas
           ? focusAreas.split(',').map((s) => s.trim()).filter(Boolean)
           : undefined,
-      });
-      router.push('/dashboard?tab=plan');
+      })) as { id?: number } | undefined;
+      // Land on the new plan itself (the dashboard no longer has plan tabs).
+      router.push(plan?.id ? `/learning-plans/${plan.id}` : '/learning-plans');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate the plan. Try again.');
       setLoading(false);

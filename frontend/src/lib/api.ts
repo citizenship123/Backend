@@ -298,6 +298,10 @@ class ApiClient {
     this.setToken(null);
     this.setRefreshToken(null);
     if (typeof window !== 'undefined') {
+      // Clear per-user first-run state so it doesn't leak to the next account
+      // signed in on a shared browser.
+      localStorage.removeItem('ilm_goal');
+      localStorage.removeItem('ilm_onboarding_dismissed');
       window.location.href = '/login';
     }
   }

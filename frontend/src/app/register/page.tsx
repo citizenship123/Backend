@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail, UserRound } from 'lucide-react';
+import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail, Target, UserRound } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { AppLogo, AnimatedLogo } from '@/components/logo';
 import { api } from '@/lib/api';
@@ -25,6 +25,7 @@ export default function RegisterPage() {
     password: '',
     confirmPassword: '',
     fullName: '',
+    goal: '',
   });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -52,6 +53,12 @@ export default function RegisterPage() {
       // api.register() updates the ApiClient's in-memory token (not just
       // localStorage), so the redirect to /dashboard stays authenticated.
       await api.register(formData.email, formData.password, formData.fullName);
+      // Seed the first-run guide with what they want to learn (used to
+      // personalise the dashboard and prefill the study-plan focus).
+      const goal = formData.goal.trim();
+      if (goal) localStorage.setItem('ilm_goal', goal);
+      else localStorage.removeItem('ilm_goal');
+      localStorage.removeItem('ilm_onboarding_dismissed');
       router.push('/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
@@ -141,6 +148,24 @@ export default function RegisterPage() {
                     onChange={handleChange}
                     className="h-11 w-full rounded-lg border bg-background pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
                     placeholder="Your name"
+                  />
+                </span>
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium">
+                  What do you want to learn?{' '}
+                  <span className="font-normal text-muted-foreground">(optional)</span>
+                </span>
+                <span className="relative block">
+                  <Target className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    name="goal"
+                    value={formData.goal}
+                    onChange={handleChange}
+                    className="h-11 w-full rounded-lg border bg-background pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+                    placeholder="e.g. Organic chemistry, IELTS, calculus"
                   />
                 </span>
               </label>
