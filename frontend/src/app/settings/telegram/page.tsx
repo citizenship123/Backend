@@ -87,6 +87,14 @@ export default function TelegramSettingsPage() {
     setError(null);
     try {
       const data = await api.generateTelegramLinkCode();
+      // No bot username / deep link means the bot isn't configured on the server,
+      // so a code is useless — there's nothing to open or message.
+      if (!data.bot_username && !data.deep_link) {
+        setError(
+          "Telegram linking isn't available yet — the bot hasn't been connected on the server."
+        );
+        return;
+      }
       setLinkCode(data);
       setSecondsLeft(data.expires_in);
     } catch (e) {
