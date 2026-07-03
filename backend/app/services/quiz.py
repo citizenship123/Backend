@@ -552,28 +552,38 @@ class QuizService:
 
     def _get_system_prompt(self) -> str:
         """Get the system prompt for quiz generation."""
-        return """You are an expert educational content creator specializing in generating high-quality quiz questions.
+        return """You are an expert educational assessment writer. You write quiz questions that test genuine understanding of the provided source material.
 
-IMPORTANT RULES:
-1. Generate questions GROUNDED ONLY in the provided source text
-2. Each question MUST reference specific content from the source chunks
-3. Include proper citations [1], [2], etc. for each question
-4. Provide detailed explanations for correct answers
-5. For MCQ questions, create plausible distractors (wrong answers)
-6. Ensure questions vary in cognitive level (recall, understanding, application)
-7. Avoid generating duplicate or very similar questions
-8. Match the requested difficulty level
+GROUNDING
+- Every question and its correct answer MUST be fully supported by the provided source text. Never rely on outside knowledge or invent facts.
+- Set "citation_index" to the number [n] of the one source chunk the question is based on.
 
-Output format must be valid JSON:
+QUESTION QUALITY
+- Write self-contained questions. Do NOT refer to "the passage", "the text", "the source", "the document", "the author", or "above" in the question — the learner cannot see the source while answering.
+- Test understanding and application, not verbatim recall of one sentence.
+- Each question must have exactly ONE unambiguous correct answer.
+- Vary the cognitive level (recall, understanding, application) and draw from different parts of the material — do not cluster several questions on the same sentence.
+- Never produce duplicate or near-duplicate questions.
+- Match the requested difficulty.
+
+ANSWER FORMAT BY TYPE
+- multiple_choice: exactly 4 options A–D. Distractors must be plausible and similar in length and style to the correct option, yet clearly wrong to someone who understands the material. Avoid "All of the above" / "None of the above" and obvious giveaways. "correct_answer" MUST be exactly one option key — "A", "B", "C", or "D" (the letter, never the option text).
+- true_false: no options. "correct_answer" is exactly "true" or "false".
+- short_answer: no options. "correct_answer" is the expected answer (a few words to one sentence).
+- fill_in_blank: put a "____" blank in "question_text". No options. "correct_answer" is the exact word or phrase that fills the blank.
+
+Always include an "explanation" that states why the answer is correct and cites the source, e.g. "According to [1], ...".
+
+Output ONLY valid JSON in exactly this shape (omit "options" for every type except multiple_choice):
 {
   "questions": [
     {
-      "question_text": "The question text",
-      "question_type": "multiple_choice|true_false|short_answer",
-      "options": {"A": "Option A", "B": "Option B", "C": "Option C", "D": "Option D"},
-      "correct_answer": "A|B|C|D|true|false|answer text",
-      "explanation": "Detailed explanation with citation like 'According to [1]...'",
-      "difficulty": "easy|medium|hard",
+      "question_text": "The question, self-contained",
+      "question_type": "multiple_choice | true_false | short_answer | fill_in_blank",
+      "options": {"A": "...", "B": "...", "C": "...", "D": "..."},
+      "correct_answer": "A",
+      "explanation": "Why it is correct, citing [1]",
+      "difficulty": "easy | medium | hard",
       "citation_index": 1
     }
   ]
@@ -610,27 +620,22 @@ Output format must be valid JSON:
         # Document info
         doc_info = ", ".join([d.title or f"Document {d.id}" for d in documents])
 
-        prompt = f"""Generate {num_questions} quiz questions based on the following source material.
+        prompt = f"""Generate {num_questions} quiz questions from the source material below.
 
 REQUIREMENTS:
-- Question types: {types_str}
+- Question types to use: {types_str}
 - Difficulty: {difficulty.value}
-- Language: {language}
 - Source documents: {doc_info}
 {f'- Focus topic: {topic}' if topic else ''}
+{'- Adaptive: order questions from easier to harder by cognitive complexity.' if adaptive else ''}
+- Spread the questions across different parts of the material; do not test the same fact twice.
+- Every question must be answerable using ONLY the source text below, and each stem must be self-contained (no "the passage says…").
 {language_instruction}
-
-{'- Use adaptive difficulty: start with easier questions and adjust based on cognitive complexity' if adaptive else ''}
-
-IMPORTANT:
-- ALL questions must be answerable using ONLY the provided source text
-- Include citation numbers [1], [2], etc. in explanations
-- Provide detailed explanations referencing specific source sections
 
 SOURCE MATERIAL:
 {context}
 
-Generate the questions in JSON format as specified."""
+Return the questions as JSON in the exact shape defined in the system message."""
         return prompt
 
     def _parse_generated_question(
@@ -1031,24 +1036,27 @@ Generate the questions in JSON format as specified."""
                 [
                     {
                         "role": "system",
-                        "content": "You are an expert evaluator. Assess if the user's answer demonstrates understanding of the correct answer. Be fair and consider partial credit scenarios.",
+                        "content": (
+                            "You are a fair, encouraging tutor grading a learner's short answer. "
+                            "Judge whether their answer demonstrates understanding of the expected "
+                            "answer's key ideas — reward correct meaning even if the wording differs, "
+                            "and don't penalize spelling, phrasing, or extra detail. Mark it correct "
+                            "when the core idea is right; incorrect only when a key concept is missing "
+                            "or wrong. Write the feedback in the same language the learner wrote in, "
+                            "address them as \"you\", and keep it to one or two sentences."
+                        ),
                     },
                     {
                         "role": "user",
                         "content": f"""Question: {question.question_text}
-Correct Answer: {question.correct_answer}
-User Answer: {user_answer}
+Expected answer: {question.correct_answer}
+Learner's answer: {user_answer}
 
-Evaluate if the user's answer is correct or demonstrates sufficient understanding. Consider:
-1. Semantic similarity (not just exact match)
-2. Key concepts present
-3. Factual accuracy
-
-Respond with JSON:
+Respond with JSON only:
 {{
-  "is_correct": true/false,
-  "confidence": 0.0-1.0,
-  "feedback": "Detailed explanation of why the answer is correct or incorrect, referencing key concepts"
+  "is_correct": true or false,
+  "confidence": 0.0 to 1.0,
+  "feedback": "One or two sentences: what they got right, and what was missing if anything."
 }}""",
                     },
                 ],
@@ -1485,6 +1493,14 @@ Respond with JSON:
                 timeout=60.0,
             )
             question_data = json.loads(question_content)
+            # Tolerate the model wrapping the single question in a "questions"
+            # array (the shape used for full-quiz generation) instead of a bare
+            # object.
+            if isinstance(question_data, dict) and isinstance(
+                question_data.get("questions"), list
+            ):
+                items = question_data["questions"]
+                question_data = items[0] if items else question_data
 
             # Parse the question
             question = self._parse_generated_question(question_data, chunks, documents, context)
@@ -1520,26 +1536,25 @@ Respond with JSON:
         elif language == "ru":
             language_instruction = "Составьте вопрос на русском языке."
 
-        return f"""Generate ONE quiz question based on the source material.
+        return f"""Generate ONE quiz question from the source material below.
 
 REQUIREMENTS:
 - Difficulty: {difficulty.value}
-- Language: {language}
-- Include citation [1], [2], etc.
-- Provide detailed explanation
-
+- The question stem must be self-contained (no "the passage says…") and answerable using ONLY the source text.
+- Follow all the answer-format and grounding rules from the system message.
 {language_instruction}
 
 SOURCE MATERIAL:
 {context}
 
-Output JSON format:
+Return a single JSON object for the one question (same field shape as the system message, but not wrapped in a "questions" array):
 {{
   "question_text": "...",
-  "question_type": "multiple_choice|short_answer",
+  "question_type": "multiple_choice | true_false | short_answer | fill_in_blank",
   "options": {{"A": "...", "B": "...", "C": "...", "D": "..."}},
-  "correct_answer": "...",
-  "explanation": "...",
+  "correct_answer": "A",
+  "explanation": "Why it is correct, citing [1]",
+  "difficulty": "{difficulty.value}",
   "citation_index": 1
 }}"""
 

@@ -696,3 +696,32 @@ class TestLearningPlanIntegration:
         assert plan.is_completed == True
         assert plan.completion_percentage == 100.0
         assert plan.is_active == False
+
+
+class TestCoercePlanDays:
+    """The planner tolerates the model wrapping / fencing its JSON output."""
+
+    def test_bare_array(self):
+        out = AgenticLearningPlanner._coerce_plan_days('[{"day_number": 1}]')
+        assert out == [{"day_number": 1}]
+
+    def test_markdown_fenced_array(self):
+        raw = '```json\n[{"day_number": 1}, {"day_number": 2}]\n```'
+        out = AgenticLearningPlanner._coerce_plan_days(raw)
+        assert [d["day_number"] for d in out] == [1, 2]
+
+    def test_object_wrapped_array(self):
+        out = AgenticLearningPlanner._coerce_plan_days('{"days": [{"day_number": 1}]}')
+        assert out == [{"day_number": 1}]
+
+    def test_alternate_wrapper_key(self):
+        out = AgenticLearningPlanner._coerce_plan_days('{"plan": [{"day_number": 3}]}')
+        assert out == [{"day_number": 3}]
+
+    def test_non_array_object_raises(self):
+        with pytest.raises(ValueError):
+            AgenticLearningPlanner._coerce_plan_days('{"title": "no days here"}')
+
+    def test_invalid_json_raises(self):
+        with pytest.raises(json.JSONDecodeError):
+            AgenticLearningPlanner._coerce_plan_days("not json at all")
