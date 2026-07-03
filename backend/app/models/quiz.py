@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, Optional
 from sqlalchemy import (
     Boolean,
     DateTime,
-    Enum as SQLEnum,
+)
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
@@ -22,8 +24,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ..database import Base
 
 if TYPE_CHECKING:
-    from .user import User
     from .document import Document
+    from .user import User
 
 
 class QuizDifficulty(str, Enum):
@@ -113,9 +115,7 @@ class QuizQuestion(Base):
 
     # Question content
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
-    question_type: Mapped[QuestionType] = mapped_column(
-        SQLEnum(QuestionType), nullable=False
-    )
+    question_type: Mapped[QuestionType] = mapped_column(SQLEnum(QuestionType), nullable=False)
 
     # Options (for MCQ and True/False)
     option_a: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)

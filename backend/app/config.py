@@ -38,15 +38,18 @@ class Settings(BaseSettings):
     redis_url: str = Field(default="redis://localhost:6379/0")
     redis_cache_ttl: int = Field(default=3600, ge=60)
 
-    # AI Provider (OpenRouter or OpenAI)
-    ai_provider: str = Field(default="openrouter", description="AI provider: openrouter or openai")
-    openrouter_api_key: Optional[str] = Field(default=None, description="OpenRouter API key")
-    openrouter_model: str = Field(default="meta-llama/llama-3.1-70b-instruct", description="OpenRouter model")
+    # AI Provider (gemini or openai) — both speak the
+    # OpenAI-compatible chat/completions + embeddings API.
+    ai_provider: str = Field(default="gemini", description="AI provider: gemini or openai")
+    gemini_api_key: Optional[str] = Field(default=None, description="Google Gemini API key")
+    gemini_model: str = Field(default="gemini-2.5-flash", description="Gemini chat model")
+    gemini_embedding_model: str = Field(
+        default="gemini-embedding-001", description="Gemini embedding model"
+    )
     openai_api_key: Optional[str] = Field(default=None, description="OpenAI API key")
     openai_model: str = Field(default="gpt-4o-mini")
-    
+
     # Embedding Model
-    embedding_model: str = Field(default="nomic-ai/nomic-embed-text", description="Embedding model for OpenRouter")
     openai_embedding_model: str = Field(default="text-embedding-3-small")
     openai_max_tokens: int = Field(default=4000, ge=100, le=8000)
     openai_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
@@ -101,10 +104,20 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: str = Field(default="http://localhost:3000,http://127.0.0.1:3000")
 
+    # Trusted hosts (production) — comma-separated; "*" allows any host
+    allowed_hosts: str = Field(default="api.ilm-ai.com,localhost,127.0.0.1")
+
     # File Upload
     upload_dir: str = Field(default="./uploads", description="Directory for uploaded files")
     max_file_size_mb: int = Field(default=50, ge=1, le=500)
     allowed_file_types: str = Field(default="pdf,docx,txt,md")
+    max_audio_size_mb: int = Field(
+        default=15, ge=1, le=50, description="Max voice message upload size"
+    )
+
+    # Free tier — while False, every user gets full (premium) access.
+    # Flip to True later to enforce the 3 quizzes/day + 5 documents free limits.
+    enforce_free_tier: bool = Field(default=False)
 
     # Quiz System
     quiz_default_difficulty: str = Field(default="medium")
@@ -116,10 +129,45 @@ class Settings(BaseSettings):
     learning_plan_min_hours_per_day: float = Field(default=1.0, ge=0.5)
     learning_plan_max_hours_per_day: float = Field(default=4.0, le=12.0)
 
+    # --- AI provider resolution (single source of truth for all services) ---
+
+    @property
+    def ai_api_base(self) -> str:
+        """OpenAI-compatible API base URL for the configured provider."""
+        if self.ai_provider == "openai":
+            return "https://api.openai.com/v1"
+        return "https://generativelanguage.googleapis.com/v1beta/openai"
+
+    @property
+    def ai_api_key(self) -> Optional[str]:
+        """API key for the configured provider."""
+        if self.ai_provider == "openai":
+            return self.openai_api_key
+        return self.gemini_api_key
+
+    @property
+    def ai_chat_model(self) -> str:
+        """Chat model for the configured provider."""
+        if self.ai_provider == "openai":
+            return self.openai_model
+        return self.gemini_model
+
+    @property
+    def ai_embedding_model(self) -> str:
+        """Embedding model for the configured provider."""
+        if self.ai_provider == "openai":
+            return self.openai_embedding_model
+        return self.gemini_embedding_model
+
     @property
     def cors_origins_list(self) -> List[str]:
         """Parse CORS origins from comma-separated string."""
         return [origin.strip() for origin in self.cors_origins.split(",")]
+
+    @property
+    def allowed_hosts_list(self) -> List[str]:
+        """Parse trusted hosts from comma-separated string."""
+        return [host.strip() for host in self.allowed_hosts.split(",")]
 
     @property
     def allowed_file_types_list(self) -> List[str]:

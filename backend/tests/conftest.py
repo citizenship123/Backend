@@ -15,9 +15,28 @@ from sqlalchemy.pool import StaticPool
 
 from app.config import settings
 from app.database import Base, get_db
-from app.models.user import User
 from app.models.document import Document, DocumentChunk, DocumentStatus
-from app.models.quiz import Quiz, QuizQuestion, QuizAttempt, QuizAnswer
+from app.models.quiz import Quiz, QuizAnswer, QuizAttempt, QuizQuestion
+from app.models.user import User
+
+
+@pytest.fixture(autouse=True)
+def block_external_ai_calls(monkeypatch):
+    """Prevent tests from making real AI API calls over the network.
+
+    Any un-mocked httpx request raises immediately, so code under test falls
+    back to its non-AI path (e.g. template plan generation) without retries
+    or network access. Individual tests can still patch httpx themselves.
+    """
+    import httpx
+
+    def _blocked(self, *args, **kwargs):
+        raise httpx.ConnectError("Network access disabled in tests")
+
+    monkeypatch.setattr(httpx.Client, "send", _blocked)
+    monkeypatch.setattr(httpx.AsyncClient, "send", _blocked)
+    # Skip retry backoff sleeps so fallback paths stay fast.
+    monkeypatch.setattr("app.services.agentic_planner.time.sleep", lambda _s: None)
 
 
 @pytest.fixture(scope="session")
@@ -44,9 +63,9 @@ def db_session(db_engine):
         autoflush=False,
     )
     session = Session()
-    
+
     yield session
-    
+
     session.close()
     transaction.rollback()
     connection.close()
@@ -71,8 +90,12 @@ def test_document(db_session, test_user):
     """Create a test document with chunks."""
     document = Document(
         user_id=test_user.id,
+        original_filename="test.pdf",
+        stored_filename="test.pdf",
+        file_type="pdf",
+        file_size=1024,
         title="Test Document",
-        file_path="/path/to/file.pdf",
+        storage_path="/path/to/file.pdf",
         status=DocumentStatus.COMPLETED,
         language="en",
     )
@@ -87,7 +110,6 @@ def test_document(db_session, test_user):
             content="Machine learning is a subset of artificial intelligence.",
             page_number=1,
             section_title="Introduction",
-            language="en",
         ),
         DocumentChunk(
             document_id=document.id,
@@ -95,7 +117,6 @@ def test_document(db_session, test_user):
             content="Supervised learning uses labeled datasets.",
             page_number=2,
             section_title="Supervised Learning",
-            language="en",
         ),
     ]
     for chunk in chunks:
@@ -170,6 +191,7 @@ def test_attempt(db_session, test_user, test_quiz):
 def embedding_service_mock():
     """Create a mock embedding service for testing."""
     from unittest.mock import MagicMock
+
     mock = MagicMock()
     mock.get_embedding.return_value = [0.1] * 1536  # Mock embedding vector
     return mock

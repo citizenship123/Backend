@@ -4,12 +4,44 @@ A comprehensive RAG-based educational platform with AI-powered quiz generation, 
 
 ## Features
 
-- **📚 Document Processing** - Upload PDFs, DOCX, TXT files and process them into searchable embeddings
-- **🧠 AI Quiz Generation** - Generate quizzes from your documents with multiple question types
-- **📈 Learning Plans** - AI creates personalized day-by-day learning plans
-- **💬 RAG Chat** - Ask questions and get answers grounded in your uploaded materials
-- **📱 Telegram Bot** - Get reminders and quick quizzes via Telegram
-- **💳 Subscriptions** - Stripe-powered premium features
+- **📚 Personal Knowledge Base** - Upload PDFs, DOCX, TXT, MD; automatic chunking + embeddings; organize materials into your own named collections
+- **💬 AI Learning Companion** - Grounded RAG chat with exact citations, streaming responses, voice questions, and answers in English, Uzbek, or Russian
+- **🧠 Quiz & Practice Mode** - Fresh questions from your materials (MCQ, short answer, true/false, fill-in-blank), three difficulty levels, per-answer explanations pointing back to the source
+- **🔍 Knowledge Gap Detection** - Every completed quiz updates a per-topic Gaps Report with severity, evidence, and sections to revisit
+- **📈 Learning Plan Generator** - Agentic day-by-day plans mapped to your documents, goal, and target date; adapts as you complete sessions
+- **👤 Profile & Progress** - Sessions completed, knowledge score trend, topics covered, streaks, and learning goal with target date
+- **📱 Telegram Bot** - Daily reminders at your chosen time, on-demand 5-question quizzes, streak celebrations
+- **💳 Free & Premium Tiers** - Free: 3 quiz sessions/day, 5 documents. Premium via Stripe Checkout: unlimited everything, activated instantly by webhook
+- **🔭 Observability** - Every LLM call logged (prompt, response, latency, tokens), Sentry error tracking, human evaluation harness
+
+## Architecture
+
+```mermaid
+graph LR
+    subgraph Client
+        FE[Next.js 14 frontend]
+        TG[Telegram]
+    end
+    subgraph Server
+        NG[Nginx] --> API[FastAPI]
+        API --> PG[(PostgreSQL)]
+        API --> RD[(Redis)]
+        API --> FS[(File storage)]
+    end
+    subgraph AI
+        LLM[Gemini / OpenAI<br/>chat completions]
+        EMB[Embeddings]
+    end
+    FE --> NG
+    TG -->|webhook| NG
+    API -->|RAG · quiz · planner agents| LLM
+    API -->|document ingestion| EMB
+    API -->|checkout + webhooks| STR[Stripe]
+```
+
+**Document ingestion:** upload → extract text → chunk → embed → store (chunks + embeddings in PostgreSQL).
+**Chat:** query → retrieve top chunks → grounded generation with citations → conversation memory persisted per session.
+**Agents:** learning-plan agent (tools: knowledge gaps, topics, days-until-goal), quiz generator + answer explainer, gap-detection after each quiz session.
 
 ## Tech Stack
 
@@ -17,7 +49,7 @@ A comprehensive RAG-based educational platform with AI-powered quiz generation, 
 - **FastAPI** (Python 3.11)
 - **PostgreSQL** with **pgvector** for vector storage
 - **SQLAlchemy** ORM with Alembic migrations
-- **OpenAI GPT-4o** for AI features
+- **Gemini or OpenAI** (OpenAI-compatible API) for chat + embeddings
 - **Redis** for caching
 
 ### Frontend
@@ -133,6 +165,26 @@ Once the backend is running, visit:
 - Swagger UI: http://localhost:8000/docs
 - ReDoc: http://localhost:8000/redoc
 
+### Endpoint overview (`/api/v1`)
+
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/google`, `POST /auth/refresh`, `GET/PUT /auth/me` |
+| Documents | `POST /documents/upload`, `GET /documents`, `GET /documents/topics`, `PATCH /documents/{id}`, `DELETE /documents/{id}`, `GET /documents/{id}/chunks` |
+| Chat | `POST /chat`, `POST /chat/stream` (SSE), `POST /chat/transcribe`, `GET/DELETE /chat/conversations…` |
+| Quizzes | `POST /quizzes/generate`, `POST /quizzes/{id}/attempts`, `POST /quizzes/attempts/{id}/answers`, `GET /quizzes/history`, `POST /quizzes/adaptive/start` |
+| Learning | `POST /learning/plans/generate`, `GET /learning/plans/{id}/days`, `POST /learning/plans/{id}/days/{n}/complete`, `GET /learning/knowledge-gaps`, `GET/POST/PUT /learning/goals` |
+| Profile | `GET /profile/stats` |
+| Payments | `POST /payments/checkout`, `POST /payments/webhook`, `GET /payments/subscription`, `POST /payments/subscription/cancel`, `GET /payments/history`, `GET /payments/usage` |
+| Telegram | `POST /telegram/webhook`, `POST /telegram/link/generate-code`, `GET/DELETE /telegram/link/me` |
+
+## Evaluation
+
+The human evaluation harness (rubric + collection + rating + report tooling for the
+required 50 rated companion responses) lives in [`backend/evaluation/`](backend/evaluation/) —
+see [docs/EVALUATION.md](docs/EVALUATION.md). LLM calls are logged to `backend/logs/llm_calls.jsonl`
+with prompt, response, latency, and token counts.
+
 ## Environment Variables
 
 ### Backend (.env)
@@ -146,21 +198,32 @@ SECRET_KEY=your-secret-key
 # Database
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/ilm_ai
 
-# OpenAI
-OPENAI_API_KEY=sk-your-key
-OPENAI_MODEL=gpt-4o-mini
+# AI provider (gemini or openai)
+AI_PROVIDER=gemini
+GEMINI_API_KEY=your-gemini-key
 
 # JWT
 JWT_SECRET_KEY=your-jwt-secret
 
 # Redis
 REDIS_URL=redis://localhost:6379/0
+
+# Optional integrations
+TELEGRAM_BOT_TOKEN=...
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+STRIPE_PREMIUM_PRICE_ID=price_...
+GOOGLE_CLIENT_ID=...          # Google OAuth sign-in
+SENTRY_DSN=...
 ```
+
+See [.env.example](.env.example) for the full list.
 
 ### Frontend (.env)
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=...   # same client ID as the backend, enables the Google button
 ```
 
 ## Development
@@ -198,12 +261,23 @@ pre-commit install
 
 ## Deployment
 
-### Docker Production Build
+### Production with Docker Compose (recommended)
 
 ```bash
-docker build -t ilm-ai-backend .
-docker run -p 8000:8000 ilm-ai-backend
+# On the server (any VPS with Docker):
+cp .env.example .env      # fill in real secrets — never commit .env
+./deploy.sh               # validates env, builds, starts, migrates, health-checks
 ```
+
+`deploy.sh` runs `docker compose -f docker-compose.yml -f docker-compose.prod.yml`
+which brings up PostgreSQL (pgvector), Redis, the API (with Alembic migrations),
+the Next.js frontend, and Nginx (rate limiting, security headers, SSE streaming
+support) on port 80. Point your domain at the server and terminate TLS with
+your provider of choice (e.g. Cloudflare, Caddy, or certbot in front of Nginx).
+
+After deploying, set the external webhooks:
+- **Telegram**: `TELEGRAM_WEBHOOK_URL=https://<domain>/api/v1/telegram/webhook` (set automatically on startup in production)
+- **Stripe**: add `https://<domain>/api/v1/payments/webhook` in the Stripe dashboard and copy the signing secret into `STRIPE_WEBHOOK_SECRET`
 
 ### CI/CD
 

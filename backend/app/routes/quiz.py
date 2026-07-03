@@ -21,7 +21,9 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
+from ..database import get_db
 from ..models.user import User
 from ..schemas.quiz import (
     AdaptiveQuizConfig,
@@ -35,6 +37,7 @@ from ..schemas.quiz import (
     QuizStatisticsResponse,
     UserQuizHistoryResponse,
 )
+from ..services import tiers
 from ..services.auth import get_current_user_required
 from ..services.quiz import QuizService, get_quiz_service
 
@@ -140,7 +143,7 @@ async def get_quiz(
     return quiz
 
 
-@router.delete("/{quiz_id:int}")
+@router.delete("/{quiz_id:int}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_quiz(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
@@ -153,8 +156,6 @@ async def delete_quiz(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quiz not found",
         )
-
-    return {"message": "Quiz deleted successfully"}
 
 
 @router.get("/{quiz_id:int}/statistics", response_model=QuizStatisticsResponse)
@@ -173,6 +174,7 @@ async def get_quiz_statistics(
 
 class StartAttemptRequest(BaseModel):
     """Request to start a quiz attempt."""
+
     quiz_id: int
 
 
@@ -181,8 +183,10 @@ async def start_attempt(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
+    db: Session = Depends(get_db),
 ):
-    """Start a new quiz attempt."""
+    """Start a new quiz attempt (free tier: 3 sessions per day)."""
+    tiers.enforce_quiz_quota(db, current_user)
     try:
         attempt = quiz_service.start_attempt(current_user.id, quiz_id)
         return {
@@ -216,25 +220,31 @@ async def get_attempt(
         questions = []
         for answer in attempt.answers:
             question = answer.question
-            questions.append({
-                "id": question.id,
-                "question_text": question.question_text,
-                "question_type": question.question_type.value,
-                "options": question.options,
-                "user_answer": answer.answer_text,
-                "correct_answer": question.correct_answer,
-                "is_correct": answer.is_correct,
-                "points_earned": answer.points_earned,
-                "max_points": question.points,
-                "explanation": question.explanation,
-                "ai_feedback": answer.ai_feedback,
-                "ai_confidence": answer.ai_confidence,
-                "source_citation": {
-                    "chunk_id": question.source_chunk_id,
-                    "page": question.source_page,
-                    "text": question.source_text,
-                } if question.source_chunk_id else None,
-            })
+            questions.append(
+                {
+                    "id": question.id,
+                    "question_text": question.question_text,
+                    "question_type": question.question_type.value,
+                    "options": question.options,
+                    "user_answer": answer.answer_text,
+                    "correct_answer": question.correct_answer,
+                    "is_correct": answer.is_correct,
+                    "points_earned": answer.points_earned,
+                    "max_points": question.points,
+                    "explanation": question.explanation,
+                    "ai_feedback": answer.ai_feedback,
+                    "ai_confidence": answer.ai_confidence,
+                    "source_citation": (
+                        {
+                            "chunk_id": question.source_chunk_id,
+                            "page": question.source_page,
+                            "text": question.source_text,
+                        }
+                        if question.source_chunk_id
+                        else None
+                    ),
+                }
+            )
 
         return {
             "attempt": {
@@ -263,6 +273,7 @@ async def get_attempt(
 
 class SubmitAnswerRequest(BaseModel):
     """Request to submit an answer."""
+
     question_id: int
     answer: str
 
@@ -287,7 +298,9 @@ async def submit_answer(
             "question_id": request.question_id,
             "is_correct": result["is_correct"],
             "answer": result["answer"].answer_text,
-            "correct_answer": result["answer"].question.correct_answer if result["answer"].question else None,
+            "correct_answer": (
+                result["answer"].question.correct_answer if result["answer"].question else None
+            ),
             "explanation": result["explanation"],
             "points_earned": result["answer"].points_earned,
             "ai_feedback": result["answer"].ai_feedback,
@@ -337,6 +350,7 @@ async def get_quiz_history(
 
 class AdaptiveQuizStartRequest(BaseModel):
     """Request to start an adaptive quiz session."""
+
     document_ids: List[int]
     initial_difficulty: Optional[str] = "medium"
     language: str = "en"
@@ -347,12 +361,15 @@ async def start_adaptive_quiz(
     request: AdaptiveQuizStartRequest,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
+    db: Session = Depends(get_db),
 ):
     """
     Start an adaptive quiz session that adjusts difficulty based on performance.
 
+    Free tier: counts toward the 3 quiz sessions per day.
     Returns a session ID and the first question.
     """
+    tiers.enforce_quiz_quota(db, current_user)
     try:
         config = AdaptiveQuizConfig(
             initial_difficulty=request.initial_difficulty or "medium",
@@ -383,6 +400,7 @@ async def start_adaptive_quiz(
 
 class AdaptiveAnswerRequest(BaseModel):
     """Request to submit an answer in adaptive quiz."""
+
     question_id: int
     answer: str
     state: AdaptiveQuizState
@@ -428,6 +446,7 @@ async def submit_adaptive_answer(
 
 class BatchAnswerRequest(BaseModel):
     """Request to submit multiple answers at once."""
+
     answers: List[Dict[str, Any]]
 
 
@@ -453,16 +472,20 @@ async def submit_batch_answers(
                 question_id=answer_data["question_id"],
                 answer_data=answer_obj,
             )
-            results.append({
-                "question_id": answer_data["question_id"],
-                "is_correct": result["is_correct"],
-                "explanation": result["explanation"],
-            })
+            results.append(
+                {
+                    "question_id": answer_data["question_id"],
+                    "is_correct": result["is_correct"],
+                    "explanation": result["explanation"],
+                }
+            )
         except Exception as e:
-            results.append({
-                "question_id": answer_data["question_id"],
-                "error": str(e),
-            })
+            results.append(
+                {
+                    "question_id": answer_data["question_id"],
+                    "error": str(e),
+                }
+            )
 
     # Get final attempt state
     attempt = quiz_service.get_attempt_with_details(attempt_id, current_user.id)

@@ -1,0 +1,21 @@
+# ============================================================
+# Ilm AI - Development Overrides
+#
+# Runs only the databases in Docker with ports published to
+# localhost, so the backend (uvicorn --reload) and frontend
+# (npm run dev) can run natively with hot reload.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db redis
+#   cd backend  && source venv/bin/activate && uvicorn main:app --reload
+#   cd frontend && npm run dev
+# ============================================================
+
+services:
+  db:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"

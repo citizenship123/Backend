@@ -8,16 +8,18 @@ from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
-    Enum as SQLEnum,
+)
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
     String,
     Text,
     func,
-    JSON,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -73,6 +75,9 @@ class Document(Base):
     title: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     language: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)  # en, uz, ru
+
+    # User-named collection/topic (e.g. "Cloud Architecture", "Tax Law")
+    topic: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
 
     # Error handling
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

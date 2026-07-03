@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from ..ai import get_embedding_service
 from ..database import get_db
 from ..models.learning import KnowledgeGap, LearningGoal, LearningPlan, LearningPlanDay
 from ..models.user import User
@@ -32,7 +33,6 @@ from ..schemas.learning import (
 )
 from ..services.agentic_planner import AgenticLearningPlanner, get_agentic_planner
 from ..services.auth import get_current_user_required
-from ..services.embedding import get_embedding_service
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ router = APIRouter(prefix="/learning", tags=["Learning Plans"])
 def create_learning_goal(
     goal: LearningGoalCreate,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Create a new learning goal for the authenticated user."""
     learning_goal = LearningGoal(
@@ -68,7 +68,7 @@ def create_learning_goal(
 def list_learning_goals(
     active_only: bool = Query(True, description="Only return active goals"),
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """List the authenticated user's learning goals."""
     query = db.query(LearningGoal).filter(LearningGoal.user_id == current_user.id)
@@ -83,7 +83,7 @@ def list_learning_goals(
 def get_learning_goal(
     goal_id: int,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Get a specific learning goal."""
     goal = (
@@ -103,7 +103,7 @@ def update_learning_goal(
     goal_id: int,
     goal_update: LearningGoalCreate,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Update a learning goal."""
     goal = (
@@ -129,7 +129,7 @@ def update_learning_goal(
 def delete_learning_goal(
     goal_id: int,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Soft-delete a learning goal (sets is_active=False)."""
     goal = (
@@ -155,7 +155,7 @@ def generate_learning_plan(
     request: LearningPlanGenerateRequest,
     current_user: User = Depends(get_current_user_required),
     planner: AgenticLearningPlanner = Depends(get_agentic_planner),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """
     Generate a new learning plan using the agentic planner.
@@ -226,7 +226,9 @@ def generate_learning_plan(
                 peak_daily_load=workload_metrics_data.get("peak_daily_load", 0),
                 load_variance=workload_metrics_data.get("load_variance", 0),
                 rest_day_frequency=workload_metrics_data.get("rest_day_frequency", 7),
-                difficulty_progression=workload_metrics_data.get("difficulty_progression", "gradual"),
+                difficulty_progression=workload_metrics_data.get(
+                    "difficulty_progression", "gradual"
+                ),
             ),
             recommendations=[
                 "Complete days in order for best results",
@@ -249,7 +251,7 @@ def generate_learning_plan(
 def create_learning_plan(
     plan: LearningPlanCreate,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Create a basic learning plan (without AI generation)."""
     # Validate documents exist
@@ -298,7 +300,7 @@ def list_learning_plans(
     active_only: bool = Query(True, description="Only return active plans"),
     limit: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """List the authenticated user's learning plans."""
     query = db.query(LearningPlan).filter(LearningPlan.user_id == current_user.id)
@@ -316,7 +318,7 @@ def list_learning_plans(
 def get_learning_plan(
     plan_id: int,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Get a specific learning plan with all its days."""
     plan = (
@@ -336,7 +338,7 @@ def get_plan_progress(
     plan_id: int,
     current_user: User = Depends(get_current_user_required),
     planner: AgenticLearningPlanner = Depends(get_agentic_planner),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Get detailed progress for a learning plan."""
     try:
@@ -351,7 +353,7 @@ def update_learning_plan(
     plan_id: int,
     plan_update: LearningPlanUpdate,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Update a learning plan."""
     plan = (
@@ -384,7 +386,7 @@ def adapt_learning_plan(
     request: LearningPlanAdaptRequest,
     current_user: User = Depends(get_current_user_required),
     planner: AgenticLearningPlanner = Depends(get_agentic_planner),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """
     Adapt an existing learning plan based on performance and feedback.
@@ -403,9 +405,7 @@ def adapt_learning_plan(
             new_constraints=request.new_constraints,
         )
 
-        logger.info(
-            f"Plan {plan_id} adapted: {metadata.get('adaptation_reasons', [])}"
-        )
+        logger.info(f"Plan {plan_id} adapted: {metadata.get('adaptation_reasons', [])}")
 
         return plan
 
@@ -420,7 +420,7 @@ def adapt_learning_plan(
 def delete_learning_plan(
     plan_id: int,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Soft-delete a learning plan (sets is_active=False)."""
     plan = (
@@ -446,7 +446,7 @@ def list_plan_days(
     plan_id: int,
     current_user: User = Depends(get_current_user_required),
     completed: Optional[bool] = None,
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """List days for a learning plan."""
     # Verify plan belongs to user
@@ -477,7 +477,7 @@ def get_plan_day(
     plan_id: int,
     day_number: int,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Get a specific day from a learning plan."""
     # Verify plan belongs to user
@@ -512,7 +512,7 @@ def complete_plan_day(
     current_user: User = Depends(get_current_user_required),
     time_spent: Optional[int] = Query(None, description="Time spent in minutes"),
     planner: AgenticLearningPlanner = Depends(get_agentic_planner),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Mark a plan day as completed."""
     try:
@@ -533,7 +533,7 @@ def update_plan_day(
     day_number: int,
     user_notes: str,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Update user notes for a plan day."""
     # Verify plan belongs to user
@@ -572,7 +572,7 @@ def update_plan_day(
 def list_knowledge_gaps(
     current_user: User = Depends(get_current_user_required),
     unresolved_only: bool = Query(True, description="Only return unresolved gaps"),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """List the authenticated user's knowledge gaps."""
     query = db.query(KnowledgeGap).filter(KnowledgeGap.user_id == current_user.id)
@@ -587,7 +587,7 @@ def list_knowledge_gaps(
 def resolve_knowledge_gap(
     gap_id: int,
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Mark a knowledge gap as resolved."""
     from datetime import datetime, timezone
@@ -616,7 +616,7 @@ def resolve_knowledge_gap(
 @router.get("/active-plan", response_model=Optional[LearningPlanResponse])
 def get_active_plan(
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Get the user's currently active learning plan."""
     plan = (
@@ -636,7 +636,7 @@ def get_active_plan(
 @router.get("/active-plan/today", response_model=Optional[LearningPlanDayResponse])
 def get_todays_plan(
     current_user: User = Depends(get_current_user_required),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ):
     """Get today's scheduled learning activities."""
     from datetime import date

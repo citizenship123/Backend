@@ -5,19 +5,16 @@ Authentication service for user registration, login, and token management.
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+import bcrypt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
 from ..models.user import User
 from ..schemas.auth import TokenData, UserCreate, UserLogin
-
-# Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__ident="2b")
 
 # OAuth2 scheme
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
@@ -31,15 +28,20 @@ class AuthService:
 
     def hash_password(self, password: str) -> str:
         """Hash a password using bcrypt."""
-        return pwd_context.hash(password)
+        # bcrypt only reads the first 72 bytes of a password.
+        password_bytes = password.encode("utf-8")[:72]
+        return bcrypt.hashpw(password_bytes, bcrypt.gensalt()).decode("utf-8")
 
     def verify_password(self, plain_password: str, hashed_password: str) -> bool:
         """Verify a password against a hash."""
-        return pwd_context.verify(plain_password, hashed_password)
+        password_bytes = plain_password.encode("utf-8")[:72]
+        try:
+            return bcrypt.checkpw(password_bytes, hashed_password.encode("utf-8"))
+        except ValueError:
+            # Malformed stored hash
+            return False
 
-    def create_access_token(
-        self, data: dict, expires_delta: Optional[timedelta] = None
-    ) -> str:
+    def create_access_token(self, data: dict, expires_delta: Optional[timedelta] = None) -> str:
         """Create a JWT access token."""
         to_encode = data.copy()
         if expires_delta:
@@ -238,7 +240,7 @@ class AuthService:
         }
 
 
-def get_auth_service(db = Depends(get_db)) -> AuthService:
+def get_auth_service(db=Depends(get_db)) -> AuthService:
     """Dependency for getting AuthService."""
     return AuthService(db)
 
@@ -246,15 +248,13 @@ def get_auth_service(db = Depends(get_db)) -> AuthService:
 # Reusable dependencies for routes
 def get_optional_current_user(
     token: str = Depends(oauth2_scheme),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ) -> Optional[User]:
     """Dependency to get current user or None (for public endpoints)."""
     if token is None:
         return None
     try:
-        payload = jwt.decode(
-            token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm]
-        )
+        payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
         user_id: str = payload.get("sub")
         if user_id is None:
             return None
@@ -266,7 +266,7 @@ def get_optional_current_user(
 
 def get_current_user_required(
     token: str = Depends(oauth2_scheme),
-    db = Depends(get_db),
+    db=Depends(get_db),
 ) -> User:
     """Dependency to get current user or raise 401."""
     if token is None:
@@ -277,9 +277,7 @@ def get_current_user_required(
         )
 
     try:
-        payload = jwt.decode(
-            token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm]
-        )
+        payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
         user_id: str = payload.get("sub")
         if user_id is None:
             raise HTTPException(

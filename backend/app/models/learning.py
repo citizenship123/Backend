@@ -9,7 +9,9 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
-    Enum as SQLEnum,
+)
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
@@ -22,8 +24,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ..database import Base
 
 if TYPE_CHECKING:
-    from .user import User
     from .document import Document
+    from .user import User
 
 
 class LearningGoal(Base):

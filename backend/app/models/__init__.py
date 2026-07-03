@@ -3,20 +3,20 @@ Database models package.
 Imports all models to ensure they are registered with Base.metadata.
 """
 
-from .user import User, UserRole
-from .document import Document, DocumentChunk, DocumentStatus
-from .quiz import (
-    Quiz,
-    QuizQuestion,
-    QuizAttempt,
-    QuizAnswer,
-    QuizDifficulty,
-    QuestionType,
-)
-from .learning import LearningPlan, LearningPlanDay, LearningGoal, KnowledgeGap
 from .conversation import Conversation, Message, MessageRole
-from .telegram import TelegramUser, TelegramReminder
-from .payment import Subscription, Payment, PaymentStatus
+from .document import Document, DocumentChunk, DocumentStatus
+from .learning import KnowledgeGap, LearningGoal, LearningPlan, LearningPlanDay
+from .payment import Payment, PaymentStatus, Subscription
+from .quiz import (
+    QuestionType,
+    Quiz,
+    QuizAnswer,
+    QuizAttempt,
+    QuizDifficulty,
+    QuizQuestion,
+)
+from .telegram import TelegramReminder, TelegramStreak, TelegramUser
+from .user import User, UserRole
 
 __all__ = [
     # User models
@@ -45,6 +45,7 @@ __all__ = [
     # Telegram models
     "TelegramUser",
     "TelegramReminder",
+    "TelegramStreak",
     # Payment models
     "Subscription",
     "Payment",

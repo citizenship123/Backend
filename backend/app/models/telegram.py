@@ -43,9 +43,7 @@ class TelegramUser(Base):
 
     # Notifications
     notifications_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    reminder_time: Mapped[Optional[str]] = mapped_column(
-        String(10), nullable=True
-    )  # HH:MM format
+    reminder_time: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)  # HH:MM format
 
     # Status
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -112,9 +110,7 @@ class TelegramReminder(Base):
     )
 
     # Relationships
-    telegram_user: Mapped["TelegramUser"] = relationship(
-        "TelegramUser", back_populates="reminders"
-    )
+    telegram_user: Mapped["TelegramUser"] = relationship("TelegramUser", back_populates="reminders")
 
     def __repr__(self) -> str:
         return f"<TelegramReminder(id={self.id}, type={self.reminder_type})>"
@@ -150,9 +146,7 @@ class TelegramStreak(Base):
     )
 
     # Relationships
-    telegram_user: Mapped["TelegramUser"] = relationship(
-        "TelegramUser", back_populates="streak"
-    )
+    telegram_user: Mapped["TelegramUser"] = relationship("TelegramUser", back_populates="streak")
 
     def __repr__(self) -> str:
         return f"<TelegramStreak(id={self.id}, current_streak={self.current_streak})>"

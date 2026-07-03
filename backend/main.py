@@ -5,6 +5,7 @@ A RAG-based educational platform with quiz generation, learning plans,
 and document processing capabilities.
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
@@ -20,6 +21,8 @@ from app.routes import (
     chat_router,
     document_router,
     learning_router,
+    payments_router,
+    profile_router,
     quiz_router,
     telegram_router,
 )
@@ -34,14 +37,14 @@ def create_tables():
 
 def run_migrations():
     """Run Alembic migrations (production)."""
+    import os
     import subprocess
     import sys
-    import os
-    
+
     # Determine the working directory for migrations
     # In Docker, app code is in /app; locally, use the backend directory
     migration_cwd = os.environ.get("MIGRATION_CWD", os.path.dirname(os.path.abspath(__file__)))
-    
+
     result = subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
         capture_output=True,
@@ -57,13 +60,15 @@ def run_migrations():
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan handler."""
+    reminder_task = None
+
     # Startup
     if settings.is_development:
         create_tables()
     else:
         # Always run migrations in production
         run_migrations()
-    
+
     # Initialize Sentry if configured
     if settings.sentry_dsn and "your-sentry-dsn" not in settings.sentry_dsn:
         try:
@@ -82,32 +87,47 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             )
         except Exception as e:
             print(f"⚠️ Sentry initialization failed: {e}")
-    
+
     # Initialize Telegram bot and set webhook if configured
     if settings.telegram_bot_token:
         try:
             await telegram_bot.initialize()
-            
-            # Set webhook in production
+
             if settings.is_production and settings.telegram_webhook_url:
+                # Production: Telegram pushes updates to our public webhook
                 await telegram_bot.start_webhook(settings.telegram_webhook_url)
                 print(f"🤖 Telegram webhook set to: {settings.telegram_webhook_url}")
-            
+            elif settings.is_development:
+                # Development: poll for updates (Telegram cannot reach localhost)
+                await telegram_bot.start_polling()
+                print("🤖 Telegram bot polling for updates (dev mode)")
+
+            reminder_task = asyncio.create_task(reminder_scheduler())
+
             print("🤖 Telegram bot initialized")
         except Exception as e:
             print(f"⚠️ Telegram bot initialization failed: {e}")
-    
+
     print(f"🚀 {settings.app_name} started in {settings.app_env} mode")
-    
+
     yield
-    
+
     # Shutdown
     if settings.telegram_bot_token:
         try:
-            await telegram_bot.stop_webhook()
+            if reminder_task:
+                reminder_task.cancel()
+                try:
+                    await reminder_task
+                except asyncio.CancelledError:
+                    pass
+            if settings.is_development:
+                await telegram_bot.stop_polling()
+            else:
+                await telegram_bot.stop_webhook()
         except Exception:
             pass
-    
+
     print(f"👋 {settings.app_name} shutting down")
 
 
@@ -148,20 +168,30 @@ A comprehensive RAG-based educational platform featuring:
     lifespan=lifespan,
 )
 
-# CORS Configuration
-app.add_middleware(
-    CORSMiddleware,
+# CORS Configuration.
+# In development also allow any localhost / 127.0.0.1 port via regex, so the
+# Next dev server works whether it lands on :3000, :3001, etc. Production stays
+# locked to the explicit cors_origins list.
+cors_kwargs = dict(
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+if settings.is_production:
+    # Trust this app's Vercel deployments (production + preview URLs) out of the box,
+    # in addition to any explicit CORS_ORIGINS. Set CORS_ORIGINS for a custom domain.
+    cors_kwargs["allow_origin_regex"] = r"https://[a-z0-9-]+\.vercel\.app"
+else:
+    # Dev: allow any localhost port so the Next dev server works on :3000/:3001/etc.
+    cors_kwargs["allow_origin_regex"] = r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
+app.add_middleware(CORSMiddleware, **cors_kwargs)
 
 # Security Middleware (Production)
 if settings.is_production:
     app.add_middleware(
         TrustedHostMiddleware,
-        allowed_hosts=["api.ilm-ai.com", "localhost", "127.0.0.1"],
+        allowed_hosts=settings.allowed_hosts_list,
     )
 
 
@@ -172,6 +202,8 @@ app.include_router(chat_router, prefix=settings.api_v1_prefix)
 app.include_router(quiz_router, prefix=settings.api_v1_prefix)
 app.include_router(learning_router, prefix=settings.api_v1_prefix)
 app.include_router(telegram_router, prefix=settings.api_v1_prefix)
+app.include_router(payments_router, prefix=settings.api_v1_prefix)
+app.include_router(profile_router, prefix=settings.api_v1_prefix)
 
 
 # === Health Check ===
@@ -252,7 +284,7 @@ async def method_not_allowed_handler(request: Request, exc):
 
 if __name__ == "__main__":
     import uvicorn
-    
+
     uvicorn.run(
         "main:app",
         host="0.0.0.0",

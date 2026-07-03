@@ -1,0 +1,42 @@
+# Render Blueprint for the Ilm AI backend API.
+# Deploy: Render dashboard -> New -> Blueprint -> select this repo.
+# Then set the two secret env vars (GEMINI_API_KEY, DATABASE_URL) in the dashboard.
+services:
+  - type: web
+    name: ilm-ai-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: AI_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash-lite
+      - key: GEMINI_EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: VECTOR_DIMENSION
+        value: "768"
+      # "*" so Render's *.onrender.com host passes the TrustedHost check.
+      - key: ALLOWED_HOSTS
+        value: "*"
+      # Generated once by Render and kept stable across deploys.
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      # --- Set these two by hand in the Render dashboard (marked secret) ---
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      # Optional: only needed for a custom (non-*.vercel.app) frontend domain.
+      - key: CORS_ORIGINS
+        sync: false

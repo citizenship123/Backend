@@ -10,7 +10,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.learning import KnowledgeGap, LearningGoal, LearningPlan, LearningPlanDay
+from app.models.learning import (
+    KnowledgeGap,
+    LearningGoal,
+    LearningPlan,
+    LearningPlanDay,
+)
 from app.models.quiz import Quiz, QuizAttempt, QuizDifficulty
 from app.models.user import User
 from app.schemas.learning import (
@@ -24,7 +29,6 @@ from app.services.agentic_planner import (
     RetryManager,
     WorkloadBalancer,
 )
-
 
 # === Fixtures ===
 
@@ -124,18 +128,18 @@ class TestWorkloadBalancer:
     def test_get_day_minutes(self):
         """Test day minutes calculation."""
         balancer = WorkloadBalancer(total_days=14, hours_per_day=2.0)
-        
+
         # Day 7 should be a rest day (lower minutes)
         day_7_minutes = balancer.get_day_minutes(7)
         # Day 1 should be regular
         day_1_minutes = balancer.get_day_minutes(1)
-        
+
         assert day_7_minutes < day_1_minutes  # Rest day has less load
 
     def test_rest_day_frequency(self):
         """Test that rest days occur every 7 days."""
         balancer = WorkloadBalancer(total_days=21, hours_per_day=2.0)
-        
+
         # Days 7, 14, 21 should have lower weights
         rest_day_minutes = [
             balancer.get_day_minutes(7),
@@ -147,14 +151,14 @@ class TestWorkloadBalancer:
             balancer.get_day_minutes(13),
             balancer.get_day_minutes(20),
         ]
-        
+
         for rest, regular in zip(rest_day_minutes, regular_minutes):
             assert rest < regular
 
     def test_workload_metrics(self):
         """Test workload metrics calculation."""
         balancer = WorkloadBalancer(total_days=7, hours_per_day=2.0)
-        
+
         plan_days = [
             {"estimated_minutes": 120},
             {"estimated_minutes": 130},
@@ -164,9 +168,9 @@ class TestWorkloadBalancer:
             {"estimated_minutes": 100},
             {"estimated_minutes": 60},  # Rest day
         ]
-        
+
         metrics = balancer.get_workload_metrics(plan_days)
-        
+
         assert metrics["average_daily_load"] > 0
         assert metrics["peak_daily_load"] == 140
         assert metrics["load_variance"] > 0
@@ -175,7 +179,7 @@ class TestWorkloadBalancer:
     def test_difficulty_progression_gradual(self):
         """Test gradual difficulty progression detection."""
         balancer = WorkloadBalancer(total_days=6, hours_per_day=2.0)
-        
+
         plan_days = [
             {"estimated_minutes": 100},
             {"estimated_minutes": 105},
@@ -184,14 +188,14 @@ class TestWorkloadBalancer:
             {"estimated_minutes": 112},
             {"estimated_minutes": 115},
         ]
-        
+
         metrics = balancer.get_workload_metrics(plan_days)
         assert metrics["difficulty_progression"] == "gradual"
 
     def test_difficulty_progression_intensive(self):
         """Test intensive difficulty progression detection."""
         balancer = WorkloadBalancer(total_days=6, hours_per_day=2.0)
-        
+
         plan_days = [
             {"estimated_minutes": 60},
             {"estimated_minutes": 70},
@@ -200,7 +204,7 @@ class TestWorkloadBalancer:
             {"estimated_minutes": 140},
             {"estimated_minutes": 160},
         ]
-        
+
         metrics = balancer.get_workload_metrics(plan_days)
         assert metrics["difficulty_progression"] == "intensive"
 
@@ -218,7 +222,7 @@ class TestRetryManager:
             exponential_base=2.0,
             max_delay=30.0,
         )
-        
+
         assert manager.calculate_delay(0) == 1.0
         assert manager.calculate_delay(1) == 2.0
         assert manager.calculate_delay(2) == 4.0
@@ -231,19 +235,19 @@ class TestRetryManager:
             exponential_base=2.0,
             max_delay=10.0,
         )
-        
+
         # 2^4 = 16, but should be capped at 10
         assert manager.calculate_delay(4) == 10.0
 
     def test_execute_with_retry_success(self):
         """Test successful execution on first attempt."""
         manager = RetryManager(max_retries=3)
-        
+
         def success_func():
             return "success"
-        
+
         result, attempts, error = manager.execute_with_retry(success_func)
-        
+
         assert result == "success"
         assert attempts == 0
         assert error is None
@@ -251,18 +255,18 @@ class TestRetryManager:
     def test_execute_with_retry_after_failures(self):
         """Test success after initial failures."""
         manager = RetryManager(max_retries=3, base_delay=0.01)
-        
+
         call_count = 0
-        
+
         def fail_then_succeed():
             nonlocal call_count
             call_count += 1
             if call_count < 3:
                 raise ValueError("Simulated failure")
             return "success"
-        
+
         result, attempts, error = manager.execute_with_retry(fail_then_succeed)
-        
+
         assert result == "success"
         assert attempts == 2
         assert error is None
@@ -270,12 +274,12 @@ class TestRetryManager:
     def test_execute_with_retry_all_failures(self):
         """Test all retries failing."""
         manager = RetryManager(max_retries=3, base_delay=0.01)
-        
+
         def always_fail():
             raise ValueError("Always fails")
-        
+
         result, attempts, error = manager.execute_with_retry(always_fail)
-        
+
         assert result is None
         assert attempts == 4  # Initial + 3 retries
         assert error == "Always fails"
@@ -290,9 +294,9 @@ class TestDocumentTaskGenerator:
     def test_get_document_structure_empty(self, db_session, embedding_service_mock):
         """Test document structure for document with no chunks."""
         generator = DocumentTaskGenerator(db_session, embedding_service_mock)
-        
+
         result = generator.get_document_structure(document_id=999)
-        
+
         assert result["document_id"] == 999
         assert result["sections"] == []
         assert result["total_chunks"] == 0
@@ -300,7 +304,7 @@ class TestDocumentTaskGenerator:
     def test_generate_section_tasks(self, db_session, embedding_service_mock):
         """Test task generation for a section."""
         generator = DocumentTaskGenerator(db_session, embedding_service_mock)
-        
+
         section = {
             "title": "Introduction to ML",
             "start_chunk": 0,
@@ -308,15 +312,15 @@ class TestDocumentTaskGenerator:
             "chunk_count": 6,
             "estimated_reading_minutes": 18,
         }
-        
+
         tasks = generator.generate_section_tasks(
             document_id=1,
             section=section,
             learning_objectives=["Understand basic concepts"],
         )
-        
+
         assert len(tasks) == 3  # read, review, practice
-        
+
         # Check task types
         task_types = [t["type"] for t in tasks]
         assert "read" in task_types
@@ -333,15 +337,15 @@ class TestExplainabilityEngine:
     def test_generate_plan_explanation(self):
         """Test explanation generation."""
         engine = ExplainabilityEngine()
-        
+
         plan_context = {
             "total_days": 30,
             "hours_per_day": 2.0,
             "target_date": date.today() + timedelta(days=30),
         }
-        
+
         plan_days = [{"estimated_minutes": 120} for _ in range(30)]
-        
+
         workload_metrics = {
             "average_daily_load": 120,
             "peak_daily_load": 140,
@@ -349,11 +353,11 @@ class TestExplainabilityEngine:
             "rest_day_frequency": 7,
             "difficulty_progression": "gradual",
         }
-        
+
         knowledge_gaps = [
             {"topic": "Neural Networks", "description": "Needs work"},
         ]
-        
+
         explanation = engine.generate_plan_explanation(
             plan_context=plan_context,
             plan_days=plan_days,
@@ -361,7 +365,7 @@ class TestExplainabilityEngine:
             knowledge_gaps=knowledge_gaps,
             documents=[],
         )
-        
+
         # Check all required fields are present
         assert "rationale" in explanation
         assert "daily_structure_reasoning" in explanation
@@ -373,22 +377,28 @@ class TestExplainabilityEngine:
     def test_explanation_contains_target_date(self):
         """Test that explanation mentions target date when provided."""
         engine = ExplainabilityEngine()
-        
+
         target_date = date.today() + timedelta(days=30)
         plan_context = {
             "total_days": 30,
             "hours_per_day": 2.0,
             "target_date": target_date,
         }
-        
+
         explanation = engine.generate_plan_explanation(
             plan_context=plan_context,
             plan_days=[],
-            workload_metrics={"average_daily_load": 0, "peak_daily_load": 0, "load_variance": 0, "rest_day_frequency": 7, "difficulty_progression": "gradual"},
+            workload_metrics={
+                "average_daily_load": 0,
+                "peak_daily_load": 0,
+                "load_variance": 0,
+                "rest_day_frequency": 7,
+                "difficulty_progression": "gradual",
+            },
             knowledge_gaps=[],
             documents=[],
         )
-        
+
         assert str(target_date) in explanation["rationale"]
 
 
@@ -398,10 +408,10 @@ class TestExplainabilityEngine:
 class TestAgenticLearningPlanner:
     """Tests for the main AgenticLearningPlanner class."""
 
-    @patch("app.services.agentic_planner.OpenAI")
+    @patch("app.ai.client.httpx.Client")
     def test_generate_plan_with_ai(
         self,
-        mock_openai,
+        mock_httpx_client,
         db_session,
         test_user,
         test_goal,
@@ -409,40 +419,44 @@ class TestAgenticLearningPlanner:
         embedding_service_mock,
     ):
         """Test plan generation with AI."""
-        # Mock OpenAI response
-        mock_client = MagicMock()
-        mock_openai.return_value = mock_client
-        
+        # Mock the chat-completions HTTP response
+        ai_content = json.dumps(
+            [
+                {
+                    "day_number": 1,
+                    "title": "Day 1: Introduction",
+                    "description": "Get started",
+                    "activities": [
+                        {"type": "read", "duration": 30, "description": "Read intro"},
+                        {"type": "practice", "duration": 30, "description": "Practice"},
+                    ],
+                }
+            ]
+        )
         mock_response = MagicMock()
-        mock_response.choices = [MagicMock()]
-        mock_response.choices[0].message.content = json.dumps([
-            {
-                "day_number": 1,
-                "title": "Day 1: Introduction",
-                "description": "Get started",
-                "activities": [
-                    {"type": "read", "duration": 30, "description": "Read intro"},
-                    {"type": "practice", "duration": 30, "description": "Practice"},
-                ],
-            }
-        ])
-        mock_client.chat.completions.create.return_value = mock_response
+        mock_response.json.return_value = {"choices": [{"message": {"content": ai_content}}]}
+        mock_response.raise_for_status.return_value = None
+
+        mock_client = MagicMock()
+        mock_client.post.return_value = mock_response
+        mock_httpx_client.return_value.__enter__.return_value = mock_client
 
         planner = AgenticLearningPlanner(db_session, embedding_service_mock)
-        
+        planner.api_key = planner.api_key or "test-key"
+
         plan, metadata = planner.generate_plan(
             user_id=test_user.id,
             goal_id=test_goal.id,
             total_days=1,
             hours_per_day=1.0,
         )
-        
+
         assert plan is not None
         assert plan.user_id == test_user.id
         assert plan.goal_id == test_goal.id
         assert plan.total_days == 1
         assert plan.is_active == True
-        
+
         # Verify metadata
         assert "explanation" in metadata
         assert "workload_metrics" in metadata
@@ -456,7 +470,7 @@ class TestAgenticLearningPlanner:
     ):
         """Test template-based plan generation (fallback)."""
         planner = AgenticLearningPlanner(db_session, embedding_service_mock)
-        
+
         # Force template generation by providing no AI mock
         plan, metadata = planner.generate_plan(
             user_id=test_user.id,
@@ -464,15 +478,13 @@ class TestAgenticLearningPlanner:
             total_days=7,
             hours_per_day=2.0,
         )
-        
+
         assert plan is not None
         assert plan.total_days == 7
         assert plan.hours_per_day == 2.0
-        
+
         # Verify days were created
-        days = db_session.query(LearningPlanDay).filter(
-            LearningPlanDay.plan_id == plan.id
-        ).all()
+        days = db_session.query(LearningPlanDay).filter(LearningPlanDay.plan_id == plan.id).all()
         assert len(days) == 7
 
     def test_adapt_plan(
@@ -484,7 +496,7 @@ class TestAgenticLearningPlanner:
     ):
         """Test plan adaptation."""
         planner = AgenticLearningPlanner(db_session, embedding_service_mock)
-        
+
         # First generate a plan
         plan, _ = planner.generate_plan(
             user_id=test_user.id,
@@ -492,7 +504,7 @@ class TestAgenticLearningPlanner:
             total_days=10,
             hours_per_day=2.0,
         )
-        
+
         # Adapt with feedback
         adapted_plan, metadata = planner.adapt_plan(
             user_id=test_user.id,
@@ -503,7 +515,7 @@ class TestAgenticLearningPlanner:
                 "struggling_topics": ["Neural Networks"],
             },
         )
-        
+
         assert adapted_plan is not None
         assert adapted_plan.adaptation_count == 1
         assert adapted_plan.last_adapted_at is not None
@@ -517,14 +529,14 @@ class TestAgenticLearningPlanner:
     ):
         """Test marking a day as completed."""
         planner = AgenticLearningPlanner(db_session, embedding_service_mock)
-        
+
         # Generate a plan
         plan, _ = planner.generate_plan(
             user_id=test_user.id,
             total_days=5,
             hours_per_day=1.0,
         )
-        
+
         # Mark day 1 as completed
         day = planner.mark_day_completed(
             user_id=test_user.id,
@@ -532,10 +544,10 @@ class TestAgenticLearningPlanner:
             day_number=1,
             time_spent=65,
         )
-        
+
         assert day.is_completed == True
         assert day.completed_at is not None
-        
+
         # Verify plan progress updated
         db_session.refresh(plan)
         assert plan.completion_percentage == 20.0  # 1/5 = 20%
@@ -549,24 +561,24 @@ class TestAgenticLearningPlanner:
     ):
         """Test getting plan progress."""
         planner = AgenticLearningPlanner(db_session, embedding_service_mock)
-        
+
         # Generate a plan
         plan, _ = planner.generate_plan(
             user_id=test_user.id,
             total_days=10,
             hours_per_day=1.0,
         )
-        
+
         # Mark some days as completed
         planner.mark_day_completed(test_user.id, plan.id, 1)
         planner.mark_day_completed(test_user.id, plan.id, 2)
         planner.mark_day_completed(test_user.id, plan.id, 3)
-        
+
         progress = planner.get_plan_progress(
             user_id=test_user.id,
             plan_id=plan.id,
         )
-        
+
         assert progress["plan_id"] == plan.id
         assert progress["total_days"] == 10
         assert progress["days_completed"] == 3
@@ -582,9 +594,9 @@ class TestAgenticLearningPlanner:
     ):
         """Test retrieving knowledge gaps."""
         planner = AgenticLearningPlanner(db_session, embedding_service_mock)
-        
+
         gaps = planner._get_knowledge_gaps(test_user.id)
-        
+
         assert len(gaps) == 2
         assert gaps[0]["topic"] == "Neural Networks"
         assert gaps[0]["severity"] == "high"
@@ -598,9 +610,9 @@ class TestAgenticLearningPlanner:
     ):
         """Test quiz performance summary."""
         planner = AgenticLearningPlanner(db_session, embedding_service_mock)
-        
+
         performance = planner._get_quiz_performance(test_user.id)
-        
+
         assert performance is not None
         assert performance["total_attempts"] == 2
         assert performance["average_score"] == 70.0  # (65 + 75) / 2
@@ -612,37 +624,41 @@ class TestAgenticLearningPlanner:
 class TestLearningPlanIntegration:
     """Integration tests for the learning plan system."""
 
-    @patch("app.services.agentic_planner.OpenAI")
+    @patch("app.ai.client.httpx.Client")
     def test_full_plan_lifecycle(
         self,
-        mock_openai,
+        mock_httpx_client,
         db_session,
         test_user,
         embedding_service_mock,
     ):
         """Test complete plan lifecycle: create, adapt, complete."""
-        # Mock OpenAI
-        mock_client = MagicMock()
-        mock_openai.return_value = mock_client
-        
+        # Mock the chat-completions HTTP response
+        ai_content = json.dumps(
+            [
+                {
+                    "day_number": i,
+                    "title": f"Day {i}: Learning",
+                    "description": "Learn something new",
+                    "activities": [
+                        {"type": "read", "duration": 30, "description": "Read"},
+                        {"type": "practice", "duration": 30, "description": "Practice"},
+                    ],
+                }
+                for i in range(1, 6)
+            ]
+        )
         mock_response = MagicMock()
-        mock_response.choices = [MagicMock()]
-        mock_response.choices[0].message.content = json.dumps([
-            {
-                "day_number": i,
-                "title": f"Day {i}: Learning",
-                "description": f"Learn something new",
-                "activities": [
-                    {"type": "read", "duration": 30, "description": "Read"},
-                    {"type": "practice", "duration": 30, "description": "Practice"},
-                ],
-            }
-            for i in range(1, 6)
-        ])
-        mock_client.chat.completions.create.return_value = mock_response
+        mock_response.json.return_value = {"choices": [{"message": {"content": ai_content}}]}
+        mock_response.raise_for_status.return_value = None
+
+        mock_client = MagicMock()
+        mock_client.post.return_value = mock_response
+        mock_httpx_client.return_value.__enter__.return_value = mock_client
 
         planner = AgenticLearningPlanner(db_session, embedding_service_mock)
-        
+        planner.api_key = planner.api_key or "test-key"
+
         # 1. Generate plan
         plan, metadata = planner.generate_plan(
             user_id=test_user.id,
@@ -650,17 +666,17 @@ class TestLearningPlanIntegration:
             total_days=5,
             hours_per_day=1.0,
         )
-        
+
         assert plan.id is not None
         assert len(plan.days) == 5
-        
+
         # 2. Complete first 2 days
         planner.mark_day_completed(test_user.id, plan.id, 1)
         planner.mark_day_completed(test_user.id, plan.id, 2)
-        
+
         db_session.refresh(plan)
         assert plan.completion_percentage == 40.0
-        
+
         # 3. Adapt plan
         adapted_plan, _ = planner.adapt_plan(
             user_id=test_user.id,
@@ -668,14 +684,14 @@ class TestLearningPlanIntegration:
             feedback="Going well, can handle more",
             new_constraints={"hours_per_day": 1.5},
         )
-        
+
         assert adapted_plan.hours_per_day == 1.5
         assert adapted_plan.adaptation_count == 1
-        
+
         # 4. Complete remaining days
         for day_num in range(3, 6):
             planner.mark_day_completed(test_user.id, plan.id, day_num)
-        
+
         db_session.refresh(plan)
         assert plan.is_completed == True
         assert plan.completion_percentage == 100.0

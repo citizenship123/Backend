@@ -2,19 +2,28 @@
 RAG (Retrieval-Augmented Generation) service for document-based Q&A.
 """
 
+import json
+import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
-import httpx
 from fastapi import Depends, HTTPException
-from sqlalchemy import and_, func
+from sqlalchemy import and_
 from sqlalchemy.orm import Session, joinedload
 
+from ..ai import (
+    EmbeddingService,
+    chat_completion_with_usage,
+    get_embedding_service,
+    stream_chat_completion,
+)
 from ..config import settings
 from ..database import get_db
+from ..models.conversation import Conversation, Message
 from ..models.document import Document, DocumentChunk, DocumentStatus
 from ..models.user import User
-from .embedding import EmbeddingService, get_embedding_service
+
+logger = logging.getLogger(__name__)
 
 
 class RAGService:
@@ -23,14 +32,10 @@ class RAGService:
     def __init__(self, db: Session, embedding_service: EmbeddingService):
         self.db = db
         self.embedding_service = embedding_service
-        self.provider = settings.ai_provider
-        self.model = settings.openrouter_model if self.provider == "openrouter" else settings.openai_model
-        self.api_key = settings.openrouter_api_key if self.provider == "openrouter" else settings.openai_api_key
-        
-        if self.provider == "openrouter":
-            self.api_base = "https://openrouter.ai/api/v1"
-        else:
-            self.api_base = "https://api.openai.com/v1"
+        # Response metadata + "is AI configured" checks; all provider I/O
+        # goes through app.ai.
+        self.model = settings.ai_chat_model
+        self.api_key = settings.ai_api_key
 
     def retrieve_relevant_chunks(
         self,
@@ -38,42 +43,43 @@ class RAGService:
         user_id: int,
         k: int = 5,
         document_ids: Optional[List[int]] = None,
-        min_score: float = 0.3,
+        min_score: float = 0.35,
     ) -> List[Dict]:
         """
-        Retrieve relevant document chunks for a query using semantic search
-        (with fallback to text-based search when pgvector is unavailable).
+        Retrieve the most relevant document chunks for a query using semantic
+        similarity between the query embedding and each chunk's stored
+        embedding (cosine similarity computed in-process over the JSON-stored
+        vectors — no pgvector extension required).
+
+        Falls back to keyword search only when semantic search is impossible:
+        when nothing has been embedded yet, or when the embedding API is down
+        (so the query would be a hash fallback that is not comparable to the
+        real chunk embeddings).
 
         Args:
             query: The user's question
             user_id: User ID for filtering documents
             k: Number of chunks to retrieve
             document_ids: Optional list of specific document IDs to search
-            min_score: Minimum similarity score threshold
+            min_score: Minimum cosine similarity to keep a chunk
 
         Returns:
-            List of chunks with metadata and scores
+            List of chunks with metadata and scores, best match first
         """
-        # Use text-based retrieval (no pgvector required)
-        return self._text_retrieval(query, user_id, k, document_ids)
+        query = (query or "").strip()
+        if not query:
+            return []
 
-    def _vector_retrieval(
-        self,
-        query: str,
-        user_id: int,
-        k: int,
-        document_ids: Optional[List[int]],
-        min_score: float,
-    ) -> List[Dict]:
-        """Vector-based retrieval using pgvector cosine distance."""
-        query_embedding = self.embedding_service.generate_embedding(query)
+        # If the embedding API is unavailable, the query would be embedded with
+        # the deterministic hash fallback, which is not comparable to the real
+        # chunk embeddings — keyword search is the better degradation here.
+        if not self.embedding_service._api_usable():
+            return self._text_retrieval(query, user_id, k, document_ids)
 
-        db_query = (
-            self.db.query(
-                DocumentChunk,
-                DocumentChunk.embedding.cosine_distance(query_embedding).label("distance"),
-            )
+        chunk_query = (
+            self.db.query(DocumentChunk)
             .join(Document, DocumentChunk.document_id == Document.id)
+            .options(joinedload(DocumentChunk.document))
             .filter(
                 and_(
                     Document.user_id == user_id,
@@ -82,20 +88,60 @@ class RAGService:
                 )
             )
         )
-
         if document_ids:
-            db_query = db_query.filter(DocumentChunk.document_id.in_(document_ids))
+            chunk_query = chunk_query.filter(DocumentChunk.document_id.in_(document_ids))
 
-        db_query = db_query.order_by(func.lower("distance")).limit(k * 2)
-        results = db_query.all()
+        chunks = chunk_query.all()
+        if not chunks:
+            # Nothing embedded yet — degrade gracefully to keyword search.
+            return self._text_retrieval(query, user_id, k, document_ids)
 
-        relevant_chunks = []
-        for chunk, distance in results:
-            score = 1.0 - distance
-            if score >= min_score:
-                relevant_chunks.append(self._format_chunk(chunk, score))
+        query_embedding = self.embedding_service.generate_embedding(query)
+        scored = self._rank_by_similarity(query_embedding, chunks)
+        if not scored:
+            return self._text_retrieval(query, user_id, k, document_ids)
 
-        return relevant_chunks[:k]
+        results = [
+            self._format_chunk(chunk, score) for score, chunk in scored if score >= min_score
+        ]
+        # Always give the model *something* to work with when we have material:
+        # if every chunk fell below the threshold, keep the top matches anyway.
+        if not results:
+            results = [self._format_chunk(chunk, score) for score, chunk in scored[:k]]
+        return results[:k]
+
+    def _rank_by_similarity(self, query_embedding: List[float], chunks: List[Any]) -> List[tuple]:
+        """
+        Rank chunks by cosine similarity to the query embedding.
+
+        Returns a list of (score, chunk) tuples sorted by score descending,
+        using a single vectorised numpy matrix multiply. Chunks whose stored
+        embedding is missing or of a mismatched dimension are skipped.
+        """
+        import numpy as np
+
+        # float64 throughout: legacy chunks may hold out-of-range values from an
+        # old hash fallback; float64 avoids overflow so we can filter them safely.
+        q = np.asarray(query_embedding, dtype=np.float64)
+        q_norm = np.linalg.norm(q)
+        if not np.isfinite(q_norm) or q_norm == 0:
+            return []
+        q = q / q_norm
+        dim = int(q.shape[0])
+
+        valid = [c for c in chunks if c.embedding and len(c.embedding) == dim]
+        if not valid:
+            return []
+
+        matrix = np.asarray([c.embedding for c in valid], dtype=np.float64)
+        norms = np.linalg.norm(matrix, axis=1)
+        sims = np.full(len(valid), -1.0)
+        ok = np.isfinite(norms) & (norms > 0)
+        sims[ok] = (matrix[ok] @ q) / norms[ok]
+        sims = np.nan_to_num(sims, nan=-1.0, posinf=-1.0, neginf=-1.0)
+
+        order = np.argsort(-sims)
+        return [(float(sims[i]), valid[i]) for i in order]
 
     def _text_retrieval(
         self,
@@ -106,13 +152,10 @@ class RAGService:
     ) -> List[Dict]:
         """Simple text-based retrieval when pgvector is unavailable."""
         # Get the user's completed documents
-        doc_query = (
-            self.db.query(Document)
-            .filter(
-                and_(
-                    Document.user_id == user_id,
-                    Document.status == DocumentStatus.COMPLETED,
-                )
+        doc_query = self.db.query(Document).filter(
+            and_(
+                Document.user_id == user_id,
+                Document.status == DocumentStatus.COMPLETED,
             )
         )
         if document_ids:
@@ -196,75 +239,16 @@ class RAGService:
         if not self.api_key:
             return self._generate_local_answer(query, retrieved_chunks)
 
-        # Build context from chunks
-        context_parts = []
-        for i, chunk in enumerate(retrieved_chunks, 1):
-            source_info = ""
-            if chunk.get("document_title"):
-                source_info = f" (Source: {chunk['document_title']}"
-                if chunk.get("page_number"):
-                    source_info += f", p. {chunk['page_number']}"
-                source_info += ")"
-            context_parts.append(
-                f"[{i}]{source_info}\n{chunk['content']}"
-            )
-
-        context = "\n\n".join(context_parts)
-
-        # Build system prompt
-        system_prompt = self._build_system_prompt(language)
-
-        # Build user prompt
-        user_prompt = f"""Context information from documents:
-{context}
-
-Question: {query}
-
-Based on the provided context, please answer the question. If the answer cannot be found in the context, please say so clearly."""
-
-        # Build messages
-        messages = [
-            {"role": "system", "content": system_prompt},
-        ]
-
-        # Add conversation history if provided
-        if conversation_history:
-            messages.extend(conversation_history[-6:])  # Last 6 messages
-
-        messages.append({"role": "user", "content": user_prompt})
+        messages = self._build_messages(query, retrieved_chunks, conversation_history, language)
 
         # Call AI API
         try:
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json"
-            }
-            
-            if self.provider == "openrouter":
-                headers.update({
-                    "HTTP-Referer": "https://ilm-ai.com",
-                    "X-Title": "Ilm AI"
-                })
-
-            payload = {
-                "model": self.model,
-                "messages": messages,
-                "temperature": 0.3,
-                "max_tokens": settings.openai_max_tokens
-            }
-
-            with httpx.Client() as client:
-                response = client.post(
-                    f"{self.api_base}/chat/completions",
-                    headers=headers,
-                    json=payload,
-                    timeout=25.0
-                )
-                response.raise_for_status()
-                data = response.json()
-                
-                answer = data["choices"][0]["message"]["content"]
-                tokens_used = data.get("usage", {}).get("total_tokens", 0)
+            answer, tokens_used = chat_completion_with_usage(
+                messages,
+                temperature=0.3,
+                max_tokens=settings.openai_max_tokens,
+                timeout=45.0,
+            )
 
             # Extract citations
             citations = self._extract_citations(answer, retrieved_chunks)
@@ -281,8 +265,164 @@ Based on the provided context, please answer the question. If the answer cannot 
                 "tokens_used": tokens_used,
             }
 
-        except Exception as e:
+        except Exception:
+            logger.exception("LLM generation failed; using local source-grounded fallback")
             return self._generate_local_answer(query, retrieved_chunks)
+
+    def _build_messages(
+        self,
+        query: str,
+        retrieved_chunks: List[Dict],
+        conversation_history: Optional[List[Dict]],
+        language: str,
+    ) -> List[Dict]:
+        """Build the chat messages (system + history + user with context)."""
+        context_parts = []
+        for i, chunk in enumerate(retrieved_chunks, 1):
+            source_info = ""
+            if chunk.get("document_title"):
+                source_info = f" (Source: {chunk['document_title']}"
+                if chunk.get("page_number"):
+                    source_info += f", p. {chunk['page_number']}"
+                source_info += ")"
+            context_parts.append(f"[{i}]{source_info}\n{chunk['content']}")
+
+        context = "\n\n".join(context_parts)
+        n = len(retrieved_chunks)
+        source_word = "source" if n == 1 else "sources"
+
+        user_prompt = f"""Context information from documents ({n} numbered {source_word}, [1] to [{n}]):
+{context}
+
+Question: {query}
+
+Answer using ONLY the context above. When you reference a source, cite it as [n] \
+where 1 <= n <= {n}; never cite a number outside that range. If the context does \
+not contain the answer, say so clearly instead of guessing."""
+
+        messages = [
+            {"role": "system", "content": self._build_system_prompt(language)},
+        ]
+        if conversation_history:
+            messages.extend(conversation_history[-6:])  # Last 6 messages
+        messages.append({"role": "user", "content": user_prompt})
+        return messages
+
+    async def generate_answer_stream(
+        self,
+        query: str,
+        retrieved_chunks: List[Dict],
+        conversation_history: Optional[List[Dict]] = None,
+        language: str = "en",
+    ) -> AsyncGenerator[Dict, None]:
+        """
+        Stream an answer token-by-token.
+
+        Yields dicts:
+        - {"type": "delta", "text": "..."} for each token
+        - {"type": "done", "answer": ..., "sources": ..., "citations": ...,
+           "confidence": ..., "model": ..., "tokens_used": ...} at the end
+        """
+        # No chunks or no API key — fall back to the non-streaming path,
+        # emitting the whole answer as a single delta.
+        if not retrieved_chunks or not self.api_key:
+            response = self.generate_answer(query, retrieved_chunks, conversation_history, language)
+            yield {"type": "delta", "text": response["answer"]}
+            yield {"type": "done", **response}
+            return
+
+        messages = self._build_messages(query, retrieved_chunks, conversation_history, language)
+
+        answer = ""
+        tokens_used = 0
+        try:
+            async for event in stream_chat_completion(
+                messages,
+                temperature=0.3,
+                max_tokens=settings.openai_max_tokens,
+                timeout=60.0,
+            ):
+                if event["type"] == "delta":
+                    answer += event["text"]
+                    yield event
+                elif event["type"] == "usage":
+                    tokens_used = event["total_tokens"]
+        except Exception:
+            # Stream failed before any token arrived — use the local fallback.
+            logger.exception("LLM stream failed after %d chars; falling back", len(answer))
+            if not answer:
+                response = self._generate_local_answer(query, retrieved_chunks)
+                answer = response["answer"]
+                yield {"type": "delta", "text": answer}
+                yield {"type": "done", **response}
+                return
+
+        yield {
+            "type": "done",
+            "answer": answer,
+            "sources": retrieved_chunks,
+            "citations": self._extract_citations(answer, retrieved_chunks),
+            "confidence": self._calculate_confidence(retrieved_chunks),
+            "model": self.model,
+            "tokens_used": tokens_used,
+        }
+
+    async def chat_stream(
+        self,
+        user_id: int,
+        query: str,
+        conversation_id: Optional[int] = None,
+        document_ids: Optional[List[int]] = None,
+        language: str = "en",
+    ) -> AsyncGenerator[Dict, None]:
+        """
+        Streaming version of chat(): retrieval + token-by-token generation.
+
+        Yields the same events as generate_answer_stream; the final "done"
+        event additionally carries "knowledge_gap" when detected.
+        """
+        try:
+            retrieved_chunks = self.retrieve_relevant_chunks(
+                query=query,
+                user_id=user_id,
+                document_ids=document_ids,
+            )
+        except Exception:
+            retrieved_chunks = []
+
+        conversation_history = None
+        if conversation_id:
+            conversation = (
+                self.db.query(Conversation)
+                .filter(
+                    Conversation.id == conversation_id,
+                    Conversation.user_id == user_id,
+                )
+                .first()
+            )
+            if conversation:
+                recent_messages = (
+                    self.db.query(Message)
+                    .filter(Message.conversation_id == conversation.id)
+                    .order_by(Message.created_at.desc())
+                    .limit(6)
+                    .all()
+                )
+                conversation_history = [
+                    {"role": m.role.value, "content": m.content} for m in reversed(recent_messages)
+                ]
+
+        knowledge_gap = self.detect_knowledge_gaps(user_id, query, retrieved_chunks)
+
+        async for event in self.generate_answer_stream(
+            query=query,
+            retrieved_chunks=retrieved_chunks,
+            conversation_history=conversation_history,
+            language=language,
+        ):
+            if event.get("type") == "done" and knowledge_gap:
+                event["knowledge_gap"] = knowledge_gap
+            yield event
 
     def _generate_local_answer(self, query: str, retrieved_chunks: List[Dict]) -> Dict:
         """Return a useful source-grounded answer without an LLM provider."""
@@ -340,9 +480,7 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
 
         return base_prompt
 
-    def _extract_citations(
-        self, answer: str, retrieved_chunks: List[Dict]
-    ) -> List[Dict]:
+    def _extract_citations(self, answer: str, retrieved_chunks: List[Dict]) -> List[Dict]:
         """Extract and validate citations from the answer."""
         citations = []
         pattern = r"\[(\d+)\]"
@@ -361,9 +499,11 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
                         "document_title": chunk.get("document_title"),
                         "page_number": chunk.get("page_number"),
                         "section_title": chunk.get("section_title"),
-                        "content": chunk["content"][:200] + "..."
-                        if len(chunk["content"]) > 200
-                        else chunk["content"],
+                        "content": (
+                            chunk["content"][:200] + "..."
+                            if len(chunk["content"]) > 200
+                            else chunk["content"]
+                        ),
                     }
                 )
                 seen.add(idx)
@@ -378,7 +518,10 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
         avg_score = sum(c["score"] for c in retrieved_chunks) / len(retrieved_chunks)
         num_chunks = len(retrieved_chunks)
 
-        if avg_score >= 0.7 and num_chunks >= 3:
+        # Thresholds calibrated to real cosine-similarity scores: strong matches
+        # land around 0.6-0.67 and the unrelated-text floor is ~0.45, so the old
+        # 0.7 "high" cutoff essentially never fired.
+        if avg_score >= 0.6 and num_chunks >= 3:
             return "high"
         elif avg_score >= 0.5 and num_chunks >= 2:
             return "medium"
@@ -392,7 +535,12 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
         retrieved_chunks: List[Dict],
     ) -> Optional[Dict]:
         """
-        Detect if there's a knowledge gap based on poor retrieval.
+        Detect when the user's materials don't cover their question.
+
+        This is a TRANSIENT hint shown in the chat UI only — it is never
+        persisted. The Gaps Report is built from quiz performance instead
+        (see services/gap_detection.py), because a chat query says nothing
+        reliable about what the learner does or doesn't understand.
 
         Args:
             user_id: User ID
@@ -400,24 +548,31 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
             retrieved_chunks: Retrieved chunks
 
         Returns:
-            Knowledge gap info if detected, None otherwise
+            Coverage-hint info if the question looks substantive and the
+            materials don't cover it, None otherwise.
         """
+        # Greetings, acknowledgements, and meta-questions ("hi", "what",
+        # "can you hear me") are not study questions — never flag them.
+        stripped = query.strip()
+        if len(stripped) < 20 or len(stripped.split()) < 4:
+            return None
+
         if not retrieved_chunks:
             return {
-                "topic": query,
-                "description": f"No relevant information found for: {query}",
-                "severity": "high",
-                "recommendation": "Consider uploading more materials on this topic.",
+                "topic": stripped,
+                "description": "Your uploaded materials don't seem to cover this question.",
+                "severity": "low",
+                "recommendation": "Upload material on this topic to get grounded answers.",
             }
 
         avg_score = sum(c["score"] for c in retrieved_chunks) / len(retrieved_chunks)
 
-        if avg_score < 0.4:
+        if avg_score < 0.25:
             return {
-                "topic": query,
-                "description": f"Weak understanding detected for: {query}",
-                "severity": "medium",
-                "recommendation": "Review related materials or ask for clarification.",
+                "topic": stripped,
+                "description": "Your materials only loosely match this question.",
+                "severity": "low",
+                "recommendation": "The answer may be incomplete — consider adding material on this topic.",
             }
 
         return None
@@ -450,15 +605,33 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
                 user_id=user_id,
                 document_ids=document_ids,
             )
-        except Exception as e:
+        except Exception:
             # Retrieval failed (likely embedding API down) — fall back to no-chunks response
+            logger.exception("Retrieval failed for user=%s; answering without sources", user_id)
             retrieved_chunks = []
 
         # Get conversation history if provided
         conversation_history = None
         if conversation_id:
-            # TODO: Fetch from database
-            pass
+            conversation = (
+                self.db.query(Conversation)
+                .filter(
+                    Conversation.id == conversation_id,
+                    Conversation.user_id == user_id,
+                )
+                .first()
+            )
+            if conversation:
+                recent_messages = (
+                    self.db.query(Message)
+                    .filter(Message.conversation_id == conversation.id)
+                    .order_by(Message.created_at.desc())
+                    .limit(6)
+                    .all()
+                )
+                conversation_history = [
+                    {"role": m.role.value, "content": m.content} for m in reversed(recent_messages)
+                ]
 
         # Detect knowledge gaps
         knowledge_gap = self.detect_knowledge_gaps(user_id, query, retrieved_chunks)
@@ -492,7 +665,7 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
 
 
 def get_rag_service(
-    db = Depends(get_db),
+    db=Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ) -> RAGService:
     """Dependency for getting RAGService."""

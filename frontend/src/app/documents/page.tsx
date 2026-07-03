@@ -1,0 +1,316 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  FileText,
+  FolderOpen,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { AppShell } from '@/components/app-shell';
+import {
+  Card,
+  EmptyState,
+  PrimaryButton,
+  SecondaryButton,
+  Skeleton,
+  StatusBadge,
+} from '@/components/ui';
+import { api } from '@/lib/api';
+
+interface Doc {
+  id: number;
+  title: string;
+  original_filename: string;
+  file_type: string;
+  file_size: number;
+  status: string;
+  topic?: string | null;
+  description?: string | null;
+  total_chunks: number;
+  created_at: string;
+}
+
+const UNCATEGORIZED = 'Uncategorized';
+
+function formatSize(bytes: number) {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
+export default function DocumentsPage() {
+  const [documents, setDocuments] = useState<Doc[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTopic, setActiveTopic] = useState<string>('all');
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editTopic, setEditTopic] = useState('');
+  const [savingId, setSavingId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [openingId, setOpeningId] = useState<number | null>(null);
+
+  const load = async () => {
+    try {
+      const docs = (await api.listDocuments({ limit: 100 })) as Doc[];
+      setDocuments(docs);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load documents');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const topics = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const doc of documents) {
+      const key = doc.topic?.trim() || UNCATEGORIZED;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [documents]);
+
+  const visible = useMemo(
+    () =>
+      activeTopic === 'all'
+        ? documents
+        : documents.filter((d) => (d.topic?.trim() || UNCATEGORIZED) === activeTopic),
+    [documents, activeTopic]
+  );
+
+  const saveTopic = async (doc: Doc) => {
+    setSavingId(doc.id);
+    try {
+      await api.updateDocument(doc.id, { topic: editTopic });
+      setEditingId(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to update document');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const remove = async (doc: Doc) => {
+    setDeletingId(doc.id);
+    try {
+      await api.deleteDocument(doc.id);
+      setConfirmDeleteId(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to delete document');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const openFile = async (doc: Doc) => {
+    setOpeningId(doc.id);
+    setError('');
+    try {
+      const blob = await api.getDocumentFile(doc.id);
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener');
+      // Give the new tab time to load the blob before revoking
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not open the file');
+    } finally {
+      setOpeningId(null);
+    }
+  };
+
+  return (
+    <AppShell
+      title="Documents"
+      actions={
+        <Link href="/documents/upload">
+          <PrimaryButton>
+            <Plus className="h-4 w-4" aria-hidden /> Upload
+          </PrimaryButton>
+        </Link>
+      }
+    >
+      {error && (
+        <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="space-y-3">
+          <Skeleton className="h-9 w-64" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      ) : documents.length === 0 ? (
+        <EmptyState
+          icon={FileText}
+          title="Your knowledge base is empty"
+          description="Upload a textbook chapter, lecture notes, a research paper — anything you're learning — and Ilm AI becomes your tutor for it."
+          action={
+            <Link href="/documents/upload">
+              <PrimaryButton>
+                <Plus className="h-4 w-4" aria-hidden /> Upload your first document
+              </PrimaryButton>
+            </Link>
+          }
+        />
+      ) : (
+        <>
+          {/* Collection filter chips */}
+          <div className="mb-5 flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setActiveTopic('all')}
+              className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                activeTopic === 'all'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              All · {documents.length}
+            </button>
+            {topics.map(([topic, count]) => (
+              <button
+                key={topic}
+                onClick={() => setActiveTopic(topic)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                  activeTopic === topic
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-muted text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <FolderOpen className="h-3.5 w-3.5" aria-hidden />
+                {topic} · {count}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid gap-3">
+            {visible.map((doc) => (
+              <Card key={doc.id} className="p-4 sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <button
+                      onClick={() => void openFile(doc)}
+                      disabled={openingId !== null}
+                      title="Open the original file"
+                      aria-label={`Open ${doc.title}`}
+                      className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition hover:bg-primary/20 disabled:opacity-60"
+                    >
+                      {openingId === doc.id ? (
+                        <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+                      ) : (
+                        <FileText className="h-5 w-5" aria-hidden />
+                      )}
+                    </button>
+                    <div className="min-w-0">
+                      <button
+                        onClick={() => void openFile(doc)}
+                        disabled={openingId !== null}
+                        title="Open the original file"
+                        className="block max-w-full truncate text-left font-medium transition hover:text-primary hover:underline disabled:opacity-60"
+                      >
+                        {doc.title}
+                      </button>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        {doc.original_filename} · {doc.file_type.toUpperCase()} ·{' '}
+                        {formatSize(doc.file_size)} · {doc.total_chunks} chunks ·{' '}
+                        {new Date(doc.created_at).toLocaleDateString()}
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <StatusBadge status={doc.status} />
+                        {editingId === doc.id ? (
+                          <span className="flex items-center gap-1.5">
+                            <input
+                              autoFocus
+                              value={editTopic}
+                              onChange={(e) => setEditTopic(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') void saveTopic(doc);
+                                if (e.key === 'Escape') setEditingId(null);
+                              }}
+                              placeholder="Collection name"
+                              className="h-8 w-44 rounded-lg border bg-background px-2.5 text-xs outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+                            />
+                            <SecondaryButton
+                              className="h-8 px-2.5 py-0 text-xs"
+                              onClick={() => void saveTopic(doc)}
+                              disabled={savingId === doc.id}
+                            >
+                              {savingId === doc.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                              ) : (
+                                'Save'
+                              )}
+                            </SecondaryButton>
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setEditingId(doc.id);
+                              setEditTopic(doc.topic || '');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition hover:text-foreground"
+                            title="Change collection"
+                          >
+                            <FolderOpen className="h-3 w-3" aria-hidden />
+                            {doc.topic || 'Add to collection'}
+                            <Pencil className="h-2.5 w-2.5 opacity-60" aria-hidden />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {confirmDeleteId === doc.id ? (
+                      <>
+                        <span className="text-xs text-muted-foreground">Delete?</span>
+                        <button
+                          onClick={() => void remove(doc)}
+                          disabled={deletingId === doc.id}
+                          className="rounded-lg bg-destructive px-2.5 py-1.5 text-xs font-medium text-destructive-foreground transition hover:bg-destructive/90 disabled:opacity-50"
+                        >
+                          {deletingId === doc.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                          ) : (
+                            'Yes'
+                          )}
+                        </button>
+                        <button
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded-lg border bg-card px-2.5 py-1.5 text-xs font-medium transition hover:bg-accent"
+                        >
+                          No
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmDeleteId(doc.id)}
+                        className="rounded-lg p-2 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                        title="Delete document"
+                        aria-label={`Delete ${doc.title}`}
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </>
+      )}
+    </AppShell>
+  );
+}

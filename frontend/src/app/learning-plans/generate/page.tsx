@@ -3,10 +3,21 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { api } from '@/lib/api';
+import { AppShell } from '@/components/app-shell';
+import { Card, PrimaryButton } from '@/components/ui';
+import { CalendarDays, FileText, Loader2, UploadCloud } from 'lucide-react';
+
+interface DocumentSummary {
+  id: number;
+  title: string | null;
+  original_filename: string;
+  status: string;
+}
 
 export default function GenerateLearningPlanPage() {
   const router = useRouter();
-  const [documents, setDocuments] = useState<Array<{ id: number; title: string }>>([]);
+  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<number[]>([]);
   const [totalDays, setTotalDays] = useState(30);
   const [hoursPerDay, setHoursPerDay] = useState(2);
@@ -15,114 +26,193 @@ export default function GenerateLearningPlanPage() {
   const [focusAreas, setFocusAreas] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token');
-    if (!token) { router.push('/login'); return; }
-    fetchDocuments();
-  }, [router]);
-
-  const fetchDocuments = async () => {
-    const token = localStorage.getItem('access_token');
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
-    try {
-      const res = await fetch(`${apiUrl}/documents?limit=100`, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.ok) setDocuments(await res.json());
-    } catch {}
-  };
+    api
+      .listDocuments({ limit: 100 })
+      .then((docs: any) => {
+        const completed = (docs as DocumentSummary[]).filter((d) => d.status === 'completed');
+        setDocuments(completed);
+        if (completed.length === 1) setSelectedDocIds([completed[0].id]);
+      })
+      .catch(() => {});
+  }, []);
 
   const toggleDoc = (id: number) => {
-    setSelectedDocIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
+    setSelectedDocIds((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
+    );
   };
 
   const handleGenerate = async () => {
     setLoading(true);
     setError('');
-    const token = localStorage.getItem('access_token');
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
-
     try {
-      const body: any = { total_days: totalDays, hours_per_day: hoursPerDay };
-      if (title) body.title = title;
-      if (description) body.description = description;
-      if (selectedDocIds.length > 0) body.document_ids = selectedDocIds;
-      if (focusAreas) body.focus_areas = focusAreas.split(',').map(s => s.trim());
-
-      const res = await fetch(`${apiUrl}/learning/plans/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(body),
+      await api.generateLearningPlan({
+        total_days: totalDays,
+        hours_per_day: hoursPerDay,
+        title: title || undefined,
+        description: description || undefined,
+        document_ids: selectedDocIds.length > 0 ? selectedDocIds : undefined,
+        focus_areas: focusAreas
+          ? focusAreas.split(',').map((s) => s.trim()).filter(Boolean)
+          : undefined,
       });
-      if (!res.ok) throw new Error((await res.json()).detail || 'Failed');
-      setSuccess(true);
-      setTimeout(() => router.push('/dashboard'), 2000);
+      router.push('/dashboard?tab=plan');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate plan');
-    } finally {
+      setError(err instanceof Error ? err.message : 'Failed to generate the plan. Try again.');
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <header className="bg-white dark:bg-gray-800 shadow">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-between h-16 items-center">
-          <Link href="/" className="text-2xl font-bold text-blue-600">Ilm AI</Link>
-          <Link href="/dashboard" className="text-sm text-gray-500">Dashboard</Link>
+    <AppShell title="Create a learning plan">
+      <div className="mx-auto max-w-3xl">
+        <div className="mb-6 flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <CalendarDays className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <p className="text-sm text-muted-foreground">
+            A day-by-day schedule built around your materials, goals, and available time.
+          </p>
         </div>
-      </header>
-      <main className="max-w-2xl mx-auto px-4 py-12">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-8">Generate Learning Plan</h1>
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6 space-y-6">
-          {error && <div className="p-3 text-sm text-red-600 bg-red-50 dark:bg-red-900/20 rounded-lg">{error}</div>}
-          {success && <div className="p-3 text-sm text-green-600 bg-green-50 dark:bg-green-900/20 rounded-lg">Plan created! Redirecting...</div>}
+
+        <Card className="space-y-6 p-5">
+          {error && (
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {error}
+            </div>
+          )}
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Title</label>
-            <input type="text" value={title} onChange={e => setTitle(e.target.value)} placeholder="Plan title"
-              className="w-full px-3 py-2 border rounded-md dark:bg-gray-700 dark:text-white" />
+            <label className="mb-2 block text-sm font-medium">
+              What are you studying for?{' '}
+              <span className="font-normal text-muted-foreground">(optional)</span>
+            </label>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Biology final exam"
+              className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+            />
           </div>
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Description</label>
-            <textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="What do you want to learn?"
-              rows={3} className="w-full px-3 py-2 border rounded-md dark:bg-gray-700 dark:text-white" />
+            <label className="mb-2 block text-sm font-medium">
+              Tell the planner more{' '}
+              <span className="font-normal text-muted-foreground">(optional)</span>
+            </label>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="e.g. I struggle with the formulas, and my exam is at the end of the month."
+              rows={3}
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+            />
           </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Total Days: {totalDays}</label>
-            <input type="range" min={7} max={90} value={totalDays} onChange={e => setTotalDays(Number(e.target.value))} className="w-full" />
+
+          <div className="grid gap-6 sm:grid-cols-2">
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Plan length: <span className="text-primary">{totalDays} days</span>
+              </label>
+              <input
+                type="range"
+                min={7}
+                max={90}
+                value={totalDays}
+                onChange={(e) => setTotalDays(Number(e.target.value))}
+                className="w-full accent-primary"
+              />
+            </div>
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Study time: <span className="text-primary">{hoursPerDay}h / day</span>
+              </label>
+              <input
+                type="range"
+                min={1}
+                max={8}
+                step={0.5}
+                value={hoursPerDay}
+                onChange={(e) => setHoursPerDay(Number(e.target.value))}
+                className="w-full accent-primary"
+              />
+            </div>
           </div>
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Hours Per Day: {hoursPerDay}</label>
-            <input type="range" min={1} max={8} step={0.5} value={hoursPerDay} onChange={e => setHoursPerDay(Number(e.target.value))} className="w-full" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Document Sources</label>
+            <label className="mb-2 block text-sm font-medium">
+              Base it on your documents{' '}
+              <span className="font-normal text-muted-foreground">(recommended)</span>
+            </label>
             {documents.length === 0 ? (
-              <p className="text-sm text-gray-500">No documents available.</p>
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-4">
+                <p className="text-sm text-muted-foreground">
+                  No documents yet — the plan will be a general template.
+                </p>
+                <Link
+                  href="/documents/upload"
+                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border bg-card px-4 text-sm font-medium shadow-sm transition hover:bg-accent"
+                >
+                  <UploadCloud className="h-4 w-4" aria-hidden="true" />
+                  Upload
+                </Link>
+              </div>
             ) : (
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {documents.map(doc => (
-                  <label key={doc.id} className="flex items-center space-x-3 p-2 hover:bg-gray-50 dark:hover:bg-gray-700 rounded">
-                    <input type="checkbox" checked={selectedDocIds.includes(doc.id)} onChange={() => toggleDoc(doc.id)} className="rounded" />
-                    <span className="text-sm text-gray-700 dark:text-gray-300">{doc.title}</span>
+              <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border p-2">
+                {documents.map((doc) => (
+                  <label
+                    key={doc.id}
+                    className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
+                      selectedDocIds.includes(doc.id)
+                        ? 'bg-primary/10 font-medium text-primary'
+                        : 'hover:bg-muted hover:text-foreground'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedDocIds.includes(doc.id)}
+                      onChange={() => toggleDoc(doc.id)}
+                      className="h-4 w-4 rounded accent-primary"
+                    />
+                    <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="truncate">{doc.title || doc.original_filename}</span>
                   </label>
                 ))}
               </div>
             )}
           </div>
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Focus Areas (comma-separated)</label>
-            <input type="text" value={focusAreas} onChange={e => setFocusAreas(e.target.value)}
-              placeholder="e.g. chapter 1, formulas, review"
-              className="w-full px-3 py-2 border rounded-md dark:bg-gray-700 dark:text-white" />
+            <label className="mb-2 block text-sm font-medium">
+              Focus areas <span className="font-normal text-muted-foreground">(optional, comma-separated)</span>
+            </label>
+            <input
+              type="text"
+              value={focusAreas}
+              onChange={(e) => setFocusAreas(e.target.value)}
+              placeholder="e.g. photosynthesis, cell division, revision"
+              className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+            />
           </div>
-          <button onClick={handleGenerate} disabled={loading}
-            className="w-full py-3 px-4 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50 transition-colors">
-            {loading ? 'Generating Plan...' : 'Generate Learning Plan'}
-          </button>
-        </div>
-      </main>
-    </div>
+
+          <PrimaryButton onClick={handleGenerate} disabled={loading} className="h-11 w-full">
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Building your plan — this can take up to half a minute…
+              </>
+            ) : (
+              <>
+                <CalendarDays className="h-4 w-4" aria-hidden="true" />
+                Generate learning plan
+              </>
+            )}
+          </PrimaryButton>
+        </Card>
+      </div>
+    </AppShell>
   );
 }

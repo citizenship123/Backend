@@ -54,7 +54,7 @@ class CitationManager:
     """Manages citation creation, validation, and formatting."""
 
     def __init__(self):
-        self.citation_pattern = re.compile(r'\[(\d+)\]')
+        self.citation_pattern = re.compile(r"\[(\d+)\]")
         self.max_preview_length = 200
 
     def create_citations(
@@ -82,7 +82,7 @@ class CitationManager:
 
             # Extract content preview
             content = chunk.get("content", "")
-            preview = content[:self.max_preview_length]
+            preview = content[: self.max_preview_length]
             if len(content) > self.max_preview_length:
                 preview += "..."
 
@@ -145,8 +145,8 @@ class CitationManager:
             for idx in invalid_indices:
                 # Remove invalid citation markers
                 cleaned_text = re.sub(
-                    f'\\[{idx}\\]',
-                    '',
+                    f"\\[{idx}\\]",
+                    "",
                     cleaned_text,
                 )
 
@@ -176,7 +176,7 @@ class CitationManager:
         for i, chunk in enumerate(retrieved_chunks, 1):
             content = chunk.get("content", "")
             if not include_full_content:
-                content = content[:self.max_preview_length] + "..."
+                content = content[: self.max_preview_length] + "..."
 
             # Build source information
             source_info = f"[{i}]"
@@ -251,9 +251,7 @@ class CitationManager:
         # Check citation confidence
         low_confidence = [c for c in citations if c.confidence < threshold]
         if low_confidence:
-            issues.append(
-                f"Low confidence citations: {[c.index for c in low_confidence]}"
-            )
+            issues.append(f"Low confidence citations: {[c.index for c in low_confidence]}")
 
         # Check for citation clustering (too many citations in one place)
         citation_density = len(cited_indices) / max(len(response_text.split()), 1)

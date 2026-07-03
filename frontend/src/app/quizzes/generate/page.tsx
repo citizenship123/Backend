@@ -3,16 +3,35 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { api, Quiz } from '@/lib/api';
+import { AppShell } from '@/components/app-shell';
+import { Card, PrimaryButton } from '@/components/ui';
+import { BookOpenCheck, FileText, Loader2, UploadCloud } from 'lucide-react';
 
-interface Document {
+interface DocumentSummary {
   id: number;
-  title: string;
+  title: string | null;
+  original_filename: string;
   status: string;
 }
 
+const DIFFICULTIES = [
+  { value: 'easy', label: 'Easy', hint: 'Recall the basics' },
+  { value: 'medium', label: 'Medium', hint: 'Apply what you learned' },
+  { value: 'hard', label: 'Hard', hint: 'Deep understanding' },
+];
+
+const QUESTION_TYPES = [
+  { value: 'mcq', label: 'Multiple choice' },
+  { value: 'short_answer', label: 'Short answer' },
+  { value: 'true_false', label: 'True / False' },
+  { value: 'fill_blank', label: 'Fill in the blank' },
+];
+
 export default function GenerateQuizPage() {
   const router = useRouter();
-  const [documents, setDocuments] = useState<Document[]>([]);
+  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
+  const [documentsLoaded, setDocumentsLoaded] = useState(false);
   const [selectedDocIds, setSelectedDocIds] = useState<number[]>([]);
   const [numQuestions, setNumQuestions] = useState(5);
   const [difficulty, setDifficulty] = useState('medium');
@@ -23,161 +42,225 @@ export default function GenerateQuizPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token');
-    if (!token) { router.push('/login'); return; }
-    fetchDocuments();
-  }, [router]);
-
-  const fetchDocuments = async () => {
-    const token = localStorage.getItem('access_token');
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
-    try {
-      const res = await fetch(`${apiUrl}/documents?limit=100`, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.ok) setDocuments((await res.json()).filter((d: Document) => d.status === 'completed'));
-    } catch {}
-  };
+    api
+      .listDocuments({ limit: 100 })
+      .then((docs: any) => {
+        const completed = (docs as DocumentSummary[]).filter((d) => d.status === 'completed');
+        setDocuments(completed);
+        // Preselect when there is exactly one document — the common case
+        if (completed.length === 1) setSelectedDocIds([completed[0].id]);
+      })
+      .catch(() => setError('Could not load your documents. Refresh to try again.'))
+      .finally(() => setDocumentsLoaded(true));
+  }, []);
 
   const toggleDoc = (id: number) => {
-    setSelectedDocIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
+    setError('');
+    setSelectedDocIds((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
+    );
   };
 
   const toggleQuestionType = (type: string) => {
-    setQuestionTypes(prev => prev.includes(type) ? prev.filter(t => t !== type) : [...prev, type]);
+    setError('');
+    setQuestionTypes((prev) =>
+      prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type]
+    );
   };
 
   const handleGenerate = async () => {
-    if (selectedDocIds.length === 0) { setError('Select at least one document'); return; }
-    if (questionTypes.length === 0) { setError('Select at least one question type'); return; }
+    if (selectedDocIds.length === 0) {
+      setError('Pick at least one document to quiz yourself on.');
+      return;
+    }
+    if (questionTypes.length === 0) {
+      setError('Pick at least one question type.');
+      return;
+    }
 
     setLoading(true);
     setError('');
-    const token = localStorage.getItem('access_token');
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
-
     try {
-      const res = await fetch(`${apiUrl}/quizzes/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          document_ids: selectedDocIds,
-          num_questions: numQuestions,
-          difficulty,
-          question_types: questionTypes,
-          topic: topic || undefined,
-          language,
-        }),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.detail || 'Failed to generate quiz');
-      }
-      const data = await res.json();
-      router.push(`/dashboard`);
+      const quiz = (await api.generateQuiz({
+        document_ids: selectedDocIds,
+        num_questions: numQuestions,
+        difficulty,
+        question_types: questionTypes,
+        topic: topic || undefined,
+        language,
+      })) as Quiz;
+      router.push(`/quizzes/${quiz.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate quiz');
+      setError(err instanceof Error ? err.message : 'Failed to generate the quiz. Try again.');
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <header className="bg-white dark:bg-gray-800 shadow">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-between h-16 items-center">
-          <Link href="/" className="text-2xl font-bold text-blue-600">Ilm AI</Link>
-          <Link href="/dashboard" className="text-sm text-gray-500">Dashboard</Link>
+    <AppShell title="Generate a quiz">
+      <div className="mx-auto max-w-3xl">
+        <div className="mb-6 flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <BookOpenCheck className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <p className="text-sm text-muted-foreground">
+            The questions come straight from your uploaded materials.
+          </p>
         </div>
-      </header>
-      <main className="max-w-2xl mx-auto px-4 py-12">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-8">Generate Quiz</h1>
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6 space-y-6">
-          {error && <div className="p-3 text-sm text-red-600 bg-red-50 dark:bg-red-900/20 rounded-lg">{error}</div>}
 
-          {/* Document Selection */}
+        <Card className="space-y-6 p-5">
+          {error && (
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {error}
+            </div>
+          )}
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Select Documents</label>
-            {documents.length === 0 ? (
-              <p className="text-sm text-gray-500">No processed documents available. Upload documents first.</p>
+            <label className="mb-2 block text-sm font-medium">Your documents</label>
+            {!documentsLoaded ? (
+              <div className="flex items-center gap-2 rounded-lg border px-4 py-6 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Loading documents…
+              </div>
+            ) : documents.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-4 py-8 text-center">
+                <FileText className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
+                <p className="text-sm text-muted-foreground">
+                  You have no processed documents yet. Upload your study material first —
+                  quizzes are generated from it.
+                </p>
+                <Link
+                  href="/documents/upload"
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
+                >
+                  <UploadCloud className="h-4 w-4" aria-hidden="true" />
+                  Upload a document
+                </Link>
+              </div>
             ) : (
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {documents.map(doc => (
-                  <label key={doc.id} className="flex items-center space-x-3 p-2 hover:bg-gray-50 dark:hover:bg-gray-700 rounded">
+              <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
+                {documents.map((doc) => (
+                  <label
+                    key={doc.id}
+                    className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
+                      selectedDocIds.includes(doc.id)
+                        ? 'bg-primary/10 font-medium text-primary'
+                        : 'hover:bg-muted hover:text-foreground'
+                    }`}
+                  >
                     <input
                       type="checkbox"
                       checked={selectedDocIds.includes(doc.id)}
                       onChange={() => toggleDoc(doc.id)}
-                      className="rounded"
+                      className="h-4 w-4 rounded accent-primary"
                     />
-                    <span className="text-sm text-gray-700 dark:text-gray-300">{doc.title}</span>
+                    <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="truncate">{doc.title || doc.original_filename}</span>
                   </label>
                 ))}
               </div>
             )}
           </div>
 
-          {/* Number of Questions */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Number of Questions</label>
-            <input type="range" min={1} max={20} value={numQuestions} onChange={e => setNumQuestions(Number(e.target.value))}
-              className="w-full" />
-            <span className="text-sm text-gray-500">{numQuestions} questions</span>
+            <label className="mb-2 block text-sm font-medium">
+              Number of questions: <span className="text-primary">{numQuestions}</span>
+            </label>
+            <input
+              type="range"
+              min={1}
+              max={20}
+              value={numQuestions}
+              onChange={(e) => setNumQuestions(Number(e.target.value))}
+              className="w-full accent-primary"
+            />
           </div>
 
-          {/* Difficulty */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Difficulty</label>
-            <div className="flex gap-3">
-              {['easy', 'medium', 'hard'].map(d => (
-                <button key={d} onClick={() => setDifficulty(d)}
-                  className={`px-4 py-2 rounded-lg capitalize ${difficulty === d ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-700'}`}>
-                  {d}
+            <label className="mb-2 block text-sm font-medium">Difficulty</label>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {DIFFICULTIES.map((d) => (
+                <button
+                  key={d.value}
+                  onClick={() => setDifficulty(d.value)}
+                  className={`rounded-lg border px-4 py-3 text-left outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10 ${
+                    difficulty === d.value
+                      ? 'border-primary bg-primary/10'
+                      : 'hover:bg-accent'
+                  }`}
+                >
+                  <span className="block text-sm font-semibold">{d.label}</span>
+                  <span className="block text-xs text-muted-foreground">{d.hint}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Question Types */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Question Types</label>
+            <label className="mb-2 block text-sm font-medium">Question types</label>
             <div className="flex flex-wrap gap-2">
-              {[
-                { value: 'mcq', label: 'Multiple Choice' },
-                { value: 'short_answer', label: 'Short Answer' },
-                { value: 'true_false', label: 'True/False' },
-                { value: 'fill_blank', label: 'Fill in Blank' },
-              ].map(t => (
-                <button key={t.value} onClick={() => toggleQuestionType(t.value)}
-                  className={`px-3 py-1 rounded-lg text-sm ${questionTypes.includes(t.value) ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-700'}`}>
+              {QUESTION_TYPES.map((t) => (
+                <button
+                  key={t.value}
+                  onClick={() => toggleQuestionType(t.value)}
+                  className={`rounded-full border px-4 py-1.5 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10 ${
+                    questionTypes.includes(t.value)
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'hover:bg-accent'
+                  }`}
+                >
                   {t.label}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Language */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Language</label>
-            <select value={language} onChange={e => setLanguage(e.target.value)}
-              className="px-3 py-2 border rounded-md dark:bg-gray-700 dark:text-white">
-              <option value="en">English</option>
-              <option value="uz">O'zbekcha</option>
-              <option value="ru">Русский</option>
-            </select>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-2 block text-sm font-medium">Language</label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+              >
+                <option value="en">English</option>
+                <option value="uz">O&apos;zbekcha</option>
+                <option value="ru">Русский</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Topic <span className="font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder="e.g. Photosynthesis"
+                className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+              />
+            </div>
           </div>
 
-          {/* Topic */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Topic (optional)</label>
-            <input type="text" value={topic} onChange={e => setTopic(e.target.value)}
-              placeholder="Focus on specific topic"
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700 dark:text-white" />
-          </div>
-
-          <button onClick={handleGenerate} disabled={loading}
-            className="w-full py-3 px-4 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors">
-            {loading ? 'Generating...' : 'Generate Quiz'}
-          </button>
-        </div>
-      </main>
-    </div>
+          <PrimaryButton
+            onClick={handleGenerate}
+            disabled={loading || documents.length === 0}
+            className="h-11 w-full"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Creating your quiz — this takes a few seconds…
+              </>
+            ) : (
+              <>
+                <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
+                Generate quiz
+              </>
+            )}
+          </PrimaryButton>
+        </Card>
+      </div>
+    </AppShell>
   );
 }

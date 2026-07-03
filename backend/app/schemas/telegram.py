@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 class TelegramUserResponse(BaseModel):
     """Schema for Telegram user response."""
+
     id: int
     user_id: int
     telegram_id: str
@@ -27,6 +28,7 @@ class TelegramUserResponse(BaseModel):
 
 class TelegramWebhookUpdate(BaseModel):
     """Schema for Telegram webhook update."""
+
     update_id: int
     message: Optional[dict] = None
     callback_query: Optional[dict] = None

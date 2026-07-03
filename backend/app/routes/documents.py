@@ -6,21 +6,36 @@ Endpoints:
 - POST /documents/upload - Upload a new document
 - GET /documents - List user's documents
 - GET /documents/{document_id} - Get document details
+- GET /documents/{document_id}/file - Download/view the original file
 - DELETE /documents/{document_id} - Delete a document
 - GET /documents/{document_id}/chunks - Get document chunks
 """
 
+import os
 from typing import List, Optional
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models.document import DocumentStatus
 from ..models.user import User
-from ..schemas.document import DocumentResponse, DocumentListResponse
-from ..services.document import DocumentService, get_document_service
+from ..schemas.document import DocumentListResponse, DocumentResponse
+from ..services import tiers
 from ..services.auth import get_current_user_required
+from ..services.document import DocumentService, get_document_service
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -30,14 +45,17 @@ async def upload_document(
     file: UploadFile = File(..., description="The file to upload"),
     title: Optional[str] = Form(None, description="Optional document title"),
     description: Optional[str] = Form(None, description="Optional document description"),
+    topic: Optional[str] = Form(None, description="User-named collection/topic"),
     current_user: User = Depends(get_current_user_required),
     document_service: DocumentService = Depends(get_document_service),
+    db: Session = Depends(get_db),
 ):
     """
     Upload and process a new document.
 
     Supported file types: PDF, DOCX, TXT, MD
     Maximum file size: 50MB (configurable)
+    Free tier: up to 5 documents.
 
     The document will be processed automatically:
     1. Text extraction
@@ -46,12 +64,14 @@ async def upload_document(
 
     Returns the processed document with metadata.
     """
+    tiers.enforce_upload_quota(db, current_user)
     try:
         document = document_service.upload_document(
             file=file,
             user_id=current_user.id,
             title=title,
             description=description,
+            topic=topic,
         )
         return document
     except HTTPException:
@@ -85,6 +105,62 @@ async def list_documents(
     )
 
 
+@router.get("/topics", response_model=list[dict])
+async def list_topics(
+    current_user: User = Depends(get_current_user_required),
+    db: Session = Depends(get_db),
+):
+    """List the user's collections (distinct topics) with document counts."""
+    from sqlalchemy import func
+
+    from ..models.document import Document
+
+    rows = (
+        db.query(Document.topic, func.count(Document.id))
+        .filter(Document.user_id == current_user.id)
+        .group_by(Document.topic)
+        .all()
+    )
+    return [
+        {"topic": topic or "Uncategorized", "documents": count}
+        for topic, count in sorted(rows, key=lambda r: (r[0] is None, r[0] or ""))
+    ]
+
+
+class DocumentUpdateRequest(BaseModel):
+    """Editable document metadata."""
+
+    title: Optional[str] = None
+    description: Optional[str] = None
+    topic: Optional[str] = None
+
+
+@router.patch("/{document_id}", response_model=DocumentResponse)
+async def update_document(
+    document_id: int,
+    request: DocumentUpdateRequest,
+    current_user: User = Depends(get_current_user_required),
+    document_service: DocumentService = Depends(get_document_service),
+    db: Session = Depends(get_db),
+):
+    """Update a document's title, description, or collection/topic."""
+    document = document_service.get_document(document_id, current_user.id)
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found",
+        )
+    if request.title is not None:
+        document.title = request.title.strip() or document.title
+    if request.description is not None:
+        document.description = request.description
+    if request.topic is not None:
+        document.topic = request.topic.strip() or None
+    db.commit()
+    db.refresh(document)
+    return document
+
+
 @router.get("/{document_id}", response_model=DocumentResponse)
 async def get_document(
     document_id: int,
@@ -103,6 +179,44 @@ async def get_document(
             detail="Document not found",
         )
     return document
+
+
+@router.get("/{document_id}/file")
+async def get_document_file(
+    document_id: int,
+    current_user: User = Depends(get_current_user_required),
+    document_service: DocumentService = Depends(get_document_service),
+):
+    """
+    Serve the original uploaded file so it can be viewed in the browser
+    (PDFs render natively; text files display inline; other types download).
+    """
+    document = document_service.get_document(document_id, current_user.id)
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found",
+        )
+
+    if not document.storage_path or not os.path.exists(document.storage_path):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The original file is no longer available in storage.",
+        )
+
+    filename = document.original_filename or f"document-{document.id}"
+    media_type = document.mime_type or "application/octet-stream"
+    # Text-based formats are viewable in the browser; everything else too if
+    # the browser supports it (e.g. PDF). "inline" lets the browser decide.
+    return FileResponse(
+        document.storage_path,
+        media_type=media_type,
+        content_disposition_type="inline",
+        # RFC 5987 encoding keeps non-ASCII filenames (uz/ru) intact
+        headers={
+            "Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}",
+        },
+    )
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

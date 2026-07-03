@@ -68,7 +68,7 @@ async_engine = create_async_engine(
     pool_size=settings.database_pool_size if settings.is_production else 5,
     max_overflow=settings.database_max_overflow if settings.is_production else 10,
     pool_pre_ping=True,  # Verify connections before using them
-    pool_recycle=3600,   # Recycle connections every hour
+    pool_recycle=3600,  # Recycle connections every hour
     echo=settings.app_debug,
 )
 

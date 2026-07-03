@@ -139,14 +139,14 @@ class RecursiveChunker(BaseChunker):
 
     # Separators in order of preference
     SEPARATORS = [
-        "\n## ",   # Markdown headers
+        "\n## ",  # Markdown headers
         "\n### ",  # Subheaders
-        "\n\n",    # Paragraph breaks
-        "\n",      # Line breaks
-        ". ",      # Sentences
-        "。",      # CJK sentence endings
-        " ",       # Words
-        "",        # Characters
+        "\n\n",  # Paragraph breaks
+        "\n",  # Line breaks
+        ". ",  # Sentences
+        "。",  # CJK sentence endings
+        " ",  # Words
+        "",  # Characters
     ]
 
     def chunk(
@@ -196,9 +196,7 @@ class RecursiveChunker(BaseChunker):
         parts = text.split(separator)
         if len(parts) == 1:
             # Separator not found, try next one
-            self._recursive_split(
-                text, metadata, chunks, start_offset, separator_index + 1
-            )
+            self._recursive_split(text, metadata, chunks, start_offset, separator_index + 1)
             return
 
         # Process each part
@@ -276,9 +274,9 @@ class SemanticChunker(BaseChunker):
         super().__init__(*args, **kwargs)
         # Patterns for different content types
         self.section_patterns = [
-            r'^#{1,3}\s+.+$',  # Markdown headers
-            r'^\d+\.\s+.+$',   # Numbered lists
-            r'^[A-Z][^.!?]*[.!?]$',  # Complete sentences
+            r"^#{1,3}\s+.+$",  # Markdown headers
+            r"^\d+\.\s+.+$",  # Numbered lists
+            r"^[A-Z][^.!?]*[.!?]$",  # Complete sentences
         ]
 
     def chunk(
@@ -296,7 +294,7 @@ class SemanticChunker(BaseChunker):
         chunk_index = 0
 
         for boundary in boundaries:
-            section_text = text[boundary["start"]:boundary["end"]]
+            section_text = text[boundary["start"] : boundary["end"]]
             section_tokens = self.count_tokens(section_text)
 
             if current_tokens + section_tokens > self.chunk_size:
@@ -347,19 +345,19 @@ class SemanticChunker(BaseChunker):
                 continue
 
             # Check if this is a section header
-            is_header = any(
-                re.match(pattern, line.strip()) for pattern in self.section_patterns
-            )
+            is_header = any(re.match(pattern, line.strip()) for pattern in self.section_patterns)
 
             if is_header and boundaries:
                 # Close previous boundary
                 boundaries[-1]["end"] = current_pos
 
-            boundaries.append({
-                "start": current_pos,
-                "end": current_pos + len(line),
-                "is_header": is_header,
-            })
+            boundaries.append(
+                {
+                    "start": current_pos,
+                    "end": current_pos + len(line),
+                    "is_header": is_header,
+                }
+            )
 
             current_pos += len(line) + 1
 
@@ -417,7 +415,9 @@ class ChunkingService:
                     text_parts.append(page_text)
             return "\n\n".join(text_parts)
         except ImportError:
-            raise ImportError("PyPDF2 is required for PDF extraction. Install it with: pip install PyPDF2")
+            raise ImportError(
+                "PyPDF2 is required for PDF extraction. Install it with: pip install PyPDF2"
+            )
 
     def _extract_docx_text(self, file_path: str) -> str:
         """Extract text from DOCX file."""
@@ -431,7 +431,9 @@ class ChunkingService:
                     text_parts.append(para.text)
             return "\n\n".join(text_parts)
         except ImportError:
-            raise ImportError("python-docx is required for DOCX extraction. Install it with: pip install python-docx")
+            raise ImportError(
+                "python-docx is required for DOCX extraction. Install it with: pip install python-docx"
+            )
 
     def _extract_plain_text(self, file_path: str) -> str:
         """Extract text from plain text file."""
@@ -519,9 +521,7 @@ class ChunkingService:
 
         return chunks
 
-    def deduplicate_chunks(
-        self, chunks: List[ChunkMetadata]
-    ) -> List[ChunkMetadata]:
+    def deduplicate_chunks(self, chunks: List[ChunkMetadata]) -> List[ChunkMetadata]:
         """Remove duplicate chunks based on content hash."""
         seen_hashes = set()
         unique_chunks = []

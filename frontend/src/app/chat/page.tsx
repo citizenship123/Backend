@@ -1,36 +1,73 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import { Mic } from 'lucide-react';
 import { api } from '@/lib/api';
-import { ThemeToggle } from '@/components/theme-toggle';
+import { AppShell } from '@/components/app-shell';
+import { Card } from '@/components/ui';
+import { MarkdownMessage } from '@/components/markdown-message';
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
   citations?: Array<{ document_title: string; page_number?: number }>;
+  voice?: boolean;
+}
+
+function pickRecordingMimeType(): string {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || '';
 }
 
 export default function ChatPage() {
-  const router = useRouter();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [documents, setDocuments] = useState<Array<{ id: number; title: string }>>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<number[]>([]);
   const [language, setLanguage] = useState('en');
+  const [conversationId, setConversationId] = useState<number | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const discardRecordingRef = useRef(false);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token');
-    if (!token) { router.push('/login'); return; }
     fetchDocuments();
-  }, [router]);
+  }, []);
+
+  // Stop any in-progress recording when leaving the page
+  useEffect(() => {
+    return () => {
+      discardRecordingRef.current = true;
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        recorderRef.current.stop();
+      }
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  // Auto-send a question launched from elsewhere (e.g. the dashboard ask box)
+  // via /chat?q=... — fires once on mount.
+  const autoSentRef = useRef(false);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get('q');
+    if (q && !autoSentRef.current) {
+      autoSentRef.current = true;
+      void sendMessage(q);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const fetchDocuments = async () => {
     try {
@@ -39,84 +76,199 @@ export default function ChatPage() {
     } catch {}
   };
 
-  const handleSend = async () => {
-    if (!input.trim() || loading) return;
-    const userMsg: Message = { role: 'user', content: input };
+  const sendMessage = async (text: string, options?: { voice?: boolean }) => {
+    if (!text.trim() || loading) return;
+    const userMsg: Message = { role: 'user', content: text, voice: options?.voice };
     setMessages(prev => [...prev, userMsg]);
     setInput('');
     setLoading(true);
 
+    // Placeholder assistant message that fills in as tokens stream
+    let started = false;
+    const appendDelta = (text: string) => {
+      if (!started) {
+        started = true;
+        setLoading(false);
+        setMessages(prev => [...prev, { role: 'assistant', content: text }]);
+        return;
+      }
+      setMessages(prev => {
+        const next = [...prev];
+        const last = next[next.length - 1];
+        next[next.length - 1] = { ...last, content: last.content + text };
+        return next;
+      });
+    };
+
     try {
-      const body: { query: string; language: string; document_ids?: number[] } = { query: input, language };
+      const body: { query: string; language: string; document_ids?: number[]; conversation_id?: number } = { query: text, language };
       if (selectedDocIds.length > 0) body.document_ids = selectedDocIds;
+      if (conversationId) body.conversation_id = conversationId;
 
-      const data = await api.chatWithDocuments(body);
-
-      setMessages(prev => [...prev, {
-        role: 'assistant',
-        content: data.answer,
-        citations: data.citations,
-      }]);
+      await api.chatStreamWithDocuments(body, {
+        onDelta: appendDelta,
+        onDone: (meta) => {
+          setConversationId(meta.conversation_id);
+          setMessages(prev => {
+            const next = [...prev];
+            const last = next[next.length - 1];
+            if (last?.role === 'assistant') {
+              next[next.length - 1] = { ...last, citations: meta.citations };
+            }
+            return next;
+          });
+        },
+      });
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Something went wrong. Please try again.';
-      setMessages(prev => [...prev, { role: 'assistant', content: errorMsg }]);
+      if (started) {
+        appendDelta(`\n\n_${errorMsg}_`);
+      } else {
+        setMessages(prev => [...prev, { role: 'assistant', content: errorMsg }]);
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex flex-col">
-      <header className="bg-white dark:bg-gray-800 shadow">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-between h-16 items-center">
-          <Link href="/" className="text-2xl font-bold text-blue-600">Ilm AI</Link>
-          <div className="flex items-center gap-3">
-            <ThemeToggle />
-            <Link href="/dashboard" className="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-300 dark:hover:text-white">Dashboard</Link>
-          </div>
-        </div>
-      </header>
+  const handleSend = () => sendMessage(input);
 
-      <div className="flex-1 max-w-4xl mx-auto w-full px-4 py-6 flex flex-col">
+  const startRecording = async () => {
+    if (recording || transcribing || loading) return;
+    setVoiceError(null);
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceError('Voice recording is not supported in this browser.');
+      return;
+    }
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setVoiceError('Microphone access was denied. Allow it in your browser settings to send voice messages.');
+      return;
+    }
+
+    const mimeType = pickRecordingMimeType();
+    const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    recorderRef.current = recorder;
+    chunksRef.current = [];
+    discardRecordingRef.current = false;
+
+    recorder.ondataavailable = (e) => {
+      if (e.data.size > 0) chunksRef.current.push(e.data);
+    };
+
+    recorder.onstop = async () => {
+      stream.getTracks().forEach((track) => track.stop());
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      setRecording(false);
+      setRecordSeconds(0);
+
+      if (discardRecordingRef.current || chunksRef.current.length === 0) return;
+
+      const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+      setTranscribing(true);
+      try {
+        const { text } = await api.transcribeAudio(blob, language);
+        setTranscribing(false);
+        await sendMessage(text, { voice: true });
+      } catch (err) {
+        setTranscribing(false);
+        setVoiceError(err instanceof Error ? err.message : 'Transcription failed. Please try again.');
+      }
+    };
+
+    recorder.start();
+    setRecording(true);
+    setRecordSeconds(0);
+    recordTimerRef.current = setInterval(() => setRecordSeconds((s) => s + 1), 1000);
+  };
+
+  const stopRecording = (discard = false) => {
+    discardRecordingRef.current = discard;
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+  };
+
+  const formatDuration = (seconds: number) =>
+    `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
+
+  return (
+    <AppShell title="AI Companion" noPadding>
+      {/*
+        Fill the viewport below the shell chrome:
+        - mobile: top bar (~57px) + title bar (~61px) + fixed bottom nav (pb-20 = 80px on main)
+        - desktop: title bar only (~65px); sidebar offset handled by the shell
+      */}
+      <div className="mx-auto flex h-[calc(100dvh-198px)] w-full max-w-4xl flex-col gap-3 px-4 py-4 sm:px-6 lg:h-[calc(100dvh-65px)]">
         {/* Controls */}
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4 flex flex-wrap gap-4 items-center">
+        <Card className="flex flex-wrap items-center gap-3 p-3">
           <select
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
-            className="px-3 py-2 border rounded-md dark:bg-gray-700 dark:text-white"
+            className="h-9 rounded-lg border bg-background px-3 text-sm outline-none ring-primary/40 focus:ring-2"
           >
             <option value="en">English</option>
-            <option value="uz">O'zbekcha</option>
+            <option value="uz">O&apos;zbekcha</option>
             <option value="ru">Русский</option>
           </select>
           <div className="flex-1" />
-          <div className="text-sm text-gray-500">
+          <div className="text-sm text-muted-foreground">
             {documents.length > 0 ? `${documents.length} documents available` : 'No documents yet'}
           </div>
-        </div>
+        </Card>
 
         {/* Messages */}
-        <div className="flex-1 overflow-y-auto space-y-4 mb-4 min-h-[400px] max-h-[600px]">
+        <div
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto"
+          role="log"
+          aria-label="Conversation"
+        >
           {messages.length === 0 && (
-            <div className="text-center text-gray-500 dark:text-gray-400 mt-20">
-              <p className="text-lg">Ask questions about your uploaded documents</p>
-              <p className="text-sm mt-2">The AI will answer with citations from your materials</p>
+            <div className="mt-16 text-center text-muted-foreground">
+              <p className="text-lg font-medium text-foreground">Ask questions about your uploaded documents</p>
+              <p className="mt-2 text-sm">The AI will answer with citations from your materials</p>
             </div>
           )}
           {messages.map((msg, i) => (
             <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[80%] rounded-lg p-4 ${
-                msg.role === 'user' ? 'bg-blue-600 text-white' : 'bg-white dark:bg-gray-800 shadow'
+              <div className={`${
+                msg.role === 'user' ? 'max-w-[85%]' : 'max-w-[85%] lg:max-w-[42rem]'
+              } rounded-xl p-4 ${
+                msg.role === 'user'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'border bg-card text-card-foreground shadow-sm'
               }`}>
-                <p className="whitespace-pre-wrap">{msg.content}</p>
+                {msg.role === 'assistant' ? (
+                  <MarkdownMessage content={msg.content} />
+                ) : (
+                  <>
+                    {msg.voice && (
+                      <p className="mb-1 flex items-center gap-1 text-xs text-primary-foreground/70">
+                        <Mic className="h-3 w-3" aria-hidden="true" /> Voice message
+                      </p>
+                    )}
+                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                  </>
+                )}
                 {msg.citations && msg.citations.length > 0 && (
-                  <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
-                    <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Sources:</p>
-                    {msg.citations.map((c, j) => (
-                      <div key={j} className="text-xs text-gray-500 dark:text-gray-400">
-                        [{j + 1}] {c.document_title}{c.page_number ? ` (p. ${c.page_number})` : ''}
-                      </div>
-                    ))}
+                  <div className="mt-3 border-t pt-3">
+                    <p className="mb-1.5 text-xs font-medium text-muted-foreground">Sources</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {msg.citations.map((c, j) => (
+                        <span
+                          key={j}
+                          className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                        >
+                          <span className="opacity-70">[{j + 1}]</span>
+                          {c.document_title}
+                          {c.page_number ? ` · p.${c.page_number}` : ''}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -124,11 +276,15 @@ export default function ChatPage() {
           ))}
           {loading && (
             <div className="flex justify-start">
-              <div className="bg-white dark:bg-gray-800 rounded-lg p-4 shadow">
-                <div className="flex space-x-2">
-                  <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
-                  <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }} />
-                  <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
+              <div
+                className="rounded-xl border bg-card p-4 shadow-sm"
+                role="status"
+                aria-label="AI Companion is thinking"
+              >
+                <div className="flex space-x-2" aria-hidden="true">
+                  <div className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground/60" />
+                  <div className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground/60" style={{ animationDelay: '0.1s' }} />
+                  <div className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground/60" style={{ animationDelay: '0.2s' }} />
                 </div>
               </div>
             </div>
@@ -137,26 +293,73 @@ export default function ChatPage() {
         </div>
 
         {/* Input */}
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-4">
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-              placeholder="Ask a question about your documents..."
-              className="flex-1 px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white"
-            />
+        <Card className="p-3 sm:p-4">
+          {voiceError && (
+            <p className="mb-2 text-xs text-destructive">{voiceError}</p>
+          )}
+          <div className="flex items-center gap-2">
+            {recording ? (
+              <div className="flex flex-1 items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3">
+                <span className="h-3 w-3 animate-pulse rounded-full bg-destructive" />
+                <span className="text-sm font-medium text-destructive">
+                  Recording… {formatDuration(recordSeconds)}
+                </span>
+                <div className="flex-1" />
+                <button
+                  onClick={() => stopRecording(true)}
+                  className="px-3 py-1 text-sm text-muted-foreground hover:text-foreground"
+                  title="Cancel recording"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+                placeholder={transcribing ? 'Transcribing your voice message…' : 'Ask a question about your documents...'}
+                disabled={transcribing}
+                className="h-12 flex-1 rounded-lg border bg-background px-4 text-sm outline-none ring-primary/40 focus:ring-2 disabled:opacity-60"
+              />
+            )}
+            <button
+              onClick={recording ? () => stopRecording() : startRecording}
+              disabled={loading || transcribing}
+              title={recording ? 'Stop and send' : 'Record a voice message'}
+              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-50 ${
+                recording
+                  ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
+                  : 'bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground'
+              }`}
+            >
+              {recording ? (
+                <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 20 20" aria-label="Stop recording">
+                  <rect x="5" y="5" width="10" height="10" rx="1.5" />
+                </svg>
+              ) : transcribing ? (
+                <svg className="h-5 w-5 animate-spin" fill="none" viewBox="0 0 24 24" aria-label="Transcribing">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+              ) : (
+                <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 20 20" aria-label="Record voice message">
+                  <path d="M10 12a3 3 0 003-3V5a3 3 0 10-6 0v4a3 3 0 003 3z" />
+                  <path d="M5 9a1 1 0 10-2 0 7 7 0 006 6.93V18H7a1 1 0 100 2h6a1 1 0 100-2h-2v-2.07A7 7 0 0017 9a1 1 0 10-2 0 5 5 0 01-10 0z" />
+                </svg>
+              )}
+            </button>
             <button
               onClick={handleSend}
-              disabled={loading || !input.trim()}
-              className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors"
+              disabled={loading || recording || transcribing || !input.trim()}
+              className="inline-flex h-12 items-center justify-center rounded-lg bg-primary px-6 text-sm font-medium text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Send
             </button>
           </div>
-        </div>
+        </Card>
       </div>
-    </div>
+    </AppShell>
   );
 }
