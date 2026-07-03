@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { HeroMockup } from "@/components/hero-mockup";
+import { HeroVisual } from "@/components/hero-visual";
 import { AppLogo } from "@/components/logo";
 import {
   ArrowRight,
@@ -110,7 +110,7 @@ export default function Home() {
           </div>
         </div>
 
-        <HeroMockup />
+        <HeroVisual />
       </section>
 
       <section className="border-y border-border bg-background/70">
