@@ -9,7 +9,6 @@ import {
   BookOpenCheck,
   CalendarDays,
   FileText,
-  MessageSquareText,
   Plus,
   Sparkles,
   Target,
@@ -199,13 +198,6 @@ export default function DashboardPage() {
               <BookOpenCheck className="mr-2 h-4 w-4" />
               Quiz
             </Link>
-            <Link
-              href="/chat"
-              className="inline-flex h-10 items-center rounded-lg border bg-card px-4 text-sm font-semibold text-foreground shadow-sm transition hover:bg-accent"
-            >
-              <MessageSquareText className="mr-2 h-4 w-4" />
-              Chat
-            </Link>
           </div>
         </div>
 
@@ -357,15 +349,6 @@ export default function DashboardPage() {
               )}
             </div>
 
-            {/* Next steps */}
-            <div className="rounded-xl border bg-card p-5 shadow-sm">
-              <h2 className="font-serif text-lg font-medium">Next steps</h2>
-              <div className="mt-4 space-y-3">
-                <Action href="/documents/upload" icon={FileText} title="Upload material" copy="PDF, DOCX, TXT, MD, or pasted text." />
-                <Action href="/chat" icon={MessageSquareText} title="Ask your documents" copy="Get grounded, cited answers." />
-                <Action href="/gaps" icon={Target} title="Review knowledge gaps" copy="See what to study next from quiz results." />
-              </div>
-            </div>
           </aside>
         </div>
       </div>
@@ -421,30 +404,6 @@ function SectionHeader({
         </Link>
       )}
     </div>
-  );
-}
-
-function Action({
-  href,
-  icon: Icon,
-  title,
-  copy,
-}: {
-  href: string;
-  icon: typeof FileText;
-  title: string;
-  copy: string;
-}) {
-  return (
-    <Link href={href} className="flex gap-3 rounded-lg border p-3 transition hover:border-primary/40 hover:bg-accent/50">
-      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-        <Icon className="h-4 w-4" />
-      </span>
-      <span>
-        <span className="block text-sm font-semibold text-foreground">{title}</span>
-        <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{copy}</span>
-      </span>
-    </Link>
   );
 }
 
