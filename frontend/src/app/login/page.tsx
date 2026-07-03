@@ -33,6 +33,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
   const googleButtonRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -74,7 +75,10 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setSlow(false);
     setLoading(true);
+    // The free-tier backend may be cold-starting; reassure after a few seconds.
+    const slowTimer = setTimeout(() => setSlow(true), 4000);
     try {
       // api.login() updates the ApiClient's in-memory token (not just
       // localStorage), so the redirect to /dashboard stays authenticated.
@@ -83,7 +87,9 @@ export default function LoginPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
+      clearTimeout(slowTimer);
       setLoading(false);
+      setSlow(false);
     }
   };
 
@@ -202,8 +208,14 @@ export default function LoginPage() {
                 className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-                Sign in
+                {loading ? 'Signing in…' : 'Sign in'}
               </button>
+
+              {slow && (
+                <p className="text-center text-xs text-muted-foreground">
+                  Waking the server — the first sign-in after a while can take up to a minute.
+                </p>
+              )}
             </form>
 
             {GOOGLE_CLIENT_ID && (
