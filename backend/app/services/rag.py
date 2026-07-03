@@ -210,6 +210,7 @@ class RAGService:
         retrieved_chunks: List[Dict],
         conversation_history: Optional[List[Dict]] = None,
         language: str = "en",
+        user_context: str = "",
     ) -> Dict:
         """
         Generate an answer based on retrieved chunks.
@@ -239,7 +240,9 @@ class RAGService:
         if not self.api_key:
             return self._generate_local_answer(query, retrieved_chunks)
 
-        messages = self._build_messages(query, retrieved_chunks, conversation_history, language)
+        messages = self._build_messages(
+            query, retrieved_chunks, conversation_history, language, user_context
+        )
 
         # Call AI API
         try:
@@ -269,12 +272,71 @@ class RAGService:
             logger.exception("LLM generation failed; using local source-grounded fallback")
             return self._generate_local_answer(query, retrieved_chunks)
 
+    def _build_learner_context(self, user_id: int) -> str:
+        """
+        Build a short learner-profile summary so the companion can personalise
+        its help (weak areas, quiz performance, active plan). Returns "" when
+        there's nothing useful yet, and never raises.
+        """
+        try:
+            from ..models.learning import KnowledgeGap, LearningPlan
+            from ..models.quiz import QuizAttempt
+
+            lines: List[str] = []
+
+            user = self.db.query(User).filter(User.id == user_id).first()
+            if user and user.full_name:
+                lines.append(f"- Name: {user.full_name}")
+
+            completed = (
+                self.db.query(QuizAttempt)
+                .filter(QuizAttempt.user_id == user_id, QuizAttempt.completed_at.isnot(None))
+                .all()
+            )
+            if completed:
+                avg = sum(a.score for a in completed) / len(completed)
+                lines.append(f"- Quiz average: {round(avg)}% across {len(completed)} completed quiz(zes)")
+
+            gaps = (
+                self.db.query(KnowledgeGap)
+                .filter(KnowledgeGap.user_id == user_id, KnowledgeGap.is_resolved.is_(False))
+                .all()
+            )
+            if gaps:
+                topics = ", ".join(g.topic for g in gaps[:5])
+                lines.append(f"- Weak areas to reinforce: {topics}")
+
+            plan = (
+                self.db.query(LearningPlan)
+                .filter(LearningPlan.user_id == user_id, LearningPlan.is_active.is_(True))
+                .order_by(LearningPlan.id.desc())
+                .first()
+            )
+            if plan:
+                lines.append(
+                    f'- Active study plan: "{plan.title}" — day {plan.current_day} of '
+                    f"{plan.total_days} ({round(plan.completion_percentage)}% complete)"
+                )
+
+            if not lines:
+                return ""
+
+            return (
+                "Learner profile (use this to tailor your help — proactively connect answers to "
+                "their weak areas and plan when relevant; do not recite this list verbatim):\n"
+                + "\n".join(lines)
+            )
+        except Exception:
+            logger.exception("Failed to build learner context for user=%s", user_id)
+            return ""
+
     def _build_messages(
         self,
         query: str,
         retrieved_chunks: List[Dict],
         conversation_history: Optional[List[Dict]],
         language: str,
+        user_context: str = "",
     ) -> List[Dict]:
         """Build the chat messages (system + history + user with context)."""
         context_parts = []
@@ -300,8 +362,12 @@ Answer using ONLY the context above. When you reference a source, cite it as [n]
 where 1 <= n <= {n}; never cite a number outside that range. If the context does \
 not contain the answer, say so clearly instead of guessing."""
 
+        system_content = self._build_system_prompt(language)
+        if user_context:
+            system_content += "\n\n" + user_context
+
         messages = [
-            {"role": "system", "content": self._build_system_prompt(language)},
+            {"role": "system", "content": system_content},
         ]
         if conversation_history:
             messages.extend(conversation_history[-6:])  # Last 6 messages
@@ -314,6 +380,7 @@ not contain the answer, say so clearly instead of guessing."""
         retrieved_chunks: List[Dict],
         conversation_history: Optional[List[Dict]] = None,
         language: str = "en",
+        user_context: str = "",
     ) -> AsyncGenerator[Dict, None]:
         """
         Stream an answer token-by-token.
@@ -326,12 +393,16 @@ not contain the answer, say so clearly instead of guessing."""
         # No chunks or no API key — fall back to the non-streaming path,
         # emitting the whole answer as a single delta.
         if not retrieved_chunks or not self.api_key:
-            response = self.generate_answer(query, retrieved_chunks, conversation_history, language)
+            response = self.generate_answer(
+                query, retrieved_chunks, conversation_history, language, user_context
+            )
             yield {"type": "delta", "text": response["answer"]}
             yield {"type": "done", **response}
             return
 
-        messages = self._build_messages(query, retrieved_chunks, conversation_history, language)
+        messages = self._build_messages(
+            query, retrieved_chunks, conversation_history, language, user_context
+        )
 
         answer = ""
         tokens_used = 0
@@ -413,12 +484,14 @@ not contain the answer, say so clearly instead of guessing."""
                 ]
 
         knowledge_gap = self.detect_knowledge_gaps(user_id, query, retrieved_chunks)
+        learner_context = self._build_learner_context(user_id)
 
         async for event in self.generate_answer_stream(
             query=query,
             retrieved_chunks=retrieved_chunks,
             conversation_history=conversation_history,
             language=language,
+            user_context=learner_context,
         ):
             if event.get("type") == "done" and knowledge_gap:
                 event["knowledge_gap"] = knowledge_gap
@@ -643,6 +716,7 @@ Remember: Your goal is to help users learn from their uploaded materials, not to
                 retrieved_chunks=retrieved_chunks,
                 conversation_history=conversation_history,
                 language=language,
+                user_context=self._build_learner_context(user_id),
             )
         except HTTPException:
             raise
