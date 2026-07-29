@@ -95,3 +95,4 @@ temp/
 # AI/Tool artifacts
 .sixth/
 *.tsbuildinfo
+.vercel/
