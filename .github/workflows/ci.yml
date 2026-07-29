@@ -10,6 +10,12 @@ env:
   PYTHON_VERSION: "3.11"
   NODE_VERSION: "20"
 
+# The build job publishes images to GHCR. GitHub defaults this token to
+# packages:read, which can pull existing images but cannot create new ones.
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   # ========== Backend Lint ==========
   lint-backend:
