@@ -11,6 +11,7 @@ Endpoints:
 """
 
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -42,6 +43,7 @@ from ..services.auth import get_current_user_required
 from ..services.rag import RAGService, get_rag_service
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
+logger = logging.getLogger(__name__)
 
 
 class ChatRequest(BaseModel):
@@ -163,10 +165,11 @@ async def chat(
             language=request.language,
         )
     except Exception as e:
+        logger.exception("Chat request failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Chat failed: {str(e)[:300]}",
-        )
+            detail="Chat could not be completed. Please try again.",
+        ) from e
 
     # Save user message
     user_message = Message(

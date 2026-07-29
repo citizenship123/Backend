@@ -88,7 +88,7 @@ class TestGroundingSelection:
         chunks = [
             {"content": "a", "score": 0.61},  # clearly relevant
             {"content": "b", "score": 0.47},  # noise-floor overlap
-            {"content": "c", "score": 0.5},   # exactly at the bar — kept
+            {"content": "c", "score": 0.5},  # exactly at the bar — kept
         ]
         kept = service._select_grounding_chunks(chunks, document_ids=None)
         assert [c["content"] for c in kept] == ["a", "c"]

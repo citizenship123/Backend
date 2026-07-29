@@ -17,6 +17,7 @@ Endpoints:
 - POST /quizzes/adaptive/{session_id}/answer - Submit adaptive quiz answer
 """
 
+import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -42,6 +43,7 @@ from ..services.auth import get_current_user_required
 from ..services.quiz import QuizService, get_quiz_service
 
 router = APIRouter(prefix="/quizzes", tags=["Quizzes"])
+logger = logging.getLogger(__name__)
 
 
 # === Quiz Generation ===
@@ -80,10 +82,11 @@ async def generate_quiz(
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("Quiz generation failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to generate quiz: {str(e)}",
-        )
+            detail="The quiz could not be generated.",
+        ) from e
 
 
 # === Quiz Management ===
@@ -202,8 +205,8 @@ async def start_attempt(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to start attempt: {str(e)}",
-        )
+            detail="The quiz attempt could not be started.",
+        ) from e
 
 
 @router.get("/attempts/{attempt_id:int}")
@@ -267,8 +270,8 @@ async def get_attempt(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get attempt: {str(e)}",
-        )
+            detail="The quiz attempt could not be loaded.",
+        ) from e
 
 
 class SubmitAnswerRequest(BaseModel):
@@ -312,8 +315,8 @@ async def submit_answer(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to submit answer: {str(e)}",
-        )
+            detail="The answer could not be submitted.",
+        ) from e
 
 
 # === Quiz History ===
@@ -394,8 +397,8 @@ async def start_adaptive_quiz(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to start adaptive quiz: {str(e)}",
-        )
+            detail="The adaptive quiz could not be started.",
+        ) from e
 
 
 class AdaptiveAnswerRequest(BaseModel):
@@ -437,8 +440,8 @@ async def submit_adaptive_answer(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to submit adaptive answer: {str(e)}",
-        )
+            detail="The adaptive answer could not be submitted.",
+        ) from e
 
 
 # === Batch Operations ===

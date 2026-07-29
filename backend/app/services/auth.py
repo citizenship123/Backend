@@ -41,7 +41,12 @@ class AuthService:
             # Malformed stored hash
             return False
 
-    def create_access_token(self, data: dict, expires_delta: Optional[timedelta] = None) -> str:
+    def create_access_token(
+        self,
+        data: dict,
+        expires_delta: Optional[timedelta] = None,
+        token_type: str = "access",
+    ) -> str:
         """Create a JWT access token."""
         to_encode = data.copy()
         if expires_delta:
@@ -50,7 +55,7 @@ class AuthService:
             expire = datetime.now(timezone.utc) + timedelta(
                 minutes=settings.jwt_access_token_expire_minutes
             )
-        to_encode.update({"exp": expire})
+        to_encode.update({"exp": expire, "type": token_type})
         encoded_jwt = jwt.encode(
             to_encode, settings.jwt_secret_key, algorithm=settings.jwt_algorithm
         )
@@ -59,16 +64,16 @@ class AuthService:
     def create_refresh_token(self, data: dict) -> str:
         """Create a JWT refresh token."""
         expires_delta = timedelta(days=settings.jwt_refresh_token_expire_days)
-        return self.create_access_token(data, expires_delta)
+        return self.create_access_token(data, expires_delta, token_type="refresh")
 
-    def decode_token(self, token: str) -> Optional[TokenData]:
+    def decode_token(self, token: str, expected_type: str = "access") -> Optional[TokenData]:
         """Decode and validate a JWT token."""
         try:
             payload = jwt.decode(
                 token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm]
             )
             user_id: str = payload.get("sub")
-            if user_id is None:
+            if user_id is None or payload.get("type") != expected_type:
                 return None
             return TokenData(user_id=user_id)
         except JWTError:
@@ -256,7 +261,7 @@ def get_optional_current_user(
     try:
         payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
         user_id: str = payload.get("sub")
-        if user_id is None:
+        if user_id is None or payload.get("type") != "access":
             return None
         user = db.query(User).filter(User.uuid == user_id).first()
         return user
@@ -279,7 +284,7 @@ def get_current_user_required(
     try:
         payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
         user_id: str = payload.get("sub")
-        if user_id is None:
+        if user_id is None or payload.get("type") != "access":
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid token payload",

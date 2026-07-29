@@ -235,9 +235,11 @@ NEXT_PUBLIC_GOOGLE_CLIENT_ID=...   # same client ID as the backend, enables the 
 cd backend
 pytest
 
-# Frontend tests
+# Frontend static verification (component tests are the next coverage layer)
 cd frontend
-npm test
+npm run typecheck
+npm run lint
+npm run build
 ```
 
 ### Code Quality
@@ -283,8 +285,8 @@ After deploying, set the external webhooks:
 
 The project uses GitHub Actions for:
 - Linting (Black, isort, flake8)
-- Testing with coverage
-- Security scanning (Bandit)
+- Testing with an enforced coverage floor
+- Blocking security and dependency scans (Bandit and pip-audit)
 - Docker image building and pushing
 
 ## License

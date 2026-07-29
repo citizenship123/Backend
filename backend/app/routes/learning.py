@@ -243,8 +243,10 @@ def generate_learning_plan(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"Failed to generate learning plan: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to generate learning plan: {str(e)}")
+        logger.exception("Learning plan generation failed")
+        raise HTTPException(
+            status_code=500, detail="The learning plan could not be generated."
+        ) from e
 
 
 @router.post("/plans", response_model=LearningPlanResponse, status_code=status.HTTP_201_CREATED)
@@ -412,8 +414,10 @@ def adapt_learning_plan(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"Failed to adapt learning plan: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to adapt plan: {str(e)}")
+        logger.exception("Learning plan adaptation failed")
+        raise HTTPException(
+            status_code=500, detail="The learning plan could not be adapted."
+        ) from e
 
 
 @router.delete("/plans/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)

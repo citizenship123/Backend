@@ -6,7 +6,7 @@ import json
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # === Activity Types ===
 
@@ -34,8 +34,8 @@ class ActivityResponse(ActivityBase):
         default=None, description="References to specific document sections"
     )
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "type": "read",
                 "duration": 45,
@@ -43,6 +43,7 @@ class ActivityResponse(ActivityBase):
                 "document_references": [{"document_id": 1, "section": "Chapter 1", "page": 5}],
             }
         }
+    )
 
 
 # === Learning Plan Day Schemas ===
@@ -93,8 +94,7 @@ class LearningPlanDayResponse(LearningPlanDayBase):
                 return None
         return value
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # === Knowledge Gap Schemas ===
@@ -135,8 +135,7 @@ class KnowledgeGapResponse(KnowledgeGapBase):
     detected_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # === Learning Goal Schemas ===
@@ -166,8 +165,7 @@ class LearningGoalResponse(LearningGoalBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # === Learning Plan Schemas ===
@@ -210,8 +208,8 @@ class LearningPlanAdaptRequest(BaseModel):
         None, description="New constraints like changed availability or target date"
     )
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "feedback": "The plan is too intense, I need more breaks",
                 "performance_data": {
@@ -225,6 +223,7 @@ class LearningPlanAdaptRequest(BaseModel):
                 },
             }
         }
+    )
 
 
 class LearningPlanGenerateRequest(BaseModel):
@@ -239,8 +238,8 @@ class LearningPlanGenerateRequest(BaseModel):
     description: Optional[str] = Field(None, description="Plan description")
     focus_areas: Optional[List[str]] = Field(None, description="Specific topics to focus on")
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "document_ids": [1, 2, 3],
                 "target_date": "2026-07-25",
@@ -250,6 +249,7 @@ class LearningPlanGenerateRequest(BaseModel):
                 "focus_areas": ["supervised learning", "model evaluation"],
             }
         }
+    )
 
 
 class LearningPlanDayProgress(BaseModel):
@@ -296,8 +296,7 @@ class LearningPlanResponse(LearningPlanBase):
     days: Optional[List[LearningPlanDayResponse]] = None
     progress: Optional[LearningPlanProgressResponse] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # === Agentic Planner Schemas ===

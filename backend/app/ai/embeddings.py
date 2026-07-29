@@ -66,7 +66,9 @@ class EmbeddingService:
         values up to ~1e38 that overflowed downstream cosine math.
         """
         hash_bytes = hashlib.sha256(text.encode("utf-8")).digest()
-        vec = [((hash_bytes[(i * 7) % len(hash_bytes)]) / 127.5) - 1.0 for i in range(self.dimension)]
+        vec = [
+            ((hash_bytes[(i * 7) % len(hash_bytes)]) / 127.5) - 1.0 for i in range(self.dimension)
+        ]
         norm = math.sqrt(sum(x * x for x in vec)) or 1.0
         return [x / norm for x in vec]
 

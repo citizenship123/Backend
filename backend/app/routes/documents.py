@@ -11,6 +11,7 @@ Endpoints:
 - GET /documents/{document_id}/chunks - Get document chunks
 """
 
+import logging
 import os
 from typing import List, Optional
 from urllib.parse import quote
@@ -38,6 +39,7 @@ from ..services.auth import get_current_user_required
 from ..services.document import DocumentService, get_document_service
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("/upload", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
@@ -77,10 +79,11 @@ async def upload_document(
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("Document upload failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to upload document: {str(e)}",
-        )
+            detail="The document could not be processed.",
+        ) from e
 
 
 @router.get("", response_model=list[DocumentResponse])

@@ -55,11 +55,7 @@ docker compose up -d
 echo ""
 echo -e "${GREEN}[4/5] Running database migrations...${NC}"
 sleep 5  # Wait for database to be ready
-docker compose exec -T api python -m alembic upgrade head || {
-    echo -e "${YELLOW}⚠ Migration may have already been applied or DB not ready yet.${NC}"
-    echo "You can run migrations manually:"
-    echo "  docker compose exec api python -m alembic upgrade head"
-}
+docker compose exec -T api python -m alembic upgrade head
 
 echo ""
 echo -e "${GREEN}[5/5] Checking service health...${NC}"

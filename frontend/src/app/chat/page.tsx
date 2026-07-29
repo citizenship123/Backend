@@ -1,12 +1,17 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { BookOpenCheck, Check, Copy, FileText, History, Loader2, Mic, Paperclip, Plus, Square, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { Card } from '@/components/ui';
-import { MarkdownMessage } from '@/components/markdown-message';
+
+const MarkdownMessage = dynamic(
+  () => import('@/components/markdown-message').then((module) => module.MarkdownMessage),
+  { ssr: false }
+);
 
 interface Message {
   role: 'user' | 'assistant';

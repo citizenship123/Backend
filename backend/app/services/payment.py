@@ -11,6 +11,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Optional
+from urllib.parse import urlparse
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -50,6 +51,24 @@ def _from_epoch(ts: Optional[int]) -> Optional[datetime]:
     if not ts:
         return None
     return datetime.fromtimestamp(ts, tz=timezone.utc).replace(tzinfo=None)
+
+
+def _safe_redirect_url(candidate: Optional[str], fallback: str) -> str:
+    """Only allow checkout redirects back to the configured frontend origin."""
+    if not candidate:
+        return fallback
+    expected = urlparse(settings.frontend_url)
+    parsed = urlparse(candidate)
+    if (
+        parsed.scheme not in ("http", "https")
+        or parsed.scheme != expected.scheme
+        or parsed.netloc != expected.netloc
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Checkout redirect URL must use the configured frontend origin.",
+        )
+    return candidate
 
 
 class PaymentService:
@@ -105,9 +124,11 @@ class PaymentService:
             customer=self._get_or_create_customer_id(user),
             mode="subscription",
             line_items=[{"price": settings.stripe_premium_price_id, "quantity": 1}],
-            success_url=success_url
-            or f"{frontend}/pricing?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
-            cancel_url=cancel_url or f"{frontend}/pricing?checkout=cancelled",
+            success_url=_safe_redirect_url(
+                success_url,
+                f"{frontend}/pricing?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
+            ),
+            cancel_url=_safe_redirect_url(cancel_url, f"{frontend}/pricing?checkout=cancelled"),
             client_reference_id=str(user.id),
             allow_promotion_codes=True,
         )

@@ -156,8 +156,8 @@ async def telegram_webhook(
         logger.error(f"Error processing Telegram webhook: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error processing webhook: {str(e)}",
-        )
+            detail="Telegram webhook processing failed.",
+        ) from e
 
 
 async def process_telegram_update(update_data: dict, db: Session):
@@ -220,8 +220,8 @@ async def get_bot_info():
         logger.error(f"Error getting bot info: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error getting bot info: {str(e)}",
-        )
+            detail="Telegram bot information is unavailable.",
+        ) from e
 
 
 def require_superuser(current_user: User = Depends(get_current_user_required)) -> User:
@@ -272,8 +272,8 @@ async def set_webhook(
         logger.error(f"Error setting webhook: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error setting webhook: {str(e)}",
-        )
+            detail="Telegram webhook configuration failed.",
+        ) from e
 
 
 @router.post("/webhook/delete")
@@ -301,8 +301,8 @@ async def delete_webhook(_admin: User = Depends(require_superuser)):
         logger.error(f"Error deleting webhook: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error deleting webhook: {str(e)}",
-        )
+            detail="Telegram webhook removal failed.",
+        ) from e
 
 
 # ============================================================================
