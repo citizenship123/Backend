@@ -51,7 +51,7 @@ export default function TelegramSettingsPage() {
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token');
+    const token = api.getToken();
     if (!token) {
       router.push('/login');
       return;
