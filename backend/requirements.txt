@@ -18,7 +18,7 @@ redis>=5.0.1
 hiredis>=2.3.2
 
 # Authentication
-python-jose[cryptography]>=3.3.0
+PyJWT[crypto]>=2.8.0
 bcrypt>=4.0.1
 google-auth>=2.26.2
 google-auth-oauthlib>=1.2.0
@@ -31,7 +31,7 @@ openai>=1.10.0
 tiktoken>=0.5.2
 
 # File Processing
-PyPDF2>=3.0.1
+pypdf>=3.9.0
 python-docx>=1.1.0
 beautifulsoup4>=4.12.3
 lxml>=5.1.0
