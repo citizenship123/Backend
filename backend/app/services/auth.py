@@ -6,9 +6,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import bcrypt
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
+from jwt.exceptions import InvalidTokenError
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -76,7 +77,7 @@ class AuthService:
             if user_id is None or payload.get("type") != expected_type:
                 return None
             return TokenData(user_id=user_id)
-        except JWTError:
+        except InvalidTokenError:
             return None
 
     def get_current_user(self, token: str = Depends(oauth2_scheme)) -> Optional[User]:
@@ -265,7 +266,7 @@ def get_optional_current_user(
             return None
         user = db.query(User).filter(User.uuid == user_id).first()
         return user
-    except JWTError:
+    except InvalidTokenError:
         return None
 
 
@@ -289,7 +290,7 @@ def get_current_user_required(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid token payload",
             )
-    except JWTError:
+    except InvalidTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",

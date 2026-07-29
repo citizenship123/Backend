@@ -403,9 +403,9 @@ class ChunkingService:
             raise ValueError(f"Failed to extract text from {file_type}: {str(e)}")
 
     def _extract_pdf_text(self, file_path: str) -> str:
-        """Extract text from PDF file using PyPDF2."""
+        """Extract text from a PDF file using pypdf."""
         try:
-            from PyPDF2 import PdfReader
+            from pypdf import PdfReader
 
             reader = PdfReader(file_path)
             text_parts = []
@@ -416,7 +416,7 @@ class ChunkingService:
             return "\n\n".join(text_parts)
         except ImportError:
             raise ImportError(
-                "PyPDF2 is required for PDF extraction. Install it with: pip install PyPDF2"
+                "pypdf is required for PDF extraction. Install it with: pip install pypdf"
             )
 
     def _extract_docx_text(self, file_path: str) -> str:
