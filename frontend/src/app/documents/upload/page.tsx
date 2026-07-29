@@ -40,7 +40,7 @@ export default function UploadPage() {
   const [uploaded, setUploaded] = useState<UploadedDocument | null>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token');
+    const token = api.getToken();
     if (!token) {
       router.push('/login');
       return;

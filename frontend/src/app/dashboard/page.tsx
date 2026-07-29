@@ -80,7 +80,7 @@ export default function DashboardPage() {
   const [onboardingDismissed, setOnboardingDismissed] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token');
+    const token = api.getToken();
     if (!token) {
       router.push('/login');
       return;
@@ -96,7 +96,12 @@ export default function DashboardPage() {
   };
 
   const fetchDashboardData = async () => {
-    const token = localStorage.getItem('access_token');
+    const token = api.getToken();
+    if (!token) {
+      router.push('/login');
+      setLoading(false);
+      return;
+    }
     const headers = { Authorization: `Bearer ${token}` };
 
     try {
@@ -132,7 +137,8 @@ export default function DashboardPage() {
 
   // Lightweight refresh of just the documents list (used while polling).
   const refreshDocuments = async () => {
-    const token = localStorage.getItem('access_token');
+    const token = api.getToken();
+    if (!token) return;
     try {
       const res = await fetch(`${API_URL}/documents?limit=20`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -177,7 +183,12 @@ export default function DashboardPage() {
   const completeDay = async (dayNumber: number) => {
     if (!learningPlan) return;
     setCompletingDay(dayNumber);
-    const token = localStorage.getItem('access_token');
+    const token = api.getToken();
+    if (!token) {
+      router.push('/login');
+      setCompletingDay(null);
+      return;
+    }
     try {
       await fetch(`${API_URL}/learning/plans/${learningPlan.id}/days/${dayNumber}/complete`, {
         method: 'POST',
