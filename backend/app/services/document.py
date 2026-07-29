@@ -3,6 +3,7 @@ Document service for file upload, processing, and management.
 """
 
 import logging
+import mimetypes
 import os
 import uuid
 from datetime import datetime, timezone
@@ -18,6 +19,31 @@ from ..models.document import Document, DocumentChunk, DocumentStatus
 from .chunking import ChunkingService, get_chunking_service
 
 logger = logging.getLogger(__name__)
+
+_READ_CHUNK_SIZE = 1024 * 1024
+_MIME_TYPES = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "txt": "text/plain",
+    "md": "text/markdown",
+}
+
+
+def _validate_file_signature(file_ext: str, content: bytes) -> None:
+    """Reject obvious extension/content mismatches before parsing."""
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+    if file_ext == "pdf" and not content.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="The file is not a valid PDF.")
+    if file_ext == "docx" and not content.startswith(b"PK\x03\x04"):
+        raise HTTPException(status_code=400, detail="The file is not a valid DOCX archive.")
+    if file_ext in ("txt", "md"):
+        try:
+            content.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(
+                status_code=400, detail="Text uploads must use UTF-8 encoding."
+            ) from exc
 
 
 class DocumentService:
@@ -65,15 +91,19 @@ class DocumentService:
             )
 
         # Validate file size
-        file_size = 0
-        content = file.file.read()
-        file_size = len(content)
         max_size = settings.max_file_size_mb * 1024 * 1024
-        if file_size > max_size:
-            raise HTTPException(
-                status_code=400,
-                detail=f"File too large. Max size: {settings.max_file_size_mb}MB",
-            )
+        parts = []
+        file_size = 0
+        while chunk := file.file.read(_READ_CHUNK_SIZE):
+            file_size += len(chunk)
+            if file_size > max_size:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File too large. Max size: {settings.max_file_size_mb}MB",
+                )
+            parts.append(chunk)
+        content = b"".join(parts)
+        _validate_file_signature(file_ext, content)
 
         # Generate unique filename
         unique_filename = f"{uuid.uuid4()}.{file_ext}"
@@ -96,7 +126,10 @@ class DocumentService:
             stored_filename=unique_filename,
             file_type=file_ext,
             file_size=file_size,
-            mime_type=f"text/{file_ext}" if file_ext == "txt" else f"application/{file_ext}",
+            mime_type=_MIME_TYPES.get(file_ext)
+            or file.content_type
+            or mimetypes.guess_type(file.filename or "")[0]
+            or "application/octet-stream",
             storage_path=file_path,
             status=DocumentStatus.PROCESSING,
         )

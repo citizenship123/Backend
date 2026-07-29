@@ -6,13 +6,15 @@ and document processing capabilities.
 """
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.config import settings
 from app.database import Base, engine, get_db
@@ -28,6 +30,8 @@ from app.routes import (
 )
 from app.services.telegram_bot import reminder_scheduler, telegram_bot
 
+logger = logging.getLogger(__name__)
+
 
 # Create database tables (for development - use migrations in production)
 def create_tables():
@@ -36,7 +40,7 @@ def create_tables():
 
 
 def run_migrations():
-    """Run Alembic migrations (production)."""
+    """Run Alembic migrations and fail startup if they cannot be applied."""
     import os
     import subprocess
     import sys
@@ -52,9 +56,8 @@ def run_migrations():
         cwd=migration_cwd,
     )
     if result.returncode != 0:
-        print(f"Migration failed (cwd={migration_cwd}): {result.stderr}")
-    else:
-        print(f"Migrations applied: {result.stdout.strip()}")
+        raise RuntimeError(f"Database migration failed: {result.stderr.strip()}")
+    logger.info("Database migrations applied: %s", result.stdout.strip())
 
 
 @asynccontextmanager
@@ -66,17 +69,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     if settings.is_development:
         create_tables()
     else:
-        # Always run migrations in production
+        # Never attempt to repair a production schema with create_all: it cannot
+        # safely represent migrations and can leave a partially upgraded schema.
         run_migrations()
-        # Safety net: guarantee the schema exists even if Alembic could not run
-        # (create_all is idempotent and uses the sync psycopg2 engine, which
-        # accepts managed-Postgres URLs like Neon's ?sslmode=require). Without
-        # this, a failed migration leaves no tables and every query 500s.
-        try:
-            create_tables()
-            print("✅ Schema ensured via create_all")
-        except Exception as e:
-            print(f"⚠️ create_tables() safety net failed (DB unreachable?): {e}")
 
     # Initialize Sentry if configured
     if settings.sentry_dsn and "your-sentry-dsn" not in settings.sentry_dsn:
@@ -218,15 +213,50 @@ app.include_router(profile_router, prefix=settings.api_v1_prefix)
 # === Health Check ===
 
 
-@app.get("/health", tags=["Health"])
-async def health_check():
-    """Health check endpoint."""
+@app.get("/health/live", tags=["Health"])
+async def liveness_check():
+    """Process liveness check. Does not probe dependencies."""
     return {
         "status": "healthy",
         "service": settings.app_name,
         "version": "1.0.0",
         "environment": settings.app_env,
     }
+
+
+@app.get("/health/ready", tags=["Health"])
+async def readiness_check():
+    """Readiness check for dependencies required to serve API traffic."""
+    checks = {"database": "unavailable", "redis": "optional"}
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        checks["database"] = "ok"
+    except Exception:
+        logger.exception("Database readiness check failed")
+
+    if settings.redis_url:
+        try:
+            import redis
+
+            client = redis.Redis.from_url(
+                settings.redis_url, socket_connect_timeout=1, socket_timeout=1
+            )
+            checks["redis"] = "ok" if client.ping() else "unavailable"
+        except Exception:
+            checks["redis"] = "unavailable"
+
+    ready = checks["database"] == "ok"
+    return JSONResponse(
+        status_code=status.HTTP_200_OK if ready else status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"status": "ready" if ready else "not_ready", "checks": checks},
+    )
+
+
+@app.get("/health", tags=["Health"], include_in_schema=False)
+async def health_check():
+    """Backward-compatible liveness endpoint."""
+    return await liveness_check()
 
 
 # === Root Endpoint ===

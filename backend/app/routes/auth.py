@@ -15,7 +15,16 @@ Endpoints:
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import (
+    APIRouter,
+    Body,
+    Cookie,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -37,6 +46,21 @@ from ..services.auth import (
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+def _set_refresh_cookie(response: Response, token: str) -> None:
+    """Store refresh credentials outside JavaScript-accessible browser storage."""
+    from ..config import settings
+
+    response.set_cookie(
+        key="refresh_token",
+        value=token,
+        httponly=True,
+        secure=settings.is_production,
+        samesite="none" if settings.is_production else "lax",
+        max_age=settings.jwt_refresh_token_expire_days * 24 * 60 * 60,
+        path=f"{settings.api_v1_prefix}/auth",
+    )
+
+
 @router.post(
     "/register",
     response_model=TokenResponse,
@@ -45,6 +69,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 )
 def register(
     user_data: UserCreate,
+    response: Response,
     auth_service: AuthService = Depends(get_auth_service),
 ):
     """
@@ -56,7 +81,9 @@ def register(
 
     Returns JWT access and refresh tokens.
     """
-    return auth_service.register_user(user_data)
+    result = auth_service.register_user(user_data)
+    _set_refresh_cookie(response, result["refresh_token"])
+    return result
 
 
 @router.post(
@@ -66,6 +93,7 @@ def register(
 )
 def login(
     login_data: UserLogin,
+    response: Response,
     auth_service: AuthService = Depends(get_auth_service),
 ):
     """
@@ -76,7 +104,9 @@ def login(
 
     Returns access token (short-lived) and refresh token (long-lived).
     """
-    return auth_service.login_user(login_data)
+    result = auth_service.login_user(login_data)
+    _set_refresh_cookie(response, result["refresh_token"])
+    return result
 
 
 @router.post(
@@ -85,6 +115,7 @@ def login(
     summary="Login or register with Google OAuth",
 )
 def google_auth(
+    response: Response,
     token: str = Body(..., embed=True, description="Google ID token from Google Identity Services"),
     auth_service: AuthService = Depends(get_auth_service),
     db=Depends(get_db),
@@ -97,6 +128,12 @@ def google_auth(
     """
     from ..config import settings
 
+    if not settings.google_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is not configured.",
+        )
+
     # Verify Google token and get user info
     try:
         from google.auth.transport import requests
@@ -106,8 +143,10 @@ def google_auth(
         id_info = id_token.verify_oauth2_token(
             token,
             requests.Request(),
-            audience=settings.google_client_id or None,
+            audience=settings.google_client_id,
         )
+        if not id_info.get("sub") or not id_info.get("email") or not id_info.get("email_verified"):
+            raise ValueError("Google account does not provide a verified email")
 
         google_data = {
             "id": id_info.get("sub"),
@@ -115,10 +154,10 @@ def google_auth(
             "name": id_info.get("name"),
             "picture": id_info.get("picture"),
         }
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid Google token: {str(e)}",
+            detail="Invalid Google token.",
         )
 
     # Create or update user
@@ -128,12 +167,14 @@ def google_auth(
     access_token = auth_service.create_access_token(data={"sub": user.uuid})
     refresh_token = auth_service.create_refresh_token(data={"sub": user.uuid})
 
-    return {
+    result = {
         "access_token": access_token,
         "refresh_token": refresh_token,
         "token_type": "bearer",
         "user": user,
     }
+    _set_refresh_cookie(response, refresh_token)
+    return result
 
 
 @router.post(
@@ -142,7 +183,9 @@ def google_auth(
     summary="Refresh access token",
 )
 def refresh_token(
-    req: dict = Body(...),
+    response: Response,
+    req: Optional[dict] = Body(default=None),
+    refresh_cookie: Optional[str] = Cookie(default=None, alias="refresh_token"),
     auth_service: AuthService = Depends(get_auth_service),
 ):
     """
@@ -152,13 +195,13 @@ def refresh_token(
 
     Returns a new access/refresh token pair.
     """
-    refresh_token = req.get("refresh_token")
+    refresh_token = (req or {}).get("refresh_token") or refresh_cookie
     if not refresh_token:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="refresh_token is required",
         )
-    token_data = auth_service.decode_token(refresh_token)
+    token_data = auth_service.decode_token(refresh_token, expected_type="refresh")
     if token_data is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -175,12 +218,14 @@ def refresh_token(
     new_access = auth_service.create_access_token(data={"sub": user.uuid})
     new_refresh = auth_service.create_refresh_token(data={"sub": user.uuid})
 
-    return {
+    result = {
         "access_token": new_access,
         "refresh_token": new_refresh,
         "token_type": "bearer",
         "user": user,
     }
+    _set_refresh_cookie(response, new_refresh)
+    return result
 
 
 @router.get(
@@ -269,6 +314,7 @@ def change_password(
     summary="Logout (invalidate token)",
 )
 def logout(
+    response: Response,
     current_user: User = Depends(get_current_user_required),
 ):
     """
@@ -278,4 +324,5 @@ def logout(
     by discarding the tokens. Future improvements could include
     a token blacklist in Redis.
     """
-    return {"message": "Logged out successfully. Please discard your tokens."}
+    response.delete_cookie(key="refresh_token", path="/api/v1/auth")
+    return {"message": "Logged out successfully."}

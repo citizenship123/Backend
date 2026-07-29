@@ -40,7 +40,9 @@ def needs_reembed(embedding, dim: int) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Re-embed document chunks.")
     parser.add_argument("--dry-run", action="store_true", help="Report only; make no changes.")
-    parser.add_argument("--all", action="store_true", help="Re-embed every chunk, not just bad ones.")
+    parser.add_argument(
+        "--all", action="store_true", help="Re-embed every chunk, not just bad ones."
+    )
     parser.add_argument("--batch-size", type=int, default=32)
     args = parser.parse_args()
 
@@ -74,8 +76,10 @@ def main() -> int:
                 else:
                     failed += 1
             db.commit()
-            print(f"  processed {min(i + len(batch), len(targets))}/{len(targets)} "
-                  f"(updated={updated}, failed={failed})")
+            print(
+                f"  processed {min(i + len(batch), len(targets))}/{len(targets)} "
+                f"(updated={updated}, failed={failed})"
+            )
 
         print(f"Done. Re-embedded {updated} chunk(s); {failed} could not be embedded.")
         return 0

@@ -29,24 +29,107 @@ logger = logging.getLogger(__name__)
 # dump) and genuine questions (which are never small talk).
 _GREETING_TOKENS = frozenset(
     {
-        "hi", "hii", "hello", "helo", "hey", "heyy", "hiya", "howdy", "yo", "sup",
-        "salom", "assalom", "assalomu", "alaykum", "salaam", "salam",
-        "privet", "привет", "здравствуйте", "здравствуй", "прив", "здорово", "здарова",
-        "hola", "namaste", "hallo", "ciao", "bonjour", "selam",
-        "thanks", "thank", "thankyou", "thx", "ty", "rahmat", "raxmat", "spasibo",
-        "спасибо", "gracias",
-        "ok", "okay", "okey", "cool", "nice", "great", "good", "fine", "bye",
-        "goodbye", "cheers",
+        "hi",
+        "hii",
+        "hello",
+        "helo",
+        "hey",
+        "heyy",
+        "hiya",
+        "howdy",
+        "yo",
+        "sup",
+        "salom",
+        "assalom",
+        "assalomu",
+        "alaykum",
+        "salaam",
+        "salam",
+        "privet",
+        "привет",
+        "здравствуйте",
+        "здравствуй",
+        "прив",
+        "здорово",
+        "здарова",
+        "hola",
+        "namaste",
+        "hallo",
+        "ciao",
+        "bonjour",
+        "selam",
+        "thanks",
+        "thank",
+        "thankyou",
+        "thx",
+        "ty",
+        "rahmat",
+        "raxmat",
+        "spasibo",
+        "спасибо",
+        "gracias",
+        "ok",
+        "okay",
+        "okey",
+        "cool",
+        "nice",
+        "great",
+        "good",
+        "fine",
+        "bye",
+        "goodbye",
+        "cheers",
     }
 )
 _QUESTION_TOKENS = frozenset(
     {
-        "what", "why", "how", "who", "when", "where", "which", "whom", "whose",
-        "can", "could", "do", "does", "did", "is", "are", "should", "would",
-        "explain", "define", "list", "summarize", "summarise", "describe", "compare", "tell",
-        "nima", "nega", "qanday", "qanaqa", "kim", "qachon", "qayer", "qaysi", "tushuntir", "ayt",
-        "что", "почему", "как", "кто", "когда", "где", "какой", "какая", "какие",
-        "объясни", "расскажи",
+        "what",
+        "why",
+        "how",
+        "who",
+        "when",
+        "where",
+        "which",
+        "whom",
+        "whose",
+        "can",
+        "could",
+        "do",
+        "does",
+        "did",
+        "is",
+        "are",
+        "should",
+        "would",
+        "explain",
+        "define",
+        "list",
+        "summarize",
+        "summarise",
+        "describe",
+        "compare",
+        "tell",
+        "nima",
+        "nega",
+        "qanday",
+        "qanaqa",
+        "kim",
+        "qachon",
+        "qayer",
+        "qaysi",
+        "tushuntir",
+        "ayt",
+        "что",
+        "почему",
+        "как",
+        "кто",
+        "когда",
+        "где",
+        "какой",
+        "какая",
+        "какие",
+        "объясни",
+        "расскажи",
     }
 )
 
@@ -153,9 +236,7 @@ class RAGService:
             return []
         if document_ids:
             return retrieved_chunks
-        return [
-            c for c in retrieved_chunks if c.get("score", 0.0) >= self._GROUNDING_THRESHOLD
-        ]
+        return [c for c in retrieved_chunks if c.get("score", 0.0) >= self._GROUNDING_THRESHOLD]
 
     def _rank_by_similarity(self, query_embedding: List[float], chunks: List[Any]) -> List[tuple]:
         """
@@ -354,7 +435,9 @@ class RAGService:
             )
             if completed:
                 avg = sum(a.score for a in completed) / len(completed)
-                lines.append(f"- Quiz average: {round(avg)}% across {len(completed)} completed quiz(zes)")
+                lines.append(
+                    f"- Quiz average: {round(avg)}% across {len(completed)} completed quiz(zes)"
+                )
 
             gaps = (
                 self.db.query(KnowledgeGap)
@@ -557,9 +640,7 @@ and do not say the materials don't cover it."""
             .limit(6)
             .all()
         )
-        return [
-            {"role": m.role.value, "content": m.content} for m in reversed(recent_messages)
-        ]
+        return [{"role": m.role.value, "content": m.content} for m in reversed(recent_messages)]
 
     def _conversational_system_prompt(self, language: str) -> str:
         prompt = (
@@ -656,8 +737,16 @@ and do not say the materials don't cover it."""
         if any(
             k in q
             for k in (
-                "summarize", "summarise", "summary", "overview", "tl;dr", "tldr",
-                "xulosa", "qisqacha", "краткое содержание", "кратко",
+                "summarize",
+                "summarise",
+                "summary",
+                "overview",
+                "tl;dr",
+                "tldr",
+                "xulosa",
+                "qisqacha",
+                "краткое содержание",
+                "кратко",
             )
         ):
             return True
@@ -666,14 +755,44 @@ and do not say the materials don't cover it."""
             return False
         meta = any(
             m in q
-            for m in ("what", "about", "tell", "describe", "nima", "haqida", "что", "о чём", "о чем", "опиши", "расскажи")
+            for m in (
+                "what",
+                "about",
+                "tell",
+                "describe",
+                "nima",
+                "haqida",
+                "что",
+                "о чём",
+                "о чем",
+                "опиши",
+                "расскажи",
+            )
         )
         doc = any(
             d in words
             for d in (
-                "file", "document", "doc", "pdf", "paper", "text", "report", "material",
-                "notes", "book", "article", "hujjat", "fayl", "hisobot", "kitob",
-                "документ", "файл", "отчёт", "отчет", "статья", "книга",
+                "file",
+                "document",
+                "doc",
+                "pdf",
+                "paper",
+                "text",
+                "report",
+                "material",
+                "notes",
+                "book",
+                "article",
+                "hujjat",
+                "fayl",
+                "hisobot",
+                "kitob",
+                "документ",
+                "файл",
+                "отчёт",
+                "отчет",
+                "статья",
+                "книга",
             )
         )
         has_this = any(t in words for t in ("this", "it", "bu", "это", "этот", "эту"))
@@ -692,9 +811,7 @@ and do not say the materials don't cover it."""
         )
         if document_ids:
             q = q.filter(DocumentChunk.document_id.in_(document_ids))
-        chunks = (
-            q.order_by(DocumentChunk.document_id, DocumentChunk.chunk_index).limit(limit).all()
-        )
+        chunks = q.order_by(DocumentChunk.document_id, DocumentChunk.chunk_index).limit(limit).all()
         return [self._format_chunk(c, 1.0) for c in chunks]
 
     def _summary_system_prompt(self, language: str) -> str:
@@ -725,9 +842,7 @@ and do not say the materials don't cover it."""
                 yield event
             return
 
-        context = "\n\n".join(
-            f"[{i}] {c['content']}" for i, c in enumerate(overview_chunks, 1)
-        )
+        context = "\n\n".join(f"[{i}] {c['content']}" for i, c in enumerate(overview_chunks, 1))
         title = overview_chunks[0].get("document_title") or "the document"
         user_prompt = (
             f'Excerpts from the start of "{title}":\n{context}\n\n'
@@ -796,7 +911,9 @@ and do not say the materials don't cover it."""
         if document_ids and self._is_summary_query(query):
             overview = self._get_overview_chunks(user_id, document_ids)
             if overview:
-                async for event in self._summarize_stream(query, overview, conversation_history, language):
+                async for event in self._summarize_stream(
+                    query, overview, conversation_history, language
+                ):
                     yield event
                 return
 
@@ -818,9 +935,7 @@ and do not say the materials don't cover it."""
         # Never show "your materials don't cover this" on a general question —
         # only when there's relevant material that happens to be thin.
         knowledge_gap = (
-            self.detect_knowledge_gaps(user_id, query, relevant_chunks)
-            if relevant_chunks
-            else None
+            self.detect_knowledge_gaps(user_id, query, relevant_chunks) if relevant_chunks else None
         )
         learner_context = self._build_learner_context(user_id)
 

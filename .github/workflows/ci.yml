@@ -131,7 +131,7 @@ jobs:
           JWT_SECRET_KEY: test-jwt-secret-key-not-for-production
           OPENAI_API_KEY: sk-test-key
         run: |
-          pytest --cov=. --cov-report=term-missing --cov-report=xml -v
+          pytest --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=40 -v
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v3
@@ -155,11 +155,14 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Install bandit
-        run: pip install bandit
+      - name: Install security scanners
+        run: pip install bandit pip-audit
 
       - name: Run bandit security scan
-        run: bandit -r . -s B101,B311 -f json -o bandit-report.json || true
+        run: bandit -r app -s B101,B311 -ll -f json -o bandit-report.json
+
+      - name: Audit Python dependencies
+        run: pip-audit -r requirements.txt
 
       - name: Upload security report
         uses: actions/upload-artifact@v4

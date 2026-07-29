@@ -20,8 +20,16 @@ RESPONSES_FILE = EVAL_DIR / "responses.jsonl"
 RATINGS_FILE = EVAL_DIR / "ratings.csv"
 
 FIELDS = [
-    "response_index", "question_id", "pass", "language", "question_type",
-    "accuracy", "groundedness", "helpfulness", "tone", "note",
+    "response_index",
+    "question_id",
+    "pass",
+    "language",
+    "question_type",
+    "accuracy",
+    "groundedness",
+    "helpfulness",
+    "tone",
+    "note",
 ]
 CRITERIA = ["accuracy", "groundedness", "helpfulness", "tone"]
 
@@ -62,7 +70,9 @@ def main() -> int:
         try:
             for index, resp in pending:
                 print("=" * 78)
-                print(f"[{index}] q{resp['question_id']} ({resp['language']}, {resp['question_type']})")
+                print(
+                    f"[{index}] q{resp['question_id']} ({resp['language']}, {resp['question_type']})"
+                )
                 print(f"Q: {resp['question']}\n")
                 print(textwrap.fill(resp["answer"], width=78))
                 citations = resp.get("citations") or []

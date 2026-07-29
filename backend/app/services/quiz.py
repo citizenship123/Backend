@@ -1043,7 +1043,7 @@ Return the questions as JSON in the exact shape defined in the system message.""
                             "and don't penalize spelling, phrasing, or extra detail. Mark it correct "
                             "when the core idea is right; incorrect only when a key concept is missing "
                             "or wrong. Write the feedback in the same language the learner wrote in, "
-                            "address them as \"you\", and keep it to one or two sentences."
+                            'address them as "you", and keep it to one or two sentences.'
                         ),
                     },
                     {
@@ -1496,9 +1496,7 @@ Respond with JSON only:
             # Tolerate the model wrapping the single question in a "questions"
             # array (the shape used for full-quiz generation) instead of a bare
             # object.
-            if isinstance(question_data, dict) and isinstance(
-                question_data.get("questions"), list
-            ):
+            if isinstance(question_data, dict) and isinstance(question_data.get("questions"), list):
                 items = question_data["questions"]
                 question_data = items[0] if items else question_data
 

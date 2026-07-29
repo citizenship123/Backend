@@ -67,8 +67,12 @@ def ask(client: httpx.Client, api_url: str, token: str, question: dict, document
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repeat", type=int, default=1, help="how many passes over the question set")
-    parser.add_argument("--documents", type=str, default="", help="comma-separated document IDs to ground against")
+    parser.add_argument(
+        "--repeat", type=int, default=1, help="how many passes over the question set"
+    )
+    parser.add_argument(
+        "--documents", type=str, default="", help="comma-separated document IDs to ground against"
+    )
     args = parser.parse_args()
 
     api_url = os.environ.get("EVAL_API_URL", "http://localhost:8000/api/v1").rstrip("/")
@@ -90,14 +94,18 @@ def main() -> int:
                     try:
                         record = ask(client, api_url, token, question, document_ids)
                     except httpx.HTTPError as exc:
-                        print(f"  q{question['id']} pass {pass_num}: FAILED ({exc})", file=sys.stderr)
+                        print(
+                            f"  q{question['id']} pass {pass_num}: FAILED ({exc})", file=sys.stderr
+                        )
                         continue
                     record["pass"] = pass_num
                     out.write(json.dumps(record, ensure_ascii=False) + "\n")
                     out.flush()
                     collected += 1
-                    print(f"  q{question['id']} pass {pass_num}: {record['latency_ms']}ms, "
-                          f"{len(record['citations'])} citations")
+                    print(
+                        f"  q{question['id']} pass {pass_num}: {record['latency_ms']}ms, "
+                        f"{len(record['citations'])} citations"
+                    )
 
     print(f"\nCollected {collected} responses -> {RESPONSES_FILE}")
     return 0

@@ -151,8 +151,11 @@ class ApiClient {
 
   constructor() {
     if (typeof window !== 'undefined') {
-      this.token = localStorage.getItem('access_token');
-      this.refreshToken = localStorage.getItem('refresh_token');
+      this.token = sessionStorage.getItem('access_token');
+      // Remove credentials written by older builds. Refresh credentials now
+      // live in an HttpOnly cookie and are not readable by JavaScript.
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('refresh_token');
     }
   }
 
@@ -160,9 +163,9 @@ class ApiClient {
     this.token = token;
     if (typeof window !== 'undefined') {
       if (token) {
-        localStorage.setItem('access_token', token);
+        sessionStorage.setItem('access_token', token);
       } else {
-        localStorage.removeItem('access_token');
+        sessionStorage.removeItem('access_token');
       }
     }
   }
@@ -171,9 +174,9 @@ class ApiClient {
     this.refreshToken = token;
     if (typeof window !== 'undefined') {
       if (token) {
-        localStorage.setItem('refresh_token', token);
+        // Kept in memory only for compatibility with older API deployments.
       } else {
-        localStorage.removeItem('refresh_token');
+        this.refreshToken = null;
       }
     }
   }
@@ -194,17 +197,16 @@ class ApiClient {
       return this.refreshPromise;
     }
 
-    if (!this.refreshToken) {
-      return false;
-    }
-
     this.isRefreshing = true;
     this.refreshPromise = (async () => {
       try {
         const response = await fetch(`${API_URL}/auth/refresh`, {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh_token: this.refreshToken }),
+          body: JSON.stringify(
+            this.refreshToken ? { refresh_token: this.refreshToken } : {}
+          ),
         });
 
         if (!response.ok) {
@@ -247,15 +249,17 @@ class ApiClient {
     let response = await fetch(url, {
       ...options,
       headers,
+      credentials: 'include',
     });
 
-    if (response.status === 401 && this.refreshToken) {
+    if (response.status === 401) {
       const refreshed = await this.tryRefreshToken();
       if (refreshed) {
         headers['Authorization'] = `Bearer ${this.token}`;
         response = await fetch(url, {
           ...options,
           headers,
+          credentials: 'include',
         });
       }
     }

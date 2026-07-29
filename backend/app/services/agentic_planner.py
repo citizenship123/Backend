@@ -613,7 +613,7 @@ class AgenticLearningPlanner:
             # Drop the opening fence (``` or ```json) and the closing fence.
             text = text.split("\n", 1)[-1] if "\n" in text else text
             if text.endswith("```"):
-                text = text[: -3]
+                text = text[:-3]
             text = text.strip()
 
         data = json.loads(text)
