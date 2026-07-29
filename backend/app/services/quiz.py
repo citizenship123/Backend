@@ -746,8 +746,9 @@ Return the questions as JSON in the exact shape defined in the system message.""
         normalized = re.sub(r"[^a-zA-Z0-9\s]", "", normalized)
         normalized = re.sub(r"\s+", " ", normalized)
 
-        # Generate hash
-        return hashlib.md5(normalized.encode()).hexdigest()
+        # SHA-256 avoids security scanners flagging MD5 while preserving the
+        # deterministic duplicate-detection behavior used here.
+        return hashlib.sha256(normalized.encode()).hexdigest()
 
     def _is_duplicate_question(
         self,
