@@ -34,7 +34,6 @@ from ..database import get_db
 from ..models.document import DocumentStatus
 from ..models.user import User
 from ..schemas.document import DocumentListResponse, DocumentResponse
-from ..services import tiers
 from ..services.auth import get_current_user_required
 from ..services.document import DocumentService, get_document_service
 
@@ -66,7 +65,6 @@ async def upload_document(
 
     Returns the processed document with metadata.
     """
-    tiers.enforce_upload_quota(db, current_user)
     try:
         document = document_service.upload_document(
             file=file,

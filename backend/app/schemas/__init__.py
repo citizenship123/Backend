@@ -33,16 +33,6 @@ from .learning import (
     LearningPlanDayResponse,
     LearningPlanResponse,
 )
-from .payment import (
-    CancelSubscriptionRequest,
-    CheckoutSessionRequest,
-    CheckoutSessionResponse,
-    PaymentConfigResponse,
-    PaymentResponse,
-    PortalSessionResponse,
-    SubscriptionResponse,
-    UsageResponse,
-)
 from .quiz import (  # Generation; Quiz; Questions; Attempts; Answers; Statistics; Adaptive; Enums
     AdaptiveQuizConfig,
     AdaptiveQuizState,
@@ -126,13 +116,4 @@ __all__ = [
     # Telegram
     "TelegramUserResponse",
     "TelegramWebhookUpdate",
-    # Payment
-    "PaymentConfigResponse",
-    "CheckoutSessionRequest",
-    "CheckoutSessionResponse",
-    "PortalSessionResponse",
-    "SubscriptionResponse",
-    "PaymentResponse",
-    "UsageResponse",
-    "CancelSubscriptionRequest",
 ]

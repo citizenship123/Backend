@@ -6,7 +6,6 @@ Imports all models to ensure they are registered with Base.metadata.
 from .conversation import Conversation, Message, MessageRole
 from .document import Document, DocumentChunk, DocumentStatus
 from .learning import KnowledgeGap, LearningGoal, LearningPlan, LearningPlanDay
-from .payment import Payment, PaymentStatus, Subscription
 from .quiz import (
     QuestionType,
     Quiz,
@@ -46,8 +45,4 @@ __all__ = [
     "TelegramUser",
     "TelegramReminder",
     "TelegramStreak",
-    # Payment models
-    "Subscription",
-    "Payment",
-    "PaymentStatus",
 ]

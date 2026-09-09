@@ -74,7 +74,6 @@ export interface ProfileStats {
   email: string;
   full_name?: string | null;
   member_since?: string | null;
-  plan: string;
   sessions_completed: number;
   average_score?: number | null;
   best_score?: number | null;
@@ -96,7 +95,6 @@ export interface ProfileStats {
   } | null;
   current_streak?: number | null;
   best_streak?: number | null;
-  usage: Usage;
 }
 
 export interface LearningGoal {
@@ -107,42 +105,6 @@ export interface LearningGoal {
   is_active: boolean;
   progress_percentage: number;
   created_at: string;
-}
-
-export interface Usage {
-  plan: string;
-  is_premium: boolean;
-  quizzes_today: number;
-  quiz_daily_limit?: number | null;
-  documents_count: number;
-  document_limit?: number | null;
-  quiz_remaining_today?: number | null;
-  uploads_remaining?: number | null;
-}
-
-export interface Subscription {
-  status: string;
-  plan: string;
-  is_premium: boolean;
-  interval?: string | null;
-  amount: number;
-  currency: string;
-  current_period_end?: string | null;
-  days_until_renewal?: number | null;
-  cancel_at_period_end: boolean;
-  canceled_at?: string | null;
-}
-
-export interface PaymentRecord {
-  id: number;
-  amount: number;
-  currency: string;
-  status: string;
-  payment_type: string;
-  description?: string | null;
-  receipt_url?: string | null;
-  created_at: string;
-  paid_at?: string | null;
 }
 
 class ApiClient {
@@ -728,48 +690,6 @@ class ApiClient {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
-  }
-
-  // === Payments & subscription ===
-
-  async getPaymentConfig(): Promise<{
-    publishable_key: string | null;
-    premium_price_id: string | null;
-    payments_enabled: boolean;
-    currency: string;
-  }> {
-    return this.request('/payments/config');
-  }
-
-  async getUsage(): Promise<Usage> {
-    return this.request<Usage>('/payments/usage');
-  }
-
-  async createCheckoutSession(): Promise<{ checkout_url: string; session_id: string }> {
-    return this.request('/payments/checkout', { method: 'POST', body: JSON.stringify({}) });
-  }
-
-  async openBillingPortal(): Promise<{ portal_url: string }> {
-    return this.request('/payments/portal', { method: 'POST' });
-  }
-
-  async getSubscription(): Promise<Subscription> {
-    return this.request<Subscription>('/payments/subscription');
-  }
-
-  async cancelSubscription(reason?: string): Promise<Subscription> {
-    return this.request<Subscription>('/payments/subscription/cancel', {
-      method: 'POST',
-      body: JSON.stringify({ reason }),
-    });
-  }
-
-  async resumeSubscription(): Promise<Subscription> {
-    return this.request<Subscription>('/payments/subscription/resume', { method: 'POST' });
-  }
-
-  async getBillingHistory(): Promise<PaymentRecord[]> {
-    return this.request<PaymentRecord[]>('/payments/history');
   }
 }
 

@@ -23,7 +23,6 @@ from app.routes import (
     chat_router,
     document_router,
     learning_router,
-    payments_router,
     profile_router,
     quiz_router,
     telegram_router,
@@ -206,7 +205,6 @@ app.include_router(chat_router, prefix=settings.api_v1_prefix)
 app.include_router(quiz_router, prefix=settings.api_v1_prefix)
 app.include_router(learning_router, prefix=settings.api_v1_prefix)
 app.include_router(telegram_router, prefix=settings.api_v1_prefix)
-app.include_router(payments_router, prefix=settings.api_v1_prefix)
 app.include_router(profile_router, prefix=settings.api_v1_prefix)
 
 

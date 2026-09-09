@@ -80,12 +80,6 @@ class Settings(BaseSettings):
     telegram_bot_token: Optional[str] = None
     telegram_webhook_url: Optional[str] = None
 
-    # Stripe
-    stripe_secret_key: Optional[str] = None
-    stripe_publishable_key: Optional[str] = None
-    stripe_webhook_secret: Optional[str] = None
-    stripe_premium_price_id: Optional[str] = None
-
     # Sentry
     sentry_dsn: Optional[str] = None
     sentry_environment: str = Field(default="development")
@@ -114,10 +108,6 @@ class Settings(BaseSettings):
     max_audio_size_mb: int = Field(
         default=15, ge=1, le=50, description="Max voice message upload size"
     )
-
-    # Free tier — while False, every user gets full (premium) access.
-    # Flip to True later to enforce the 3 quizzes/day + 5 documents free limits.
-    enforce_free_tier: bool = Field(default=False)
 
     # Quiz System
     quiz_default_difficulty: str = Field(default="medium")

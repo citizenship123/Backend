@@ -38,7 +38,6 @@ from ..schemas.quiz import (
     QuizStatisticsResponse,
     UserQuizHistoryResponse,
 )
-from ..services import tiers
 from ..services.auth import get_current_user_required
 from ..services.quiz import QuizService, get_quiz_service
 
@@ -189,7 +188,6 @@ async def start_attempt(
     db: Session = Depends(get_db),
 ):
     """Start a new quiz attempt (free tier: 3 sessions per day)."""
-    tiers.enforce_quiz_quota(db, current_user)
     try:
         attempt = quiz_service.start_attempt(current_user.id, quiz_id)
         return {
@@ -372,7 +370,6 @@ async def start_adaptive_quiz(
     Free tier: counts toward the 3 quiz sessions per day.
     Returns a session ID and the first question.
     """
-    tiers.enforce_quiz_quota(db, current_user)
     try:
         config = AdaptiveQuizConfig(
             initial_difficulty=request.initial_difficulty or "medium",

@@ -8,7 +8,6 @@ import {
   Brain,
   CalendarDays,
   CheckCircle2,
-  Crown,
   FileText,
   Flame,
   MessageSquareText,
@@ -52,39 +51,6 @@ function ProgressBar({ percentage }: { percentage: number }) {
         className="h-2 rounded-full bg-primary transition-all"
         style={{ width: `${Math.min(100, Math.max(0, percentage))}%` }}
       />
-    </div>
-  );
-}
-
-function UsageMeter({
-  label,
-  used,
-  limit,
-}: {
-  label: string;
-  used: number;
-  limit?: number | null;
-}) {
-  if (limit === null || limit === undefined) {
-    return (
-      <div>
-        <div className="mb-1.5 flex items-center justify-between text-sm">
-          <span className="font-medium">{label}</span>
-          <Badge tone="success">Unlimited</Badge>
-        </div>
-      </div>
-    );
-  }
-  const pct = limit > 0 ? (used / limit) * 100 : 0;
-  return (
-    <div>
-      <div className="mb-1.5 flex items-center justify-between text-sm">
-        <span className="font-medium">{label}</span>
-        <span className="text-xs text-muted-foreground">
-          {used} of {limit} used
-        </span>
-      </div>
-      <ProgressBar percentage={pct} />
     </div>
   );
 }
@@ -221,7 +187,6 @@ export default function ProfilePage() {
     }
   };
 
-  const isPremium = stats?.usage?.is_premium ?? stats?.plan?.toLowerCase() !== 'free';
   const memberSince = formatDate(stats?.member_since);
   const goal = stats?.active_goal;
   const goalTargetDate = formatDate(goal?.target_date);
@@ -441,50 +406,17 @@ export default function ProfilePage() {
               )}
             </Card>
 
-            {/* Plan & usage */}
+            {/* Account */}
             <Card className="p-5 sm:p-6">
-              <div className="mb-4 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-primary" aria-hidden />
-                  <h2 className="font-serif text-lg font-medium">Plan &amp; usage</h2>
-                </div>
-                <Badge tone={isPremium ? 'warning' : 'default'}>
-                  {isPremium ? (
-                    <span className="inline-flex items-center gap-1">
-                      <Crown className="h-3 w-3" /> Premium
-                    </span>
-                  ) : (
-                    'Free'
-                  )}
-                </Badge>
+              <div className="mb-4 flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+                <h2 className="font-serif text-lg font-medium">Account</h2>
               </div>
 
               <div className="space-y-4">
-                {isPremium ? (
-                  <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">
-                    You have unlimited quizzes and document uploads. Enjoy!
-                  </p>
-                ) : null}
-                <UsageMeter
-                  label="Quizzes today"
-                  used={stats.usage.quizzes_today}
-                  limit={stats.usage.quiz_daily_limit}
-                />
-                <UsageMeter
-                  label="Documents"
-                  used={stats.usage.documents_count}
-                  limit={stats.usage.document_limit}
-                />
-
-                {!isPremium && (
-                  <Link
-                    href="/pricing"
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
-                  >
-                    <Crown className="h-4 w-4" aria-hidden />
-                    Upgrade to Premium
-                  </Link>
-                )}
+                <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">
+                  Ilm AI is free. Unlimited documents, quizzes, and learning plans.
+                </p>
 
                 {memberSince && (
                   <p className="flex items-center gap-1.5 border-t pt-4 text-xs text-muted-foreground">

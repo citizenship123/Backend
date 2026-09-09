@@ -11,7 +11,7 @@ A comprehensive RAG-based educational platform with AI-powered quiz generation, 
 - **📈 Learning Plan Generator** - Agentic day-by-day plans mapped to your documents, goal, and target date; adapts as you complete sessions
 - **👤 Profile & Progress** - Sessions completed, knowledge score trend, topics covered, streaks, and learning goal with target date
 - **📱 Telegram Bot** - Daily reminders at your chosen time, on-demand 5-question quizzes, streak celebrations
-- **💳 Free & Premium Tiers** - Free: 3 quiz sessions/day, 5 documents. Premium via Stripe Checkout: unlimited everything, activated instantly by webhook
+- **🆓 Free for everyone** - No paywall, no quotas: unlimited documents, quizzes, and learning plans
 - **🔭 Observability** - Every LLM call logged (prompt, response, latency, tokens), Sentry error tracking, human evaluation harness
 
 ## Architecture
@@ -36,7 +36,6 @@ graph LR
     TG -->|webhook| NG
     API -->|RAG · quiz · planner agents| LLM
     API -->|document ingestion| EMB
-    API -->|checkout + webhooks| STR[Stripe]
 ```
 
 **Document ingestion:** upload → extract text → chunk → embed → store (chunks + embeddings in PostgreSQL).
@@ -175,7 +174,6 @@ Once the backend is running, visit:
 | Quizzes | `POST /quizzes/generate`, `POST /quizzes/{id}/attempts`, `POST /quizzes/attempts/{id}/answers`, `GET /quizzes/history`, `POST /quizzes/adaptive/start` |
 | Learning | `POST /learning/plans/generate`, `GET /learning/plans/{id}/days`, `POST /learning/plans/{id}/days/{n}/complete`, `GET /learning/knowledge-gaps`, `GET/POST/PUT /learning/goals` |
 | Profile | `GET /profile/stats` |
-| Payments | `POST /payments/checkout`, `POST /payments/webhook`, `GET /payments/subscription`, `POST /payments/subscription/cancel`, `GET /payments/history`, `GET /payments/usage` |
 | Telegram | `POST /telegram/webhook`, `POST /telegram/link/generate-code`, `GET/DELETE /telegram/link/me` |
 
 ## Evaluation
@@ -210,9 +208,6 @@ REDIS_URL=redis://localhost:6379/0
 
 # Optional integrations
 TELEGRAM_BOT_TOKEN=...
-STRIPE_SECRET_KEY=sk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-STRIPE_PREMIUM_PRICE_ID=price_...
 GOOGLE_CLIENT_ID=...          # Google OAuth sign-in
 SENTRY_DSN=...
 ```
@@ -277,9 +272,8 @@ the Next.js frontend, and Nginx (rate limiting, security headers, SSE streaming
 support) on port 80. Point your domain at the server and terminate TLS with
 your provider of choice (e.g. Cloudflare, Caddy, or certbot in front of Nginx).
 
-After deploying, set the external webhooks:
+After deploying, set the external webhook:
 - **Telegram**: `TELEGRAM_WEBHOOK_URL=https://<domain>/api/v1/telegram/webhook` (set automatically on startup in production)
-- **Stripe**: add `https://<domain>/api/v1/payments/webhook` in the Stripe dashboard and copy the signing secret into `STRIPE_WEBHOOK_SECRET`
 
 ### CI/CD
 
