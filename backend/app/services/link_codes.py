@@ -1,9 +1,9 @@
 """
 Short-lived link codes for connecting Telegram accounts to Ilm AI accounts.
 
-Codes are stored in Redis so they work across API replicas. When Redis is
-unavailable (e.g. local development without docker), an in-process store is
-used as a fallback — good enough for a single-process dev server.
+Codes live in-process by default, which is all a single API instance needs.
+Set REDIS_URL to share them across replicas; if that Redis is unreachable the
+in-process store takes over so linking keeps working either way.
 """
 
 import logging
@@ -33,6 +33,9 @@ def _get_redis():
     global _redis_client, _redis_checked
     if _redis_checked:
         return _redis_client
+    if not settings.redis_url:
+        _redis_checked = True
+        return None
     try:
         import redis
 
