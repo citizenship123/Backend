@@ -10,6 +10,7 @@ from .learning import router as learning_router
 from .profile import router as profile_router
 from .quiz import router as quiz_router
 from .telegram import router as telegram_router
+from .workspaces import router as workspaces_router
 
 __all__ = [
     "auth_router",
@@ -19,4 +20,5 @@ __all__ = [
     "profile_router",
     "quiz_router",
     "telegram_router",
+    "workspaces_router",
 ]

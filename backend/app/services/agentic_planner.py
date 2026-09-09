@@ -24,6 +24,7 @@ from ..models.document import Document, DocumentChunk
 from ..models.learning import KnowledgeGap, LearningGoal, LearningPlan, LearningPlanDay
 from ..models.quiz import QuizAttempt
 from ..models.user import User
+from .access import readable_documents
 
 logger = logging.getLogger(__name__)
 
@@ -431,7 +432,7 @@ class AgenticLearningPlanner:
                 self.db.query(Document)
                 .filter(
                     Document.id.in_(document_ids),
-                    Document.user_id == user_id,
+                    readable_documents(user_id),
                     Document.status == "completed",
                 )
                 .all()

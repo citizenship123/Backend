@@ -13,14 +13,7 @@ from sqlalchemy import (
     DateTime,
 )
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import (
-    Float,
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    func,
-)
+from sqlalchemy import Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..config import settings
@@ -28,6 +21,7 @@ from ..database import Base
 
 if TYPE_CHECKING:
     from .user import User
+    from .workspace import Workspace
 
 
 class DocumentStatus(str, Enum):
@@ -79,6 +73,12 @@ class Document(Base):
     # User-named collection/topic (e.g. "Cloud Architecture", "Tax Law")
     topic: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
 
+    # Shared into a workspace. NULL means private to the uploader; otherwise
+    # every member of that workspace can read it. The uploader stays the owner.
+    workspace_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
     # Error handling
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
@@ -93,6 +93,7 @@ class Document(Base):
 
     # Relationships
     user: Mapped["User"] = relationship("User", back_populates="documents")
+    workspace: Mapped[Optional["Workspace"]] = relationship("Workspace", back_populates="documents")
     chunks: Mapped[list["DocumentChunk"]] = relationship(
         "DocumentChunk", back_populates="document", cascade="all, delete-orphan"
     )

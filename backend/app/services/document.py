@@ -16,6 +16,7 @@ from ..ai import EmbeddingService, get_embedding_service
 from ..config import settings
 from ..database import get_db
 from ..models.document import Document, DocumentChunk, DocumentStatus
+from .access import get_owned_document, get_readable_document, readable_documents
 from .chunking import ChunkingService, get_chunking_service
 
 logger = logging.getLogger(__name__)
@@ -208,6 +209,10 @@ class DocumentService:
         """
         Get a document by ID.
 
+        Ownership only — use this before mutating. For read access, which also
+        covers documents shared into the user's workspaces, use
+        `get_readable_document`.
+
         Args:
             document_id: ID of the document
             user_id: ID of the user (for ownership check)
@@ -215,14 +220,12 @@ class DocumentService:
         Returns:
             Document if found and owned by user, None otherwise
         """
-        return (
-            self.db.query(Document)
-            .filter(
-                Document.id == document_id,
-                Document.user_id == user_id,
-            )
-            .first()
-        )
+        return get_owned_document(self.db, document_id, user_id)
+
+    def get_readable_document(self, document_id: int, user_id: int) -> Optional[Document]:
+        """The document if the user may read it — their own, or one shared into
+        a workspace they belong to. None otherwise."""
+        return get_readable_document(self.db, document_id, user_id)
 
     def list_documents(
         self,
@@ -230,20 +233,25 @@ class DocumentService:
         status: Optional[DocumentStatus] = None,
         limit: int = 20,
         offset: int = 0,
+        include_shared: bool = True,
     ) -> List[Document]:
         """
-        List documents for a user.
+        List documents a user can read.
 
         Args:
             user_id: ID of the user
             status: Optional status filter
             limit: Maximum number of results
             offset: Offset for pagination
+            include_shared: Also list documents shared into the user's
+                workspaces (the default — the library is what you can read)
 
         Returns:
             List of documents
         """
-        query = self.db.query(Document).filter(Document.user_id == user_id)
+        query = self.db.query(Document).filter(
+            readable_documents(user_id) if include_shared else Document.user_id == user_id
+        )
 
         if status:
             query = query.filter(Document.status == status)
@@ -294,14 +302,14 @@ class DocumentService:
 
         Args:
             document_id: ID of the document
-            user_id: ID of the user (for ownership check)
+            user_id: ID of the user (for read-access check)
             limit: Maximum number of results
             offset: Offset for pagination
 
         Returns:
             List of document chunks
         """
-        document = self.get_document(document_id, user_id)
+        document = self.get_readable_document(document_id, user_id)
         if not document:
             return []
 

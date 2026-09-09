@@ -31,6 +31,7 @@ from ..schemas.learning import (
     PlanExplanation,
     WorkloadBalanceMetrics,
 )
+from ..services.access import readable_documents
 from ..services.agentic_planner import AgenticLearningPlanner, get_agentic_planner
 from ..services.auth import get_current_user_required
 
@@ -264,7 +265,7 @@ def create_learning_plan(
             db.query(Document)
             .filter(
                 Document.id.in_(plan.document_ids),
-                Document.user_id == current_user.id,
+                readable_documents(current_user.id),
             )
             .all()
         )

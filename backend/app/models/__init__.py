@@ -16,6 +16,12 @@ from .quiz import (
 )
 from .telegram import TelegramReminder, TelegramStreak, TelegramUser
 from .user import User, UserRole
+from .workspace import (
+    Workspace,
+    WorkspaceMember,
+    WorkspaceRole,
+    WorkspaceVisibility,
+)
 
 __all__ = [
     # User models
@@ -45,4 +51,9 @@ __all__ = [
     "TelegramUser",
     "TelegramReminder",
     "TelegramStreak",
+    # Workspace models
+    "Workspace",
+    "WorkspaceMember",
+    "WorkspaceRole",
+    "WorkspaceVisibility",
 ]
