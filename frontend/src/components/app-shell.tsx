@@ -8,7 +8,6 @@ import {
   BookOpenCheck,
   Brain,
   CalendarDays,
-  Crown,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -25,7 +24,6 @@ import { api, User } from '@/lib/api';
 // Launch mode: every user has full access, so the Upgrade entry is hidden.
 // Flip to true (together with backend ENFORCE_FREE_TIER=True) to bring back
 // the paywall once there are enough users.
-const SHOW_UPGRADE = false;
 
 // Grouped so the sidebar reads as a hierarchy instead of eight equal links:
 // the daily drivers on top, the study loop in the middle, account last.
@@ -108,8 +106,6 @@ export function AppShell({
       .catch(() => router.push('/login'));
   }, [router]);
 
-  const isPremium = user?.role === 'premium' || user?.role === 'admin';
-
   const nav = (
     <nav className="flex flex-1 flex-col gap-1">
       {NAV_GROUPS.map((group, gi) => (
@@ -141,20 +137,6 @@ export function AppShell({
           </div>
         </div>
       ))}
-      {SHOW_UPGRADE && (
-        <Link
-          href="/pricing"
-          onClick={() => setDrawerOpen(false)}
-          className={`mt-2 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-            isActive(pathname, '/pricing')
-              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-              : 'text-amber-600 hover:bg-amber-500/10 dark:text-amber-400'
-          }`}
-        >
-          <Crown className="h-4 w-4 shrink-0" />
-          {isPremium ? 'Premium' : 'Upgrade'}
-        </Link>
-      )}
     </nav>
   );
 

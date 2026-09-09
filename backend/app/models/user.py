@@ -27,7 +27,6 @@ if TYPE_CHECKING:
     from .conversation import Conversation
     from .document import Document
     from .learning import KnowledgeGap, LearningGoal, LearningPlan
-    from .payment import Subscription
     from .quiz import QuizAttempt
     from .telegram import TelegramUser
 
@@ -105,19 +104,6 @@ class User(Base):
     telegram_users: Mapped[list["TelegramUser"]] = relationship(
         "TelegramUser", back_populates="user", cascade="all, delete-orphan"
     )
-    subscription: Mapped[Optional["Subscription"]] = relationship(
-        "Subscription", back_populates="user", uselist=False, cascade="all, delete-orphan"
-    )
-    payments: Mapped[list["Payment"]] = relationship(
-        "Payment", back_populates="user", cascade="all, delete-orphan"
-    )
 
     def __repr__(self) -> str:
         return f"<User(id={self.id}, email={self.email})>"
-
-    @property
-    def is_premium(self) -> bool:
-        """Check if user has premium access."""
-        return self.role == UserRole.PREMIUM or (
-            self.subscription and self.subscription.status == "active"
-        )

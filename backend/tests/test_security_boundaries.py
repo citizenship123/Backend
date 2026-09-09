@@ -1,9 +1,6 @@
-"""Regression tests for authentication and payment security boundaries."""
-
-from fastapi import HTTPException
+"""Regression tests for authentication security boundaries."""
 
 from app.services.auth import AuthService
-from app.services.payment import _safe_redirect_url
 
 
 def test_access_token_cannot_be_used_as_refresh_token(db_session, test_user):
@@ -21,17 +18,3 @@ def test_refresh_token_has_explicit_type(db_session, test_user):
     assert token_data is not None
     assert token_data.user_id == test_user.uuid
     assert service.decode_token(refresh_token) is None
-
-
-def test_checkout_redirect_accepts_configured_frontend_origin():
-    url = "http://localhost:3000/pricing?checkout=success"
-    assert _safe_redirect_url(url, "fallback") == url
-
-
-def test_checkout_redirect_rejects_external_origin():
-    try:
-        _safe_redirect_url("https://attacker.example/checkout", "fallback")
-    except HTTPException as exc:
-        assert exc.status_code == 400
-    else:
-        raise AssertionError("external checkout redirect was accepted")

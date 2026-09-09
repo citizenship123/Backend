@@ -41,9 +41,6 @@ pillow>=10.4.0
 # Telegram Bot
 python-telegram-bot>=20.7
 
-# Payments
-stripe>=7.10.0
-
 # Storage: uploads are written to local disk (UPLOAD_DIR). Add boto3/supabase back
 # here if you move to object storage (recommended for multi-instance / persistent files).
 
