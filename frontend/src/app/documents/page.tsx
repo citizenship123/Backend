@@ -8,10 +8,13 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Share2,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import {
+  Badge,
   Card,
   EmptyState,
   PrimaryButton,
@@ -19,7 +22,7 @@ import {
   Skeleton,
   StatusBadge,
 } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, Workspace } from '@/lib/api';
 
 interface Doc {
   id: number;
@@ -32,6 +35,10 @@ interface Doc {
   description?: string | null;
   total_chunks: number;
   created_at: string;
+  /** Uploader. Differs from the signed-in user for workspace-shared documents. */
+  owner_id: number;
+  workspace_id?: number | null;
+  workspace_name?: string | null;
 }
 
 const UNCATEGORIZED = 'Uncategorized';
@@ -53,6 +60,10 @@ export default function DocumentsPage() {
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [openingId, setOpeningId] = useState<number | null>(null);
+  const [myUserId, setMyUserId] = useState<number | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [sharingId, setSharingId] = useState<number | null>(null);
+  const [sharePending, setSharePending] = useState(false);
 
   const load = async () => {
     try {
@@ -68,7 +79,45 @@ export default function DocumentsPage() {
 
   useEffect(() => {
     void load();
+    // Who am I, and where could I share? Both fail quietly — the library still
+    // works without them, it just cannot offer the sharing controls.
+    api
+      .getCurrentUser()
+      .then((u) => setMyUserId(u.id))
+      .catch(() => setMyUserId(null));
+    api
+      .listWorkspaces()
+      .then(setWorkspaces)
+      .catch(() => setWorkspaces([]));
   }, []);
+
+  const isMine = (doc: Doc) => myUserId === null || doc.owner_id === myUserId;
+
+  const share = async (doc: Doc, workspaceId: number) => {
+    setSharePending(true);
+    try {
+      await api.shareDocumentToWorkspace(workspaceId, doc.id);
+      setSharingId(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to share document');
+    } finally {
+      setSharePending(false);
+    }
+  };
+
+  const unshare = async (doc: Doc) => {
+    if (!doc.workspace_id) return;
+    setSharePending(true);
+    try {
+      await api.unshareDocumentFromWorkspace(doc.workspace_id, doc.id);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to stop sharing');
+    } finally {
+      setSharePending(false);
+    }
+  };
 
   const topics = useMemo(() => {
     const counts = new Map<string, number>();
@@ -230,6 +279,13 @@ export default function DocumentsPage() {
                       </p>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <StatusBadge status={doc.status} />
+                        {doc.workspace_name && (
+                          <Badge tone="info">
+                            <Users className="mr-1 h-3 w-3" aria-hidden />
+                            {doc.workspace_name}
+                          </Badge>
+                        )}
+                        {!isMine(doc) && <Badge>Shared with you</Badge>}
                         {editingId === doc.id ? (
                           <span className="flex items-center gap-1.5">
                             <input
@@ -255,7 +311,7 @@ export default function DocumentsPage() {
                               )}
                             </SecondaryButton>
                           </span>
-                        ) : (
+                        ) : isMine(doc) ? (
                           <button
                             onClick={() => {
                               setEditingId(doc.id);
@@ -268,12 +324,70 @@ export default function DocumentsPage() {
                             {doc.topic || 'Add to collection'}
                             <Pencil className="h-2.5 w-2.5 opacity-60" aria-hidden />
                           </button>
+                        ) : (
+                          doc.topic && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                              <FolderOpen className="h-3 w-3" aria-hidden />
+                              {doc.topic}
+                            </span>
+                          )
                         )}
                       </div>
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {confirmDeleteId === doc.id ? (
+                    {isMine(doc) && workspaces.length > 0 && (
+                      doc.workspace_id ? (
+                        <button
+                          onClick={() => void unshare(doc)}
+                          disabled={sharePending}
+                          className="rounded-lg p-2 text-primary transition hover:bg-primary/10 disabled:opacity-50"
+                          title={`Stop sharing with ${doc.workspace_name ?? 'the workspace'}`}
+                          aria-label={`Stop sharing ${doc.title}`}
+                        >
+                          <Share2 className="h-4 w-4" aria-hidden />
+                        </button>
+                      ) : sharingId === doc.id ? (
+                        <div className="flex items-center gap-1">
+                          <select
+                            autoFocus
+                            defaultValue=""
+                            disabled={sharePending}
+                            aria-label={`Share ${doc.title} with a workspace`}
+                            onChange={(e) => {
+                              const id = Number(e.target.value);
+                              if (id) void share(doc, id);
+                            }}
+                            className="h-8 rounded-lg border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-primary/40"
+                          >
+                            <option value="" disabled>
+                              Share with…
+                            </option>
+                            {workspaces.map((w) => (
+                              <option key={w.id} value={w.id}>
+                                {w.name}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            onClick={() => setSharingId(null)}
+                            className="rounded-lg border bg-card px-2 py-1 text-xs font-medium transition hover:bg-accent"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setSharingId(doc.id)}
+                          className="rounded-lg p-2 text-muted-foreground transition hover:bg-muted hover:text-primary"
+                          title="Share with a workspace"
+                          aria-label={`Share ${doc.title} with a workspace`}
+                        >
+                          <Share2 className="h-4 w-4" aria-hidden />
+                        </button>
+                      )
+                    )}
+                    {!isMine(doc) ? null : confirmDeleteId === doc.id ? (
                       <>
                         <span className="text-xs text-muted-foreground">Delete?</span>
                         <button

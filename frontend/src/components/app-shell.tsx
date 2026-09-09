@@ -14,16 +14,12 @@ import {
   Menu,
   MessageSquareText,
   Send,
-  User as UserIcon,
+  Users,
   X,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { AppLogo } from '@/components/logo';
 import { api, User } from '@/lib/api';
-
-// Launch mode: every user has full access, so the Upgrade entry is hidden.
-// Flip to true (together with backend ENFORCE_FREE_TIER=True) to bring back
-// the paywall once there are enough users.
 
 // Grouped so the sidebar reads as a hierarchy instead of eight equal links:
 // the daily drivers on top, the study loop in the middle, account last.
@@ -35,6 +31,7 @@ const NAV_GROUPS: {
     items: [
       { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { href: '/chat', label: 'AI Companion', icon: MessageSquareText },
+      { href: '/workspaces', label: 'Workspaces', icon: Users },
     ],
   },
   {
@@ -60,7 +57,7 @@ const MOBILE_NAV = [
   { href: '/chat', label: 'Chat', icon: MessageSquareText },
   { href: '/documents', label: 'Docs', icon: FileText },
   { href: '/quizzes/generate', label: 'Quiz', icon: BookOpenCheck },
-  { href: '/profile', label: 'Profile', icon: UserIcon },
+  { href: '/workspaces', label: 'Groups', icon: Users },
 ];
 
 function isActive(pathname: string, href: string) {
