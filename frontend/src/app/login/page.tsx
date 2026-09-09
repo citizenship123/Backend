@@ -17,9 +17,9 @@ declare global {
 }
 
 const HIGHLIGHTS = [
-  'Grounded answers with citations from your own materials',
-  'Quizzes that reveal your knowledge gaps',
-  'Adaptive, day-by-day learning plans',
+  'Study groups for courses, projects, and research',
+  'Questions, helpful replies, and project collaborators',
+  'Shared sources alongside your personal AI study tools',
 ];
 
 function BrandMark() {
@@ -47,7 +47,7 @@ export default function LoginPage() {
           setError('');
           try {
             await api.loginWithGoogle(response.credential);
-            router.push('/dashboard');
+            router.push('/workspaces/discover');
           } catch (err) {
             setError(err instanceof Error ? err.message : 'Google sign-in failed');
           }
@@ -81,9 +81,9 @@ export default function LoginPage() {
     const slowTimer = setTimeout(() => setSlow(true), 4000);
     try {
       // api.login() updates the ApiClient's in-memory token (not just
-      // localStorage), so the redirect to /dashboard stays authenticated.
+      // storage), so the redirect to the community hub stays authenticated.
       await api.login(email, password);
-      router.push('/dashboard');
+      router.push('/workspaces/discover');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
@@ -108,11 +108,11 @@ export default function LoginPage() {
           <div>
             <AnimatedLogo className="mb-8" size={132} />
             <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
-              Continue from the material you already uploaded.
+              Pick up the conversation. Keep learning together.
             </h1>
             <p className="mt-5 max-w-md text-base leading-7 text-muted-foreground">
-              Your private workspace keeps documents, quizzes, learning plans, and citations
-              connected — so studying picks up right where you left off.
+              Return to your study groups, project discussions, and shared sources. Your personal
+              documents and AI study tools are here when you need them.
             </p>
             <ul className="mt-8 space-y-3">
               {HIGHLIGHTS.map((item) => (

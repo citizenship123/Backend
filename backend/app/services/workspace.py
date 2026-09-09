@@ -18,6 +18,7 @@ from ..models.user import User
 from ..models.workspace import (
     Workspace,
     WorkspaceMember,
+    WorkspacePost,
     WorkspaceRole,
     WorkspaceVisibility,
     generate_join_code,
@@ -104,7 +105,12 @@ class WorkspaceService:
         if search:
             term = f"%{search.strip()}%"
             query = query.filter(Workspace.name.ilike(term) | Workspace.description.ilike(term))
-        return query.order_by(Workspace.created_at.desc()).offset(offset).limit(limit).all()
+        return (
+            query.order_by(Workspace.created_at.desc(), Workspace.id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
 
     # --- counts (one query each, for list responses) --------------------
 
@@ -198,6 +204,9 @@ class WorkspaceService:
     def delete(self, workspace: Workspace) -> None:
         """Delete a workspace. Shared documents survive and revert to private
         (the FK is ON DELETE SET NULL), so nobody loses their uploads."""
+        self.db.query(WorkspacePost).filter(WorkspacePost.workspace_id == workspace.id).delete(
+            synchronize_session=False
+        )
         self.db.delete(workspace)
         self.db.commit()
 

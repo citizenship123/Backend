@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import Boolean, DateTime
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
@@ -140,3 +140,26 @@ class WorkspaceMember(Base):
     def can_manage(self) -> bool:
         """Owners and admins may manage members and workspace settings."""
         return self.role in (WorkspaceRole.OWNER, WorkspaceRole.ADMIN)
+
+
+class WorkspacePost(Base):
+    """Member-only discussion; replies have one root post, never nested threads."""
+
+    __tablename__ = "workspace_posts"
+    __table_args__ = (Index("ix_workspace_posts_feed", "workspace_id", "parent_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    author_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    parent_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("workspace_posts.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="question")
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    resolved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    author: Mapped["User"] = relationship("User")

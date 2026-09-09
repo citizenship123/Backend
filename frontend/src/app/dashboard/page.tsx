@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AppShell } from '@/components/app-shell';
@@ -79,23 +79,12 @@ export default function DashboardPage() {
   // value is set in the effect below (the dashboard shows a spinner until then).
   const [onboardingDismissed, setOnboardingDismissed] = useState(true);
 
-  useEffect(() => {
-    const token = api.getToken();
-    if (!token) {
-      router.push('/login');
-      return;
-    }
-    setGoal(localStorage.getItem('ilm_goal'));
-    setOnboardingDismissed(localStorage.getItem('ilm_onboarding_dismissed') === '1');
-    void fetchDashboardData();
-  }, [router]);
-
   const dismissOnboarding = () => {
     localStorage.setItem('ilm_onboarding_dismissed', '1');
     setOnboardingDismissed(true);
   };
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = useCallback(async () => {
     const token = api.getToken();
     if (!token) {
       router.push('/login');
@@ -133,7 +122,18 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [router]);
+
+  useEffect(() => {
+    const token = api.getToken();
+    if (!token) {
+      router.push('/login');
+      return;
+    }
+    setGoal(localStorage.getItem('ilm_goal'));
+    setOnboardingDismissed(localStorage.getItem('ilm_onboarding_dismissed') === '1');
+    void fetchDashboardData();
+  }, [router, fetchDashboardData]);
 
   // Lightweight refresh of just the documents list (used while polling).
   const refreshDocuments = async () => {

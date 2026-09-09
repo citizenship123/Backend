@@ -1,7 +1,7 @@
 """Pydantic schemas for workspaces."""
 
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -86,3 +86,26 @@ class SharedDocumentResponse(BaseModel):
     shared_by_id: int
     shared_by_name: Optional[str] = None
     is_mine: bool = False
+
+
+class WorkspacePostCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    body: str = Field(min_length=1, max_length=4000)
+    kind: Literal["question", "project", "update"] = "question"
+    parent_id: Optional[int] = Field(None, gt=0)
+
+
+class WorkspacePostUpdate(BaseModel):
+    resolved: bool
+
+
+class WorkspacePostResponse(BaseModel):
+    id: int
+    author_name: str
+    kind: str
+    body: str
+    parent_id: Optional[int]
+    resolved: bool
+    created_at: datetime
+    can_manage: bool

@@ -7,6 +7,7 @@ import {
   BarChart3,
   BookOpenCheck,
   Brain,
+  Compass,
   CalendarDays,
   FileText,
   LayoutDashboard,
@@ -18,56 +19,62 @@ import {
   X,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { LanguageToggle } from '@/components/language-toggle';
+import { useI18n } from '@/components/i18n-provider';
 import { AppLogo } from '@/components/logo';
 import { api, User } from '@/lib/api';
 
 // Grouped so the sidebar reads as a hierarchy instead of eight equal links:
 // the daily drivers on top, the study loop in the middle, account last.
+// Labels are translation keys, resolved at render time so switching language
+// updates the nav without a reload.
 const NAV_GROUPS: {
-  label?: string;
-  items: { href: string; label: string; icon: typeof LayoutDashboard }[];
+  labelKey?: string;
+  items: { href: string; labelKey: string; icon: typeof LayoutDashboard }[];
 }[] = [
   {
     items: [
-      { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { href: '/chat', label: 'AI Companion', icon: MessageSquareText },
-      { href: '/workspaces', label: 'Workspaces', icon: Users },
+      { href: '/workspaces/discover', labelKey: 'nav.hub', icon: Compass },
+      { href: '/chat', labelKey: 'nav.companion', icon: MessageSquareText },
+      { href: '/workspaces', labelKey: 'nav.workspaces', icon: Users },
     ],
   },
   {
-    label: 'Study',
+    labelKey: 'nav.study',
     items: [
-      { href: '/documents', label: 'Documents', icon: FileText },
-      { href: '/quizzes/generate', label: 'Quizzes', icon: BookOpenCheck },
-      { href: '/learning-plans', label: 'Learning Plan', icon: CalendarDays },
-      { href: '/gaps', label: 'Gaps Report', icon: Brain },
+      { href: '/dashboard', labelKey: 'nav.dashboard', icon: LayoutDashboard },
+      { href: '/documents', labelKey: 'nav.documents', icon: FileText },
+      { href: '/quizzes/generate', labelKey: 'nav.quizzes', icon: BookOpenCheck },
+      { href: '/learning-plans', labelKey: 'nav.learningPlan', icon: CalendarDays },
+      { href: '/gaps', labelKey: 'nav.gaps', icon: Brain },
     ],
   },
   {
-    label: 'Account',
+    labelKey: 'nav.account',
     items: [
-      { href: '/profile', label: 'Profile', icon: BarChart3 },
-      { href: '/settings/telegram', label: 'Telegram', icon: Send },
+      { href: '/profile', labelKey: 'nav.profile', icon: BarChart3 },
+      { href: '/settings/telegram', labelKey: 'nav.telegram', icon: Send },
     ],
   },
 ];
 
 const MOBILE_NAV = [
-  { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
-  { href: '/chat', label: 'Chat', icon: MessageSquareText },
-  { href: '/documents', label: 'Docs', icon: FileText },
-  { href: '/quizzes/generate', label: 'Quiz', icon: BookOpenCheck },
-  { href: '/workspaces', label: 'Groups', icon: Users },
+  { href: '/workspaces/discover', labelKey: 'nav.mobile.home', icon: Compass },
+  { href: '/chat', labelKey: 'nav.mobile.chat', icon: MessageSquareText },
+  { href: '/documents', labelKey: 'nav.mobile.docs', icon: FileText },
+  { href: '/quizzes/generate', labelKey: 'nav.mobile.quiz', icon: BookOpenCheck },
+  { href: '/workspaces', labelKey: 'nav.mobile.groups', icon: Users },
 ];
 
 function isActive(pathname: string, href: string) {
   if (href === '/dashboard') return pathname === '/dashboard';
+  if (href === '/workspaces' && pathname === '/workspaces/discover') return false;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function Brand({ className = '' }: { className?: string }) {
   return (
-    <Link href="/dashboard" className={`flex items-center gap-2.5 ${className}`}>
+    <Link href="/workspaces/discover" className={`flex items-center gap-2.5 ${className}`}>
       <AppLogo size={32} />
       <span className="font-serif text-lg font-semibold tracking-tight text-foreground">
         Ilm <span className="text-primary">AI</span>
@@ -91,6 +98,7 @@ export function AppShell({
   const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { t } = useI18n();
 
   useEffect(() => {
     if (!api.getToken()) {
@@ -106,14 +114,14 @@ export function AppShell({
   const nav = (
     <nav className="flex flex-1 flex-col gap-1">
       {NAV_GROUPS.map((group, gi) => (
-        <div key={group.label ?? gi} className={gi > 0 ? 'mt-4' : ''}>
-          {group.label && (
+        <div key={group.labelKey ?? gi} className={gi > 0 ? 'mt-4' : ''}>
+          {group.labelKey && (
             <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground/60">
-              {group.label}
+              {t(group.labelKey)}
             </p>
           )}
           <div className="flex flex-col gap-1">
-            {group.items.map(({ href, label, icon: Icon }) => {
+            {group.items.map(({ href, labelKey, icon: Icon }) => {
               const active = isActive(pathname, href);
               return (
                 <Link
@@ -127,7 +135,7 @@ export function AppShell({
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
-                  {label}
+                  {t(labelKey)}
                 </Link>
               );
             })}
@@ -144,12 +152,14 @@ export function AppShell({
           {(user?.full_name || user?.email || '?').charAt(0).toUpperCase()}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{user?.full_name || 'Learner'}</p>
+          <p className="truncate text-sm font-medium">
+            {user?.full_name || t('shell.learner')}
+          </p>
           <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
         </div>
         <button
           onClick={() => api.logout()}
-          title="Log out"
+          title={t('shell.logout')}
           className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <LogOut className="h-4 w-4" />
@@ -164,7 +174,10 @@ export function AppShell({
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-card/50 px-4 py-5 backdrop-blur lg:flex">
         <div className="mb-6 flex items-center justify-between">
           <Brand />
-          <ThemeToggle />
+          <div className="flex items-center gap-1">
+            <LanguageToggle />
+            <ThemeToggle />
+          </div>
         </div>
         {nav}
         {userFooter}
@@ -174,11 +187,12 @@ export function AppShell({
       <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-background/80 px-4 py-3 backdrop-blur lg:hidden">
         <Brand />
         <div className="flex items-center gap-1">
+          <LanguageToggle />
           <ThemeToggle />
           <button
             onClick={() => setDrawerOpen(true)}
             className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
-            aria-label="Open menu"
+            aria-label={t('shell.openMenu')}
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -198,7 +212,7 @@ export function AppShell({
               <button
                 onClick={() => setDrawerOpen(false)}
                 className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
-                aria-label="Close menu"
+                aria-label={t('shell.closeMenu')}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -222,7 +236,7 @@ export function AppShell({
 
       {/* Mobile bottom nav */}
       <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t bg-background/90 py-1.5 backdrop-blur lg:hidden">
-        {MOBILE_NAV.map(({ href, label, icon: Icon }) => {
+        {MOBILE_NAV.map(({ href, labelKey, icon: Icon }) => {
           const active = isActive(pathname, href);
           return (
             <Link
@@ -233,7 +247,7 @@ export function AppShell({
               }`}
             >
               <Icon className="h-5 w-5" />
-              {label}
+              {t(labelKey)}
             </Link>
           );
         })}

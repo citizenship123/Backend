@@ -21,10 +21,12 @@ import {
   SecondaryButton,
   Skeleton,
 } from '@/components/ui';
+import { useI18n } from '@/components/i18n-provider';
 import { WorkspaceCard } from '@/components/workspace-card';
 import { api, Workspace, WorkspaceVisibility } from '@/lib/api';
 
 export default function WorkspacesPage() {
+  const { t } = useI18n();
   const router = useRouter();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,11 +48,11 @@ export default function WorkspacesPage() {
       setWorkspaces(await api.listWorkspaces());
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load your workspaces.');
+      setError(err instanceof Error ? err.message : t('ws.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
@@ -70,7 +72,7 @@ export default function WorkspacesPage() {
       });
       router.push(`/workspaces/${created.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create the workspace.');
+      setError(err instanceof Error ? err.message : t('ws.create.failed'));
       setCreating(false);
     }
   };
@@ -84,62 +86,60 @@ export default function WorkspacesPage() {
       const joined = await api.joinWorkspaceWithCode(joinCode.trim());
       router.push(`/workspaces/${joined.id}`);
     } catch (err) {
-      setJoinError(err instanceof Error ? err.message : 'Could not join with that code.');
+      setJoinError(err instanceof Error ? err.message : t('ws.join.failed'));
       setJoining(false);
     }
   };
 
   return (
     <AppShell
-      title="Workspaces"
+      title={t('ws.title')}
       actions={
         <div className="flex gap-2">
           <Link href="/workspaces/discover">
             <SecondaryButton>
               <Compass className="h-4 w-4" />
-              <span className="hidden sm:inline">Discover</span>
+              <span className="hidden sm:inline">{t('ws.discover')}</span>
             </SecondaryButton>
           </Link>
           <PrimaryButton onClick={() => setShowCreate((v) => !v)}>
             <Plus className="h-4 w-4" />
-            <span className="hidden sm:inline">New workspace</span>
+            <span className="hidden sm:inline">{t('ws.new')}</span>
           </PrimaryButton>
         </div>
       }
     >
       <div className="space-y-6">
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          A workspace is where a course, a lab, or a study group keeps its material together.
-          Share a document into one and everyone in it can chat with the AI about it, quiz
-          themselves on it, and build learning plans from it.
-        </p>
+        <p className="max-w-2xl text-sm text-muted-foreground">{t('ws.intro')}</p>
 
         {showCreate && (
           <Card className="p-5 sm:p-6">
-            <h2 className="mb-4 font-serif text-lg font-medium">Start a workspace</h2>
+            <h2 className="mb-4 font-serif text-lg font-medium">{t('ws.create.heading')}</h2>
             <form onSubmit={create} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block">
-                  <span className="mb-1.5 block text-sm font-medium">Name</span>
+                  <span className="mb-1.5 block text-sm font-medium">{t('ws.create.name')}</span>
                   <input
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     required
                     maxLength={120}
-                    placeholder="Organic Chemistry 201"
+                    placeholder={t('ws.create.namePlaceholder')}
                     className="h-10 w-full rounded-lg border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary/40"
                   />
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-sm font-medium">
-                    Field of study{' '}
-                    <span className="font-normal text-muted-foreground">(optional)</span>
+                    {t('ws.create.subject')}{' '}
+                    <span className="font-normal text-muted-foreground">
+                      {t('ws.create.optional')}
+                    </span>
                   </span>
                   <input
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
                     maxLength={120}
-                    placeholder="Chemistry"
+                    placeholder={t('ws.create.subjectPlaceholder')}
                     className="h-10 w-full rounded-lg border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary/40"
                   />
                 </label>
@@ -147,35 +147,39 @@ export default function WorkspacesPage() {
 
               <label className="block">
                 <span className="mb-1.5 block text-sm font-medium">
-                  What is it for?{' '}
-                  <span className="font-normal text-muted-foreground">(optional)</span>
+                  {t('ws.create.purpose')}{' '}
+                  <span className="font-normal text-muted-foreground">
+                    {t('ws.create.optional')}
+                  </span>
                 </span>
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={2}
                   maxLength={2000}
-                  placeholder="Second-year reaction mechanisms — notes, past papers, and problem sets."
+                  placeholder={t('ws.create.purposePlaceholder')}
                   className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/40"
                 />
               </label>
 
               <fieldset>
-                <legend className="mb-1.5 text-sm font-medium">Who can find it</legend>
+                <legend className="mb-1.5 text-sm font-medium">
+                  {t('ws.create.whoCanFind')}
+                </legend>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <VisibilityOption
                     checked={visibility === 'private'}
                     onSelect={() => setVisibility('private')}
                     icon={<Lock className="h-4 w-4" />}
-                    title="Private"
-                    description="Only people you give the join code to."
+                    title={t('ws.visibility.private')}
+                    description={t('ws.visibility.privateHint')}
                   />
                   <VisibilityOption
                     checked={visibility === 'public'}
                     onSelect={() => setVisibility('public')}
                     icon={<Globe className="h-4 w-4" />}
-                    title="Public"
-                    description="Listed in Discover so anyone can join."
+                    title={t('ws.visibility.public')}
+                    description={t('ws.visibility.publicHint')}
                   />
                 </div>
               </fieldset>
@@ -184,9 +188,11 @@ export default function WorkspacesPage() {
 
               <div className="flex gap-2">
                 <PrimaryButton type="submit" disabled={creating || !name.trim()}>
-                  {creating ? 'Creating…' : 'Create workspace'}
+                  {creating ? t('ws.create.submitting') : t('ws.create.submit')}
                 </PrimaryButton>
-                <SecondaryButton onClick={() => setShowCreate(false)}>Cancel</SecondaryButton>
+                <SecondaryButton onClick={() => setShowCreate(false)}>
+                  {t('action.cancel')}
+                </SecondaryButton>
               </div>
             </form>
           </Card>
@@ -195,22 +201,20 @@ export default function WorkspacesPage() {
         <Card className="p-5 sm:p-6">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-primary" aria-hidden />
-            <h2 className="font-serif text-lg font-medium">Join with a code</h2>
+            <h2 className="font-serif text-lg font-medium">{t('ws.join.heading')}</h2>
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Someone shared an eight-character code with you? Enter it here.
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('ws.join.hint')}</p>
           <form onSubmit={join} className="mt-3 flex flex-wrap gap-2">
             <input
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
               placeholder="ABCD2345"
               maxLength={16}
-              aria-label="Join code"
+              aria-label={t('ws.join.label')}
               className="h-10 w-44 rounded-lg border bg-background px-3 font-mono text-sm uppercase tracking-widest outline-none focus:ring-2 focus:ring-primary/40"
             />
             <PrimaryButton type="submit" disabled={joining || !joinCode.trim()}>
-              {joining ? 'Joining…' : 'Join'}
+              {joining ? t('action.joining') : t('action.join')}
             </PrimaryButton>
           </form>
           {joinError && (
@@ -227,18 +231,18 @@ export default function WorkspacesPage() {
         ) : workspaces.length === 0 ? (
           <EmptyState
             icon={Users}
-            title="You are not in any workspace yet"
-            description="Create one for your course or research group, join with a code, or browse the public ones."
+            title={t('ws.empty.title')}
+            description={t('ws.empty.description')}
             action={
               <div className="flex gap-2">
                 <PrimaryButton onClick={() => setShowCreate(true)}>
                   <Plus className="h-4 w-4" />
-                  New workspace
+                  {t('ws.new')}
                 </PrimaryButton>
                 <Link href="/workspaces/discover">
                   <SecondaryButton>
                     <Compass className="h-4 w-4" />
-                    Discover
+                    {t('ws.discover')}
                   </SecondaryButton>
                 </Link>
               </div>

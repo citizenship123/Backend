@@ -1,7 +1,7 @@
-"""Drop the payment and subscription tables.
+"""Retire billing without deleting historical payment data.
 
-Ilm AI is free to use, so the Stripe billing layer was removed. This drops the
-tables it owned; nothing else references them.
+The app no longer uses billing tables. Keep existing records in place during
+deployment; removing a feature must not erase financial history.
 
 Revision ID: b2d3e4f5a6c7
 Revises: a1c2e3f4d5b6
@@ -21,13 +21,13 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # payments references subscriptions, so it has to go first.
-    op.drop_table("payments")
-    op.drop_table("subscriptions")
-    sa.Enum(name="paymentstatus").drop(op.get_bind(), checkfirst=True)
+    """Keep legacy tables and records; the application no longer reads them."""
 
 
 def downgrade() -> None:
+    tables = set(sa.inspect(op.get_bind()).get_table_names())
+    if {"payments", "subscriptions"}.issubset(tables):
+        return
     # Only the payments table uses this enum, so create_table emits the
     # CREATE TYPE; creating it here too would abort with DuplicateObject.
     payment_status = sa.Enum(

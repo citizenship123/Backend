@@ -20,6 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { WorkspaceDiscussion } from '@/components/workspace-discussion';
 import { AppShell } from '@/components/app-shell';
 import {
   Badge,
@@ -226,6 +227,8 @@ export default function WorkspaceDetailPage() {
             </p>
           )}
         </Card>
+
+        <WorkspaceDiscussion key={workspaceId} workspaceId={workspaceId} />
 
         {/* Join code — managers only */}
         {canManage && workspace.join_code && (

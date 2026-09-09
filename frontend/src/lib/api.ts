@@ -64,6 +64,19 @@ export interface Quiz {
   questions?: QuizQuestion[];
 }
 
+export type PostKind = 'question' | 'project' | 'update';
+
+export interface WorkspacePost {
+  id: number;
+  author_name: string;
+  kind: PostKind;
+  body: string;
+  parent_id: number | null;
+  resolved: boolean;
+  created_at: string;
+  can_manage: boolean;
+}
+
 export type WorkspaceRole = 'owner' | 'admin' | 'member';
 export type WorkspaceVisibility = 'private' | 'public';
 
@@ -736,6 +749,25 @@ class ApiClient {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
+  }
+
+  async listWorkspacePosts(workspaceId: number, parentId?: number, before?: number): Promise<WorkspacePost[]> {
+    const q = new URLSearchParams();
+    if (parentId !== undefined) q.set('parent_id', String(parentId));
+    if (before !== undefined) q.set('before', String(before));
+    return this.request(`/workspaces/${workspaceId}/posts?${q}`);
+  }
+
+  async createWorkspacePost(workspaceId: number, data: { body: string; kind: PostKind; parent_id?: number }): Promise<WorkspacePost> {
+    return this.request(`/workspaces/${workspaceId}/posts`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async resolveWorkspacePost(workspaceId: number, postId: number, resolved: boolean): Promise<WorkspacePost> {
+    return this.request(`/workspaces/${workspaceId}/posts/${postId}`, { method: 'PATCH', body: JSON.stringify({ resolved }) });
+  }
+
+  async deleteWorkspacePost(workspaceId: number, postId: number): Promise<void> {
+    return this.request(`/workspaces/${workspaceId}/posts/${postId}`, { method: 'DELETE' });
   }
 
   // === Workspaces ===
