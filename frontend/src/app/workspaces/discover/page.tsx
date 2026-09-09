@@ -1,0 +1,198 @@
+'use client';
+
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, Compass, Search, Users } from 'lucide-react';
+import { AppShell } from '@/components/app-shell';
+import { Card, EmptyState, PrimaryButton, SecondaryButton, Skeleton } from '@/components/ui';
+import { WorkspaceCard } from '@/components/workspace-card';
+import { api, Workspace } from '@/lib/api';
+
+export default function DiscoverPage() {
+  const router = useRouter();
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [subjects, setSubjects] = useState<{ subject: string; workspaces: number }[]>([]);
+  const [activeSubject, setActiveSubject] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [joiningId, setJoiningId] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const results = await api.discoverWorkspaces({
+        subject: activeSubject ?? undefined,
+        search: submittedSearch || undefined,
+      });
+      setWorkspaces(results);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load public workspaces.');
+    } finally {
+      setLoading(false);
+    }
+  }, [activeSubject, submittedSearch]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    api
+      .listWorkspaceSubjects()
+      .then(setSubjects)
+      .catch(() => setSubjects([]));
+  }, []);
+
+  const submitSearch = (e: FormEvent) => {
+    e.preventDefault();
+    setSubmittedSearch(search.trim());
+  };
+
+  const join = async (workspaceId: number) => {
+    setJoiningId(workspaceId);
+    try {
+      await api.joinPublicWorkspace(workspaceId);
+      router.push(`/workspaces/${workspaceId}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not join that workspace.');
+      setJoiningId(null);
+    }
+  };
+
+  return (
+    <AppShell
+      title="Discover"
+      actions={
+        <Link href="/workspaces">
+          <SecondaryButton>
+            <ArrowLeft className="h-4 w-4" />
+            <span className="hidden sm:inline">My workspaces</span>
+          </SecondaryButton>
+        </Link>
+      }
+    >
+      <div className="space-y-6">
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Public workspaces other students and researchers have opened up. Join one to read
+          what they have shared and study alongside them.
+        </p>
+
+        <form onSubmit={submitSearch} className="flex flex-wrap gap-2">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name or description"
+              aria-label="Search workspaces"
+              className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+            />
+          </div>
+          <PrimaryButton type="submit">Search</PrimaryButton>
+        </form>
+
+        {subjects.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveSubject(null)}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                activeSubject === null
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              All fields
+            </button>
+            {subjects.map(({ subject, workspaces: count }) => (
+              <button
+                key={subject}
+                type="button"
+                onClick={() => setActiveSubject(subject)}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                  activeSubject === subject
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-muted text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {subject} ({count})
+              </button>
+            ))}
+          </div>
+        )}
+
+        {error && (
+          <Card className="border-red-500/30 p-4">
+            <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+          </Card>
+        )}
+
+        {loading ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-36" />
+            ))}
+          </div>
+        ) : workspaces.length === 0 ? (
+          <EmptyState
+            icon={Compass}
+            title="Nothing public here yet"
+            description={
+              submittedSearch || activeSubject
+                ? 'No public workspace matches that. Try a different search.'
+                : 'Be the first — create a workspace and set it to public so others can find it.'
+            }
+            action={
+              <Link href="/workspaces">
+                <PrimaryButton>Create a workspace</PrimaryButton>
+              </Link>
+            }
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {workspaces.map((w) =>
+              w.my_role ? (
+                <WorkspaceCard key={w.id} workspace={w} />
+              ) : (
+                <Card key={w.id} className="flex h-full flex-col p-5">
+                  <h3 className="font-serif text-base font-medium leading-snug">{w.name}</h3>
+                  {w.subject && (
+                    <p className="mt-1 text-xs font-medium uppercase tracking-wide text-primary">
+                      {w.subject}
+                    </p>
+                  )}
+                  {w.description && (
+                    <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">
+                      {w.description}
+                    </p>
+                  )}
+                  <div className="mt-3 flex items-center gap-1 text-xs text-muted-foreground">
+                    <Users className="h-3.5 w-3.5" />
+                    {w.member_count} {w.member_count === 1 ? 'member' : 'members'} ·{' '}
+                    {w.document_count} shared
+                  </div>
+                  <div className="mt-4 pt-1">
+                    <PrimaryButton
+                      onClick={() => join(w.id)}
+                      disabled={joiningId === w.id}
+                      className="w-full"
+                    >
+                      {joiningId === w.id ? 'Joining…' : 'Join'}
+                    </PrimaryButton>
+                  </div>
+                </Card>
+              )
+            )}
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}

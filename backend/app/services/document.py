@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import Depends, HTTPException, UploadFile
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from ..ai import EmbeddingService, get_embedding_service
 from ..config import settings
@@ -249,8 +249,10 @@ class DocumentService:
         Returns:
             List of documents
         """
-        query = self.db.query(Document).filter(
-            readable_documents(user_id) if include_shared else Document.user_id == user_id
+        query = (
+            self.db.query(Document)
+            .options(joinedload(Document.workspace))
+            .filter(readable_documents(user_id) if include_shared else Document.user_id == user_id)
         )
 
         if status:

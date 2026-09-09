@@ -102,6 +102,12 @@ class Document(Base):
         return f"<Document(id={self.id}, filename={self.original_filename})>"
 
     @property
+    def workspace_name(self) -> Optional[str]:
+        """Name of the workspace this is shared into, if any. Callers listing
+        many documents should eager-load `workspace` to avoid an N+1."""
+        return self.workspace.name if self.workspace else None
+
+    @property
     def processing_progress(self) -> float:
         """Calculate processing progress as percentage."""
         if self.total_chunks == 0:

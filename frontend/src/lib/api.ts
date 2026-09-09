@@ -64,6 +64,52 @@ export interface Quiz {
   questions?: QuizQuestion[];
 }
 
+export type WorkspaceRole = 'owner' | 'admin' | 'member';
+export type WorkspaceVisibility = 'private' | 'public';
+
+export interface Workspace {
+  id: number;
+  uuid: string;
+  name: string;
+  description?: string | null;
+  subject?: string | null;
+  visibility: WorkspaceVisibility;
+  created_at: string;
+  member_count: number;
+  document_count: number;
+  /** null when browsing Discover and not yet a member */
+  my_role?: WorkspaceRole | null;
+  /** only sent to members who can manage the workspace */
+  join_code?: string | null;
+  join_code_enabled?: boolean | null;
+}
+
+export interface WorkspaceMember {
+  user_id: number;
+  full_name?: string | null;
+  email?: string | null;
+  avatar_url?: string | null;
+  role: WorkspaceRole;
+  joined_at: string;
+}
+
+export interface WorkspaceDetail extends Workspace {
+  members: WorkspaceMember[];
+}
+
+export interface SharedDocument {
+  id: number;
+  title?: string | null;
+  original_filename: string;
+  file_type: string;
+  status: string;
+  topic?: string | null;
+  created_at: string;
+  shared_by_id: number;
+  shared_by_name?: string | null;
+  is_mine: boolean;
+}
+
 export interface ScoreTrendPoint {
   date: string;
   average_score: number;
@@ -690,6 +736,120 @@ class ApiClient {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
+  }
+
+  // === Workspaces ===
+
+  async listWorkspaces(): Promise<Workspace[]> {
+    return this.request('/workspaces');
+  }
+
+  async discoverWorkspaces(params?: {
+    subject?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<Workspace[]> {
+    const q = new URLSearchParams();
+    if (params?.subject) q.set('subject', params.subject);
+    if (params?.search) q.set('search', params.search);
+    if (params?.limit) q.set('limit', String(params.limit));
+    if (params?.offset) q.set('offset', String(params.offset));
+    const qs = q.toString();
+    return this.request(`/workspaces/discover${qs ? `?${qs}` : ''}`);
+  }
+
+  async listWorkspaceSubjects(): Promise<{ subject: string; workspaces: number }[]> {
+    return this.request('/workspaces/subjects');
+  }
+
+  async createWorkspace(data: {
+    name: string;
+    description?: string;
+    subject?: string;
+    visibility?: WorkspaceVisibility;
+  }): Promise<Workspace> {
+    return this.request('/workspaces', { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async getWorkspace(workspaceId: number): Promise<WorkspaceDetail> {
+    return this.request(`/workspaces/${workspaceId}`);
+  }
+
+  async updateWorkspace(
+    workspaceId: number,
+    data: {
+      name?: string;
+      description?: string;
+      subject?: string;
+      visibility?: WorkspaceVisibility;
+      join_code_enabled?: boolean;
+    }
+  ): Promise<Workspace> {
+    return this.request(`/workspaces/${workspaceId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async joinWorkspaceWithCode(code: string): Promise<Workspace> {
+    return this.request('/workspaces/join', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+  }
+
+  async joinPublicWorkspace(workspaceId: number): Promise<Workspace> {
+    return this.request(`/workspaces/${workspaceId}/join`, { method: 'POST' });
+  }
+
+  async rotateWorkspaceJoinCode(workspaceId: number): Promise<Workspace> {
+    return this.request(`/workspaces/${workspaceId}/join-code/rotate`, { method: 'POST' });
+  }
+
+  async leaveWorkspace(workspaceId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}/leave`, { method: 'POST' });
+  }
+
+  async deleteWorkspace(workspaceId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}`, { method: 'DELETE' });
+  }
+
+  async listWorkspaceMembers(workspaceId: number): Promise<WorkspaceMember[]> {
+    return this.request(`/workspaces/${workspaceId}/members`);
+  }
+
+  async updateWorkspaceMemberRole(
+    workspaceId: number,
+    userId: number,
+    role: WorkspaceRole
+  ): Promise<WorkspaceMember> {
+    return this.request(`/workspaces/${workspaceId}/members/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  }
+
+  async removeWorkspaceMember(workspaceId: number, userId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}/members/${userId}`, { method: 'DELETE' });
+  }
+
+  async transferWorkspaceOwnership(workspaceId: number, userId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}/members/${userId}/transfer-ownership`, {
+      method: 'POST',
+    });
+  }
+
+  async listWorkspaceDocuments(workspaceId: number): Promise<SharedDocument[]> {
+    return this.request(`/workspaces/${workspaceId}/documents`);
+  }
+
+  async shareDocumentToWorkspace(workspaceId: number, documentId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}/documents/${documentId}`, { method: 'POST' });
+  }
+
+  async unshareDocumentFromWorkspace(workspaceId: number, documentId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}/documents/${documentId}`, { method: 'DELETE' });
   }
 }
 
