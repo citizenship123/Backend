@@ -35,7 +35,9 @@ class Settings(BaseSettings):
     database_max_overflow: int = Field(default=10, ge=0, le=50)
 
     # Redis
-    redis_url: str = Field(default="redis://localhost:6379/0")
+    # Optional. Unset means link codes live in-process, which is fine for a
+    # single API instance. Set it only when running more than one replica.
+    redis_url: Optional[str] = None
     redis_cache_ttl: int = Field(default=3600, ge=60)
 
     # AI Provider (gemini or openai) — both speak the

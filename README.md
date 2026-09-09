@@ -25,8 +25,7 @@ graph LR
     subgraph Server
         NG[Nginx] --> API[FastAPI]
         API --> PG[(PostgreSQL)]
-        API --> RD[(Redis)]
-        API --> FS[(File storage)]
+            API --> FS[(File storage)]
     end
     subgraph AI
         LLM[Gemini / OpenAI<br/>chat completions]
@@ -49,7 +48,6 @@ graph LR
 - **PostgreSQL** with **pgvector** for vector storage
 - **SQLAlchemy** ORM with Alembic migrations
 - **Gemini or OpenAI** (OpenAI-compatible API) for chat + embeddings
-- **Redis** for caching
 
 ### Frontend
 - **Next.js 14** with App Router
@@ -203,9 +201,6 @@ GEMINI_API_KEY=your-gemini-key
 # JWT
 JWT_SECRET_KEY=your-jwt-secret
 
-# Redis
-REDIS_URL=redis://localhost:6379/0
-
 # Optional integrations
 TELEGRAM_BOT_TOKEN=...
 GOOGLE_CLIENT_ID=...          # Google OAuth sign-in
@@ -267,7 +262,7 @@ cp .env.example .env      # fill in real secrets — never commit .env
 ```
 
 `deploy.sh` runs `docker compose -f docker-compose.yml -f docker-compose.prod.yml`
-which brings up PostgreSQL (pgvector), Redis, the API (with Alembic migrations),
+which brings up PostgreSQL (pgvector), the API (with Alembic migrations),
 the Next.js frontend, and Nginx (rate limiting, security headers, SSE streaming
 support) on port 80. Point your domain at the server and terminate TLS with
 your provider of choice (e.g. Cloudflare, Caddy, or certbot in front of Nginx).
