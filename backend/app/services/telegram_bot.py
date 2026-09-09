@@ -43,6 +43,7 @@ from ..models.telegram import TelegramReminder, TelegramStreak, TelegramUser
 from ..models.user import User
 from ..services.link_codes import consume_link_code
 from ..services.quiz import QuizService
+from .access import readable_documents
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -524,7 +525,7 @@ class TelegramBotService:
             user_documents = (
                 db.query(Document)
                 .filter(
-                    Document.user_id == telegram_user.user_id,
+                    readable_documents(telegram_user.user_id),
                     Document.status == DocumentStatus.COMPLETED,
                 )
                 .order_by(Document.created_at.desc())

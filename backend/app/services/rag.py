@@ -22,6 +22,7 @@ from ..database import get_db
 from ..models.conversation import Conversation, Message
 from ..models.document import Document, DocumentChunk, DocumentStatus
 from ..models.user import User
+from .access import readable_documents
 
 logger = logging.getLogger(__name__)
 
@@ -190,7 +191,7 @@ class RAGService:
             .options(joinedload(DocumentChunk.document))
             .filter(
                 and_(
-                    Document.user_id == user_id,
+                    readable_documents(user_id),
                     Document.status == DocumentStatus.COMPLETED,
                     DocumentChunk.embedding.isnot(None),
                 )
@@ -282,7 +283,7 @@ class RAGService:
         # Get the user's completed documents
         doc_query = self.db.query(Document).filter(
             and_(
-                Document.user_id == user_id,
+                readable_documents(user_id),
                 Document.status == DocumentStatus.COMPLETED,
             )
         )
@@ -807,7 +808,7 @@ and do not say the materials don't cover it."""
             self.db.query(DocumentChunk)
             .join(Document, DocumentChunk.document_id == Document.id)
             .options(joinedload(DocumentChunk.document))
-            .filter(and_(Document.user_id == user_id, Document.status == DocumentStatus.COMPLETED))
+            .filter(and_(readable_documents(user_id), Document.status == DocumentStatus.COMPLETED))
         )
         if document_ids:
             q = q.filter(DocumentChunk.document_id.in_(document_ids))

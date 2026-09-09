@@ -10,6 +10,7 @@ Revises: a1c2e3f4d5b6
 from typing import Sequence, Union
 
 import sqlalchemy as sa
+
 from alembic import op
 
 # revision identifiers, used by Alembic.
@@ -27,10 +28,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Only the payments table uses this enum, so create_table emits the
+    # CREATE TYPE; creating it here too would abort with DuplicateObject.
     payment_status = sa.Enum(
         "PENDING", "SUCCEEDED", "FAILED", "REFUNDED", "CANCELED", name="paymentstatus"
     )
-    payment_status.create(op.get_bind(), checkfirst=True)
 
     op.create_table(
         "subscriptions",

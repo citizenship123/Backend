@@ -26,6 +26,7 @@ from app.routes import (
     profile_router,
     quiz_router,
     telegram_router,
+    workspaces_router,
 )
 from app.services.telegram_bot import reminder_scheduler, telegram_bot
 
@@ -206,6 +207,7 @@ app.include_router(quiz_router, prefix=settings.api_v1_prefix)
 app.include_router(learning_router, prefix=settings.api_v1_prefix)
 app.include_router(telegram_router, prefix=settings.api_v1_prefix)
 app.include_router(profile_router, prefix=settings.api_v1_prefix)
+app.include_router(workspaces_router, prefix=settings.api_v1_prefix)
 
 
 # === Health Check ===

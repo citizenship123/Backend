@@ -15,6 +15,7 @@ from ..ai import EmbeddingService, get_embedding_service
 from ..config import settings
 from ..database import get_db
 from ..models.document import Document, DocumentChunk, DocumentStatus
+from .access import readable_documents
 
 
 @dataclass
@@ -160,7 +161,7 @@ class RetrievalService:
             .join(Document, DocumentChunk.document_id == Document.id)
             .filter(
                 and_(
-                    Document.user_id == user_id,
+                    readable_documents(user_id),
                     Document.status == DocumentStatus.COMPLETED,
                     DocumentChunk.embedding.isnot(None),
                 )

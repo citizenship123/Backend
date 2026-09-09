@@ -61,6 +61,16 @@ from .telegram import (
     TelegramUserResponse,
     TelegramWebhookUpdate,
 )
+from .workspace import (
+    JoinByCodeRequest,
+    MemberRoleUpdate,
+    SharedDocumentResponse,
+    WorkspaceCreate,
+    WorkspaceDetailResponse,
+    WorkspaceMemberResponse,
+    WorkspaceResponse,
+    WorkspaceUpdate,
+)
 
 __all__ = [
     # Auth
@@ -116,4 +126,13 @@ __all__ = [
     # Telegram
     "TelegramUserResponse",
     "TelegramWebhookUpdate",
+    # Workspace
+    "WorkspaceCreate",
+    "WorkspaceUpdate",
+    "WorkspaceResponse",
+    "WorkspaceDetailResponse",
+    "WorkspaceMemberResponse",
+    "JoinByCodeRequest",
+    "MemberRoleUpdate",
+    "SharedDocumentResponse",
 ]

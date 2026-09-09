@@ -12,13 +12,7 @@ from sqlalchemy import (
     DateTime,
 )
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import (
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    func,
-)
+from sqlalchemy import ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
@@ -29,6 +23,7 @@ if TYPE_CHECKING:
     from .learning import KnowledgeGap, LearningGoal, LearningPlan
     from .quiz import QuizAttempt
     from .telegram import TelegramUser
+    from .workspace import WorkspaceMember
 
 
 class UserRole(str, Enum):
@@ -103,6 +98,12 @@ class User(Base):
     )
     telegram_users: Mapped[list["TelegramUser"]] = relationship(
         "TelegramUser", back_populates="user", cascade="all, delete-orphan"
+    )
+    workspace_memberships: Mapped[list["WorkspaceMember"]] = relationship(
+        "WorkspaceMember",
+        back_populates="user",
+        foreign_keys="WorkspaceMember.user_id",
+        cascade="all, delete-orphan",
     )
 
     def __repr__(self) -> str:

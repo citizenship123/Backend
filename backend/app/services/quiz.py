@@ -40,6 +40,7 @@ from ..schemas.quiz import (
     AdaptiveQuizState,
 )
 from ..schemas.quiz import QuizDifficulty as QuizDifficultySchema
+from .access import readable_documents
 from .citations import Citation, CitationManager, citation_manager
 from .retrieval import RetrievalService, get_retrieval_service
 
@@ -372,7 +373,7 @@ class QuizService:
             self.db.query(Document)
             .filter(
                 Document.id.in_(document_ids),
-                Document.user_id == user_id,
+                readable_documents(user_id),
                 Document.status == DocumentStatus.COMPLETED,
             )
             .all()
@@ -877,7 +878,7 @@ Return the questions as JSON in the exact shape defined in the system message.""
                 self.db.query(Document)
                 .filter(
                     Document.id.in_(document_ids),
-                    Document.user_id == user_id,
+                    readable_documents(user_id),
                 )
                 .count()
             )
@@ -1583,7 +1584,7 @@ Return a single JSON object for the one question (same field shape as the system
 
         accessible_docs = (
             self.db.query(Document)
-            .filter(Document.id.in_(document_ids), Document.user_id == user_id)
+            .filter(Document.id.in_(document_ids), readable_documents(user_id))
             .count()
         )
         return accessible_docs == len(document_ids)
@@ -1597,7 +1598,7 @@ Return a single JSON object for the one question (same field shape as the system
     ) -> Dict[str, Any]:
         """List quizzes for a user with pagination and filtering."""
         # Get all quiz IDs that have document_ids referencing user's documents
-        user_docs = self.db.query(Document.id).filter(Document.user_id == user_id).all()
+        user_docs = self.db.query(Document.id).filter(readable_documents(user_id)).all()
         user_doc_ids = set(d[0] for d in user_docs)
 
         # Find quizzes that reference any of the user's documents
@@ -1650,7 +1651,7 @@ Return a single JSON object for the one question (same field shape as the system
                 self.db.query(Document)
                 .filter(
                     Document.id.in_(document_ids),
-                    Document.user_id == user_id,
+                    readable_documents(user_id),
                 )
                 .count()
             )

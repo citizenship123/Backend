@@ -93,7 +93,8 @@ async def list_documents(
     document_service: DocumentService = Depends(get_document_service),
 ):
     """
-    List the authenticated user's documents.
+    List documents the user can read: their own uploads plus anything shared
+    into a workspace they belong to.
 
     Can filter by status (processing, completed, failed).
     Results are paginated with limit and offset.
@@ -111,14 +112,15 @@ async def list_topics(
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
 ):
-    """List the user's collections (distinct topics) with document counts."""
+    """List the collections (distinct topics) the user can read, with counts."""
     from sqlalchemy import func
 
     from ..models.document import Document
+    from ..services.access import readable_documents
 
     rows = (
         db.query(Document.topic, func.count(Document.id))
-        .filter(Document.user_id == current_user.id)
+        .filter(readable_documents(current_user.id))
         .group_by(Document.topic)
         .all()
     )
@@ -144,7 +146,9 @@ async def update_document(
     document_service: DocumentService = Depends(get_document_service),
     db: Session = Depends(get_db),
 ):
-    """Update a document's title, description, or collection/topic."""
+    """Update a document's title, description, or collection/topic.
+
+    Only the uploader can edit a document, even once it is shared."""
     document = document_service.get_document(document_id, current_user.id)
     if not document:
         raise HTTPException(
@@ -171,9 +175,9 @@ async def get_document(
     """
     Get details of a specific document.
 
-    Returns 404 if the document doesn't exist or doesn't belong to the user.
+    Returns 404 if the document doesn't exist or the user cannot read it.
     """
-    document = document_service.get_document(document_id, current_user.id)
+    document = document_service.get_readable_document(document_id, current_user.id)
     if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -192,7 +196,7 @@ async def get_document_file(
     Serve the original uploaded file so it can be viewed in the browser
     (PDFs render natively; text files display inline; other types download).
     """
-    document = document_service.get_document(document_id, current_user.id)
+    document = document_service.get_readable_document(document_id, current_user.id)
     if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -254,7 +258,7 @@ async def get_document_chunks(
     Returns the text chunks that were extracted from the document,
     along with their metadata (page numbers, section titles, etc.).
     """
-    document = document_service.get_document(document_id, current_user.id)
+    document = document_service.get_readable_document(document_id, current_user.id)
     if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
