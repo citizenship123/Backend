@@ -1,0 +1,206 @@
+"""Exercise the discussion HTTP boundary against a real isolated SQLite database."""
+
+import httpx
+import pytest
+from app.models.user import User
+from app.models.workspace import WorkspaceVisibility
+from app.routes.workspaces import _service, router
+from app.services.auth import get_current_user_required
+from app.services.workspace import WorkspaceService
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import event
+
+# conftest blocks outgoing HTTP; these clients use only the in-process ASGI transport.
+_httpx_send = httpx.Client.send
+
+
+@pytest.fixture
+def hub(db_session, test_user, monkeypatch):
+    monkeypatch.setattr(httpx.Client, "send", _httpx_send)
+    service = WorkspaceService(db_session)
+    member = User(email="member@example.com", hashed_password="x", full_name="Student")
+    outsider = User(email="outsider@example.com", hashed_password="x")
+    db_session.add_all([member, outsider])
+    db_session.commit()
+    workspace = service.create(test_user, name="Research", visibility=WorkspaceVisibility.PUBLIC)
+    service.join_public(member, workspace.id)
+    other = service.create(test_user, name="Private lab")
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[_service] = lambda: service
+    clients = []
+
+    def client(user):
+        app.dependency_overrides[get_current_user_required] = lambda: user
+        result = TestClient(app)
+        clients.append(result)
+        return result
+
+    yield client, workspace, other, member, outsider, service
+    for item in clients:
+        item.close()
+
+
+def test_discussion_lifecycle_and_privacy(hub, test_user):
+    client, ws, _, member, outsider, _ = hub
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
+    question = owner.post(path, json={"body": "  How do we validate our experiment?  "}).json()
+    assert question["body"] == "How do we validate our experiment?"
+    assert "email" not in question and "author_id" not in question
+    peer = client(member)
+    reply = peer.post(path, json={"body": "Use a held-out sample.", "parent_id": question["id"]})
+    assert reply.status_code == 201
+    assert peer.get(path).json()[0]["can_manage"] is False
+    assert peer.patch(f'{path}/{question["id"]}', json={"resolved": True}).status_code == 403
+    assert peer.delete(f'{path}/{question["id"]}').status_code == 403
+    stranger = client(outsider)
+    assert stranger.get(path).status_code == 404
+    assert stranger.post(path, json={"body": "Intrusion"}).status_code == 404
+    assert stranger.patch(f'{path}/{question["id"]}', json={"resolved": True}).status_code == 404
+    assert stranger.delete(f'{path}/{question["id"]}').status_code == 404
+    owner = client(test_user)
+    assert owner.patch(f'{path}/{question["id"]}', json={"resolved": True}).json()["resolved"]
+    assert (
+        owner.get(path, params={"parent_id": question["id"]}).json()[0]["body"]
+        == "Use a held-out sample."
+    )
+    assert owner.delete(f'{path}/{question["id"]}').status_code == 204
+    assert owner.get(path).json() == []
+    assert owner.get(path, params={"parent_id": question["id"]}).status_code == 404
+
+
+def test_validation_cross_workspace_and_nested_replies(hub, test_user):
+    client, ws, other, member, _, _ = hub
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
+    for payload in (
+        {"body": "   "},
+        {"body": "a" * 4001},
+        {"body": "x", "kind": "spam"},
+        {"body": "x", "parent_id": -1},
+    ):
+        assert owner.post(path, json=payload).status_code == 422
+    hidden = owner.post(f"/workspaces/{other.id}/posts", json={"body": "Private"}).json()
+    assert (
+        owner.post(path, json={"body": "Cross workspace", "parent_id": hidden["id"]}).status_code
+        == 404
+    )
+    assert owner.get(path, params={"parent_id": hidden["id"]}).status_code == 404
+    question = owner.post(path, json={"body": "Question"}).json()
+    reply = owner.post(path, json={"body": "Answer", "parent_id": question["id"]}).json()
+    assert owner.post(path, json={"body": "Nested", "parent_id": reply["id"]}).status_code == 400
+    assert owner.patch(f'{path}/{reply["id"]}', json={"resolved": True}).status_code == 400
+    project = owner.post(path, json={"body": "Join my project", "kind": "project"}).json()
+    assert owner.patch(f'{path}/{project["id"]}', json={"resolved": True}).status_code == 400
+    assert owner.get(path, params={"limit": 1000}).status_code == 422
+
+
+def test_cursor_pagination_and_revoked_membership(hub, test_user):
+    client, ws, _, member, _, service = hub
+    peer = client(member)
+    path = f"/workspaces/{ws.id}/posts"
+    ids = [peer.post(path, json={"body": f"Post {i}"}).json()["id"] for i in range(3)]
+    first = peer.get(path, params={"limit": 2}).json()
+    assert [post["id"] for post in first] == ids[:0:-1]
+    peer.post(path, json={"body": "New arrival"})
+    second = peer.get(path, params={"limit": 2, "before": first[-1]["id"]}).json()
+    assert [post["id"] for post in second] == [ids[0]]
+    service.remove_member(ws.id, member.id)
+    assert peer.get(path).status_code == 404
+    assert peer.delete(f"{path}/{ids[0]}").status_code == 404
+    owner = client(test_user)
+    assert owner.delete(f"{path}/{ids[0]}").status_code == 204
+    assert owner.delete(f"/workspaces/{ws.id}").status_code == 204
+    from app.models.workspace import WorkspacePost
+
+    assert service.db.query(WorkspacePost).filter_by(workspace_id=ws.id).count() == 0
+
+
+def test_discovery_batches_counts_without_leaking_codes(hub, test_user, db_session):
+    client, ws, _, member, _, service = hub
+    for i in range(8):
+        service.create(test_user, name=f"Group {i}", visibility=WorkspaceVisibility.PUBLIC)
+    peer = client(member)
+    queries = []
+    connection = db_session.connection()
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        queries.append(statement)
+
+    event.listen(connection, "before_cursor_execute", record)
+    try:
+        result = peer.get("/workspaces/discover")
+    finally:
+        event.remove(connection, "before_cursor_execute", record)
+    assert result.status_code == 200
+    assert len(queries) <= 5  # four list queries, plus an expired user refresh if needed
+    rows = result.json()
+    assert len(rows) == 9
+    assert [row["id"] for row in rows] == sorted([row["id"] for row in rows], reverse=True)
+    assert all(row["join_code"] is None for row in rows)
+    assert next(row for row in rows if row["id"] == ws.id)["member_count"] == 2
+
+
+def test_discussion_migration_roundtrip():
+    import importlib.util
+    from pathlib import Path
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine, inspect
+
+    path = Path(__file__).parents[1] / "alembic/versions/e5a6b7c8d9f0_workspace_discussions.py"
+    spec = importlib.util.spec_from_file_location("discussion_migration", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys = ON")
+        connection.exec_driver_sql("CREATE TABLE users (id INTEGER PRIMARY KEY)")
+        connection.exec_driver_sql("CREATE TABLE workspaces (id INTEGER PRIMARY KEY)")
+        connection.exec_driver_sql("INSERT INTO users VALUES (1)")
+        connection.exec_driver_sql("INSERT INTO workspaces VALUES (1)")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+            connection.exec_driver_sql(
+                "INSERT INTO workspace_posts (id, workspace_id, author_id, kind, body) "
+                "VALUES (1, 1, 1, 'question', 'Question')"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO workspace_posts (id, workspace_id, author_id, parent_id, kind, body) "
+                "VALUES (2, 1, 1, 1, 'question', 'Answer')"
+            )
+            connection.exec_driver_sql("DELETE FROM workspace_posts WHERE id = 1")
+            assert connection.exec_driver_sql("SELECT COUNT(*) FROM workspace_posts").scalar() == 0
+            migration.downgrade()
+        assert "workspace_posts" not in inspect(connection).get_table_names()
+        assert connection.exec_driver_sql("SELECT COUNT(*) FROM workspaces").scalar() == 1
+    engine.dispose()
+
+
+def test_billing_retirement_preserves_existing_records():
+    import importlib.util
+    from pathlib import Path
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+
+    path = Path(__file__).parents[1] / "alembic/versions/b2d3e4f5a6c7_drop_payments.py"
+    spec = importlib.util.spec_from_file_location("billing_retirement", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE payments (id INTEGER PRIMARY KEY)")
+        connection.exec_driver_sql("CREATE TABLE subscriptions (id INTEGER PRIMARY KEY)")
+        connection.exec_driver_sql("INSERT INTO payments VALUES (1)")
+        connection.exec_driver_sql("INSERT INTO subscriptions VALUES (1)")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+            migration.downgrade()
+        assert connection.exec_driver_sql("SELECT id FROM payments").scalar() == 1
+        assert connection.exec_driver_sql("SELECT id FROM subscriptions").scalar() == 1
+    engine.dispose()

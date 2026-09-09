@@ -9,9 +9,9 @@ import { AppLogo, AnimatedLogo } from '@/components/logo';
 import { api } from '@/lib/api';
 
 const HIGHLIGHTS = [
-  'Grounded answers with citations from your own materials',
-  'Quizzes that reveal your knowledge gaps',
-  'Adaptive, day-by-day learning plans',
+  'Study groups for courses, projects, and research',
+  'Questions, helpful replies, and project collaborators',
+  'Shared sources alongside your personal AI study tools',
 ];
 
 function BrandMark() {
@@ -51,7 +51,7 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       // api.register() updates the ApiClient's in-memory token (not just
-      // localStorage), so the redirect to /dashboard stays authenticated.
+      // storage), so the redirect to the community hub stays authenticated.
       await api.register(formData.email, formData.password, formData.fullName);
       // Seed the first-run guide with what they want to learn (used to
       // personalise the dashboard and prefill the study-plan focus).
@@ -59,7 +59,7 @@ export default function RegisterPage() {
       if (goal) localStorage.setItem('ilm_goal', goal);
       else localStorage.removeItem('ilm_goal');
       localStorage.removeItem('ilm_onboarding_dismissed');
-      router.push('/dashboard');
+      router.push('/workspaces/discover');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
@@ -82,11 +82,11 @@ export default function RegisterPage() {
           <div>
             <AnimatedLogo className="mb-8" size={132} />
             <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
-              Build a private study workspace around your own sources.
+              Find your people. Start learning together.
             </h1>
             <p className="mt-5 max-w-md text-base leading-7 text-muted-foreground">
-              Start with a document, then grow your study loop with quizzes, gap reports, plans,
-              and Telegram reminders — all connected in one private workspace.
+              Join a study group, ask a question, or bring a project team together. Share your
+              sources and use AI study tools to support your own understanding.
             </p>
             <ul className="mt-8 space-y-3">
               {HIGHLIGHTS.map((item) => (

@@ -11,11 +11,13 @@ import logging
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
+from ..models.document import Document
 from ..models.user import User
-from ..models.workspace import Workspace, WorkspaceMember, WorkspaceRole
+from ..models.workspace import Workspace, WorkspaceMember, WorkspacePost, WorkspaceRole
 from ..schemas.workspace import (
     JoinByCodeRequest,
     MemberRoleUpdate,
@@ -23,6 +25,9 @@ from ..schemas.workspace import (
     WorkspaceCreate,
     WorkspaceDetailResponse,
     WorkspaceMemberResponse,
+    WorkspacePostCreate,
+    WorkspacePostResponse,
+    WorkspacePostUpdate,
     WorkspaceResponse,
     WorkspaceUpdate,
 )
@@ -62,6 +67,54 @@ def _to_response(
     )
 
 
+def _list_response(
+    service: WorkspaceService, workspaces: List[Workspace], user_id: int
+) -> List[WorkspaceResponse]:
+    """Three batched lookups; O(k) response assembly and memory for k workspaces."""
+    if not workspaces:
+        return []
+    ids = [w.id for w in workspaces]
+    memberships = {
+        m.workspace_id: m
+        for m in service.db.query(WorkspaceMember)
+        .filter(WorkspaceMember.workspace_id.in_(ids), WorkspaceMember.user_id == user_id)
+        .all()
+    }
+    members = dict(
+        service.db.query(WorkspaceMember.workspace_id, func.count(WorkspaceMember.id))
+        .filter(WorkspaceMember.workspace_id.in_(ids))
+        .group_by(WorkspaceMember.workspace_id)
+        .all()
+    )
+    documents = dict(
+        service.db.query(Document.workspace_id, func.count(Document.id))
+        .filter(Document.workspace_id.in_(ids))
+        .group_by(Document.workspace_id)
+        .all()
+    )
+    results = []
+    for workspace in workspaces:
+        membership = memberships.get(workspace.id)
+        can_manage = membership is not None and membership.can_manage
+        results.append(
+            WorkspaceResponse(
+                id=workspace.id,
+                uuid=workspace.uuid,
+                name=workspace.name,
+                description=workspace.description,
+                subject=workspace.subject,
+                visibility=workspace.visibility,
+                created_at=workspace.created_at,
+                member_count=members.get(workspace.id, 0),
+                document_count=documents.get(workspace.id, 0),
+                my_role=membership.role if membership else None,
+                join_code=workspace.join_code if can_manage else None,
+                join_code_enabled=workspace.join_code_enabled if can_manage else None,
+            )
+        )
+    return results
+
+
 # === Browsing and creating ===
 
 
@@ -72,9 +125,7 @@ async def list_my_workspaces(
 ):
     """Every workspace the signed-in user belongs to."""
     workspaces = service.list_for_user(current_user.id)
-    return [
-        _to_response(service, w, service.get_membership(w.id, current_user.id)) for w in workspaces
-    ]
+    return _list_response(service, workspaces, current_user.id)
 
 
 @router.get("/discover", response_model=List[WorkspaceResponse])
@@ -90,9 +141,7 @@ async def discover_workspaces(
     workspaces = service.discover(
         current_user.id, subject=subject, search=search, limit=limit, offset=offset
     )
-    return [
-        _to_response(service, w, service.get_membership(w.id, current_user.id)) for w in workspaces
-    ]
+    return _list_response(service, workspaces, current_user.id)
 
 
 @router.get("/subjects", response_model=List[dict])
@@ -379,3 +428,120 @@ async def unshare_document(
 ):
     """Take a document back out of the workspace. It stays yours either way."""
     service.unshare_document(workspace_id, document_id, current_user)
+
+
+# === Member discussions (no AI calls or real-time infrastructure) ===
+
+
+def _post_response(post: WorkspacePost, membership: WorkspaceMember) -> WorkspacePostResponse:
+    return WorkspacePostResponse(
+        id=post.id,
+        author_name=post.author.full_name or "Member",
+        kind=post.kind,
+        body=post.body,
+        parent_id=post.parent_id,
+        resolved=post.resolved,
+        created_at=post.created_at,
+        can_manage=membership.can_manage or post.author_id == membership.user_id,
+    )
+
+
+def _get_post(service: WorkspaceService, workspace_id: int, post_id: int) -> WorkspacePost:
+    post = (
+        service.db.query(WorkspacePost)
+        .filter(WorkspacePost.id == post_id, WorkspacePost.workspace_id == workspace_id)
+        .first()
+    )
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found")
+    return post
+
+
+@router.get("/{workspace_id}/posts", response_model=List[WorkspacePostResponse])
+def list_posts(
+    workspace_id: int,
+    parent_id: Optional[int] = Query(None, gt=0),
+    before: Optional[int] = Query(None, gt=0),
+    limit: int = Query(20, ge=1, le=50),
+    current_user: User = Depends(get_current_user_required),
+    service: WorkspaceService = Depends(_service),
+):
+    membership = service.require_member(workspace_id, current_user.id)
+    if parent_id is not None:
+        _get_post(service, workspace_id, parent_id)
+    query = (
+        service.db.query(WorkspacePost)
+        .options(joinedload(WorkspacePost.author))
+        .filter(WorkspacePost.workspace_id == workspace_id, WorkspacePost.parent_id == parent_id)
+    )
+    if before is not None:
+        query = query.filter(WorkspacePost.id < before)
+    posts = query.order_by(WorkspacePost.id.desc()).limit(limit).all()
+    return [_post_response(post, membership) for post in posts]
+
+
+@router.post("/{workspace_id}/posts", response_model=WorkspacePostResponse, status_code=201)
+def create_post(
+    workspace_id: int,
+    request: WorkspacePostCreate,
+    current_user: User = Depends(get_current_user_required),
+    service: WorkspaceService = Depends(_service),
+):
+    membership = service.require_member(workspace_id, current_user.id)
+    if request.parent_id is not None:
+        parent = _get_post(service, workspace_id, request.parent_id)
+        if parent.parent_id is not None:
+            raise HTTPException(status_code=400, detail="Reply to the original post")
+    post = WorkspacePost(
+        workspace_id=workspace_id,
+        author_id=current_user.id,
+        body=request.body,
+        kind=request.kind,
+        parent_id=request.parent_id,
+    )
+    service.db.add(post)
+    service.db.commit()
+    service.db.refresh(post)
+    return _post_response(post, membership)
+
+
+@router.patch("/{workspace_id}/posts/{post_id}", response_model=WorkspacePostResponse)
+def resolve_post(
+    workspace_id: int,
+    post_id: int,
+    request: WorkspacePostUpdate,
+    current_user: User = Depends(get_current_user_required),
+    service: WorkspaceService = Depends(_service),
+):
+    membership = service.require_member(workspace_id, current_user.id)
+    post = _get_post(service, workspace_id, post_id)
+    if not membership.can_manage and post.author_id != current_user.id:
+        raise HTTPException(
+            status_code=403, detail="Only the author or a workspace admin can do this"
+        )
+    if post.parent_id is not None or post.kind != "question":
+        raise HTTPException(status_code=400, detail="Only questions can be resolved")
+    post.resolved = request.resolved
+    service.db.commit()
+    service.db.refresh(post)
+    return _post_response(post, membership)
+
+
+@router.delete("/{workspace_id}/posts/{post_id}", status_code=204)
+def delete_post(
+    workspace_id: int,
+    post_id: int,
+    current_user: User = Depends(get_current_user_required),
+    service: WorkspaceService = Depends(_service),
+):
+    membership = service.require_member(workspace_id, current_user.id)
+    post = _get_post(service, workspace_id, post_id)
+    if not membership.can_manage and post.author_id != current_user.id:
+        raise HTTPException(
+            status_code=403, detail="Only the author or a workspace admin can do this"
+        )
+    service.db.query(WorkspacePost).filter(WorkspacePost.parent_id == post.id).delete(
+        synchronize_session=False
+    )
+    service.db.delete(post)
+    service.db.commit()

@@ -1,8 +1,12 @@
-# Ilm AI - Intelligent Learning Management System
+# Ilm AI — Student and Research Hub
 
-A comprehensive RAG-based educational platform with AI-powered quiz generation, personalized learning plans, and document-based Q&A.
+A shared home for students and researchers: find study groups, ask questions, find project collaborators, and work from shared sources. AI study tools support the group alongside private learning.
 
 ## Features
+
+- **Community hub** — sign-in and registration lead to subject-based workspace discovery, with search and pagination.
+- **Workspace discussions** — member-only questions, collaborator requests, updates, and replies; authors and admins can remove posts, and mark questions resolved or reopen them.
+- **Lightweight by default** — static landing content, a 7.4 KB pre-sized logo (from an 895 KB source), batched discovery counts, bounded discussion pages, and no new dependencies or AI calls for community features.
 
 - **📚 Personal Knowledge Base** - Upload PDFs, DOCX, TXT, MD; automatic chunking + embeddings; organize materials into your own named collections
 - **💬 AI Learning Companion** - Grounded RAG chat with exact citations, streaming responses, voice questions, and answers in English, Uzbek, or Russian
@@ -167,12 +171,34 @@ Once the backend is running, visit:
 | Area | Endpoints |
 |---|---|
 | Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/google`, `POST /auth/refresh`, `GET/PUT /auth/me` |
+| Community | `GET /workspaces/discover`, `GET/POST /workspaces`, `POST /workspaces/join`, `POST /workspaces/{id}/join`, `GET/POST /workspaces/{id}/posts`, `PATCH/DELETE /workspaces/{id}/posts/{post_id}` |
 | Documents | `POST /documents/upload`, `GET /documents`, `GET /documents/topics`, `PATCH /documents/{id}`, `DELETE /documents/{id}`, `GET /documents/{id}/chunks` |
 | Chat | `POST /chat`, `POST /chat/stream` (SSE), `POST /chat/transcribe`, `GET/DELETE /chat/conversations…` |
 | Quizzes | `POST /quizzes/generate`, `POST /quizzes/{id}/attempts`, `POST /quizzes/attempts/{id}/answers`, `GET /quizzes/history`, `POST /quizzes/adaptive/start` |
 | Learning | `POST /learning/plans/generate`, `GET /learning/plans/{id}/days`, `POST /learning/plans/{id}/days/{n}/complete`, `GET /learning/knowledge-gaps`, `GET/POST/PUT /learning/goals` |
 | Profile | `GET /profile/stats` |
 | Telegram | `POST /telegram/webhook`, `POST /telegram/link/generate-code`, `GET/DELETE /telegram/link/me` |
+
+## Community behavior and rollout
+
+Run `alembic upgrade head` from `backend` before serving the new discussion API. Migration
+`e5a6b7c8d9f0` adds `workspace_posts`; existing documents and memberships are preserved.
+
+Public visibility makes a group discoverable; its discussion and documents still require
+membership. Private groups remain invitation-only. Posts contain at most 4,000 characters;
+replies have one level. Authors retain posts after leaving but lose group access; remaining
+admins can moderate them. Deleting a root post deletes its replies; deleting a workspace
+also deletes its discussions, while preserving uploaded documents.
+
+Discussion reads default to 20 records (maximum 50) and accept `parent_id` for replies and
+`before` for an older-ID cursor. With the composite feed index, database retrieval is
+O(log N + k) for k returned posts under normal B-tree lookup assumptions; response assembly
+uses O(k) time and memory. Discovery uses four queries per populated page, with O(k) response
+assembly and memory; count aggregation still depends on matching memberships/documents.
+Refreshing retrieves new replies; there is no background polling, email, or push delivery.
+
+Community labels support English, Uzbek, and Russian. Existing study-tool screens have
+partial localization. No public deployment or global adoption is implied by local tests.
 
 ## Evaluation
 

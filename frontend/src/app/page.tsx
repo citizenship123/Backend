@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { HeroVisual } from "@/components/hero-visual";
 import { AppLogo } from "@/components/logo";
 import {
   ArrowRight,
   BookOpenCheck,
-  CalendarDays,
+  Users,
   FileText,
   MessageSquareText,
   Sparkles,
@@ -13,14 +12,14 @@ import {
 
 const features = [
   {
-    icon: FileText,
-    title: "Personal knowledge base",
-    copy: "Upload PDFs, notes, transcripts, and text. Ilm AI organizes them into searchable study material.",
+    icon: Users,
+    title: "Find your study group",
+    copy: "Discover public groups by subject, or create a private workspace for your class, lab, or project.",
   },
   {
     icon: MessageSquareText,
-    title: "Grounded companion chat",
-    copy: "Ask in English, Uzbek, or Russian and get answers tied back to your own source sections.",
+    title: "Help one another",
+    copy: "Ask questions, explain what you have tried, find collaborators, and share progress with your group.",
   },
   {
     icon: BookOpenCheck,
@@ -28,9 +27,9 @@ const features = [
     copy: "Generate mixed quizzes from selected material with explanations and saved performance history.",
   },
   {
-    icon: CalendarDays,
-    title: "Adaptive planning",
-    copy: "Turn goals, target dates, and knowledge gaps into practical day-by-day learning plans.",
+    icon: FileText,
+    title: "Build a shared library",
+    copy: "Bring notes and papers together. Use the AI companion to explore your sources and prepare for your next deadline.",
   },
 ];
 
@@ -68,33 +67,49 @@ export default function Home() {
         <div className="flex flex-col justify-center">
           <div className="mb-5 inline-flex w-fit items-center gap-2 rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-sm font-medium text-primary">
             <Sparkles className="h-4 w-4" />
-            Study from your own materials
+            A home for students and researchers
           </div>
           <h1 className="max-w-3xl text-4xl font-semibold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
-            Ilm AI turns your documents into a working study system.
+            Learn together. Build something that matters.
           </h1>
           <p className="mt-5 max-w-2xl text-lg leading-8 text-muted-foreground">
-            Bring textbooks, notes, reports, or transcripts. Get grounded answers, practice questions,
-            knowledge-gap feedback, and a plan that fits your deadline.
+            Find people studying what you study. Work through a difficult course, gather a project team,
+            or explore a research question together — with shared materials and AI tools when you need them.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link
               href="/register"
               className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 hover:opacity-90"
             >
-              Create account
+              Join the community
               <ArrowRight className="ml-2 h-4 w-4" />
             </Link>
             <Link
               href="/login"
               className="inline-flex h-11 items-center justify-center rounded-md border border-border bg-background px-5 text-sm font-semibold text-foreground hover:bg-accent hover:text-accent-foreground"
             >
-              Open workspace
+              Find a study group
             </Link>
           </div>
         </div>
 
-        <HeroVisual />
+        <aside className="self-center rounded-xl border bg-card p-6 sm:p-8">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">Your next step</p>
+          <h2 className="mt-3 font-serif text-2xl">Start with a shared question.</h2>
+          <ol className="mt-6 space-y-6">
+            {[
+              ['Find your people', 'Browse groups by subject, or invite your classmates with a workspace code.'],
+              ['Bring your work', 'Share course notes, project resources, or papers you have permission to share.'],
+              ['Make progress together', 'Ask for an explanation, reply to a question, or find a partner for your next project.'],
+            ].map(([title, copy], index) => (
+              <li key={title} className="flex gap-4">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm text-primary">{index + 1}</span>
+                <div><h3 className="font-medium">{title}</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{copy}</p></div>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-6 border-t pt-4 text-xs leading-5 text-muted-foreground">Private groups stay invitation-only. You choose which documents to share.</p>
+        </aside>
       </section>
 
       <section className="border-y border-border bg-background/70">
