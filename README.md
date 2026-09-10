@@ -301,7 +301,7 @@ After deploying, set the external webhook:
 - `development` is the default integration branch. Start feature branches from it
   and open pull requests back to it. Push and verify changes here first.
 - `production` contains released code. Render and Vercel track this branch for
-  live deployments. Release with a pull request from `development` to `production`
+  live deployments. Render waits for CI checks to pass. Release with a pull request from `development` to `production`
   after CI and preview checks pass; do not develop directly on it.
 - `main` is retained for history and is no longer the release branch.
 
@@ -315,6 +315,10 @@ Branches alone do not isolate data. Development must use local/test databases
 and credentials. A Vercel preview configured against the live API still accesses
 production data; use a separate staging API/database before testing real writes.
 Render free-plan upload storage remains ephemeral across deployments.
+
+GitHub branch protection is not currently available on this private repository's
+plan. Until it is enabled, PRs and successful checks are a required team convention,
+not a server-enforced merge restriction. Do not bypass them with direct release pushes.
 
 ### CI/CD
 
