@@ -751,10 +751,11 @@ class ApiClient {
     });
   }
 
-  async listWorkspacePosts(workspaceId: number, parentId?: number, before?: number): Promise<WorkspacePost[]> {
+  async listWorkspacePosts(workspaceId: number, parentId?: number, before?: number, kind?: PostKind): Promise<WorkspacePost[]> {
     const q = new URLSearchParams();
     if (parentId !== undefined) q.set('parent_id', String(parentId));
     if (before !== undefined) q.set('before', String(before));
+    if (kind !== undefined) q.set('kind', kind);
     return this.request(`/workspaces/${workspaceId}/posts?${q}`);
   }
 

@@ -10,7 +10,7 @@ and build learning plans from them.
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -449,7 +449,11 @@ def _post_response(post: WorkspacePost, membership: WorkspaceMember) -> Workspac
         body=post.body,
         parent_id=post.parent_id,
         resolved=post.resolved,
-        created_at=post.created_at,
+        created_at=(
+            post.created_at.replace(tzinfo=timezone.utc)
+            if post.created_at.tzinfo is None
+            else post.created_at
+        ),
         can_manage=membership.can_manage or post.author_id == membership.user_id,
     )
 
@@ -470,6 +474,7 @@ def list_posts(
     workspace_id: int,
     parent_id: Optional[int] = Query(None, gt=0),
     before: Optional[int] = Query(None, gt=0),
+    kind: Optional[Literal["question", "project", "update"]] = Query(None),
     limit: int = Query(20, ge=1, le=50),
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -485,6 +490,8 @@ def list_posts(
             WorkspacePost.parent_id == parent_id,
         )
     )
+    if kind is not None:
+        query = query.filter(WorkspacePost.kind == kind)
     if before is not None:
         query = query.filter(WorkspacePost.id < before)
     posts = query.order_by(WorkspacePost.id.desc()).limit(limit).all()
@@ -592,8 +599,14 @@ def _reply_with_ai(service: WorkspaceService, post: WorkspacePost) -> None:
         if not isinstance(answer, str) or not answer.strip():
             raise AIClientError("Empty community reply")
         answer = answer.strip()[:4000]
-    except (AIClientError, httpx.HTTPError, ValueError, TypeError, KeyError):
-        logger.warning("Community AI reply unavailable for workspace %s", workspace_id)
+    except (AIClientError, httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        # Log diagnostics without prompts, provider response bodies, or credentials.
+        logger.warning(
+            "Community AI reply unavailable workspace=%s error_type=%s status=%s",
+            workspace_id,
+            type(exc).__name__,
+            exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None,
+        )
         kind = "ai_error"
         answer = "Ilm AI could not respond. Your message was saved. Please try #ilmai again in a reply shortly."
     # A member may leave or the thread may be removed while the provider responds.
