@@ -207,3 +207,56 @@ def test_billing_retirement_preserves_existing_records():
         assert connection.exec_driver_sql("SELECT id FROM payments").scalar() == 1
         assert connection.exec_driver_sql("SELECT id FROM subscriptions").scalar() == 1
     engine.dispose()
+
+
+def test_ai_mentions_thread_context_failure_and_limits(hub, test_user, monkeypatch):
+    from app.ai.client import AIClientError
+
+    client, ws, other, member, outsider, service = hub
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
+    calls = []
+
+    def complete(messages, **kwargs):
+        calls.append(messages)
+        assert kwargs["timeout"] == 20.0 and kwargs["max_tokens"] == 1500
+        return "A process has its own address space. #ilmai"
+
+    monkeypatch.setattr("app.routes.workspaces.chat_completion", complete)
+    owner.post(f"/workspaces/{other.id}/posts", json={"body": "SECRET OTHER WORKSPACE"})
+    root = owner.post(path, json={"body": "#ILMAI, explain processes."}).json()
+    replies = owner.get(path, params={"parent_id": root["id"]}).json()
+    assert len(replies) == 1
+    assert replies[0]["kind"] == "ai" and replies[0]["author_name"] == "Ilm AI"
+    assert len(calls) == 1  # generated hashtags never recursively call the provider
+    peer = client(member)
+    assert not peer.get(path, params={"parent_id": root["id"]}).json()[0]["can_manage"]
+    followup = peer.post(path, json={"body": "How about threads? #ilmai", "parent_id": root["id"]})
+    assert followup.status_code == 201
+    assert calls[-1][-1]["content"] == "How about threads? #ilmai"
+    assert calls[-1][1]["content"] == root["body"]
+    assert any(message["role"] == "assistant" for message in calls[-1])
+    assert "SECRET" not in str(calls)
+    for body in ("#ilmaix", "word#ilmai", "##ilmai", "ordinary message"):
+        assert peer.post(path, json={"body": body}).status_code == 201
+    assert len(calls) == 2
+    assert peer.post(path, json={"body": "#ilmai too many"}).status_code == 429
+    assert peer.post(path, json={"body": "Spoof", "kind": "ai"}).status_code == 422
+    stranger = client(outsider)
+    assert stranger.post(path, json={"body": "#ilmai"}).status_code == 404
+    assert len(calls) == 2
+
+    def fail(*args, **kwargs):
+        raise AIClientError("Provider secret should not appear")
+
+    monkeypatch.setattr("app.routes.workspaces.chat_completion", fail)
+    owner = client(test_user)
+    saved = owner.post(path, json={"body": "#ilmai help"})
+    assert saved.status_code == 201
+    error = owner.get(path, params={"parent_id": saved.json()["id"]}).json()[0]
+    assert error["kind"] == "ai_error" and "secret" not in error["body"]
+    assert any(post["id"] == saved.json()["id"] for post in owner.get(path).json())
+    assert owner.delete(f'{path}/{root["id"]}').status_code == 204
+    from app.models.workspace import WorkspacePost
+
+    assert service.db.query(WorkspacePost).filter_by(parent_id=root["id"]).count() == 0

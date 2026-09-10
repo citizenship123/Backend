@@ -69,7 +69,7 @@ export type PostKind = 'question' | 'project' | 'update';
 export interface WorkspacePost {
   id: number;
   author_name: string;
-  kind: PostKind;
+  kind: PostKind | 'ai' | 'ai_error';
   body: string;
   parent_id: number | null;
   resolved: boolean;
