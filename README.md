@@ -355,4 +355,8 @@ request; ordinary untagged posts remain available. The original message is commi
 before generation. Provider failure produces a visible failure reply, so users can retry
 with a new tagged reply without reposting the original. No background queue is used;
 an interrupted server request can leave the original message without an AI reply.
-Other members use Refresh to see new replies.
+Visible community views refresh every 10 seconds; manual Refresh remains available.
+
+### Community chat layout
+
+Community pages use a full-height chat layout with a community switcher, discussion navigation, member sidebar, and separate reply threads. General shows all root messages; Questions, Projects, and Updates filter existing post types on the server before pagination. These views share one community membership boundary. Desktop Enter sends and Shift+Enter inserts a newline; mobile uses the send button. Older pages remain available while new messages refresh every 10 seconds in visible tabs. Shared documents, invitations, member management, and leave/delete actions are under Resources. No voice rooms, online-presence claims, or custom channel permissions are introduced.
