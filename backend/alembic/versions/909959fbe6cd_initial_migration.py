@@ -9,9 +9,10 @@ Create Date: 2026-06-01 11:54:47.758099
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import SchemaItem
+
+from alembic import op
 
 # pgvector.sqlalchemy - disabled
 

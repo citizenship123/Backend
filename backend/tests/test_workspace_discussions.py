@@ -2,14 +2,15 @@
 
 import httpx
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import event
+
 from app.models.user import User
 from app.models.workspace import WorkspaceVisibility
 from app.routes.workspaces import _service, router
 from app.services.auth import get_current_user_required
 from app.services.workspace import WorkspaceService
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-from sqlalchemy import event
 
 # conftest blocks outgoing HTTP; these clients use only the in-process ASGI transport.
 _httpx_send = httpx.Client.send
@@ -147,9 +148,10 @@ def test_discussion_migration_roundtrip():
     import importlib.util
     from pathlib import Path
 
+    from sqlalchemy import create_engine, inspect
+
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
-    from sqlalchemy import create_engine, inspect
 
     path = Path(__file__).parents[1] / "alembic/versions/e5a6b7c8d9f0_workspace_discussions.py"
     spec = importlib.util.spec_from_file_location("discussion_migration", path)
@@ -184,9 +186,10 @@ def test_billing_retirement_preserves_existing_records():
     import importlib.util
     from pathlib import Path
 
+    from sqlalchemy import create_engine
+
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
-    from sqlalchemy import create_engine
 
     path = Path(__file__).parents[1] / "alembic/versions/b2d3e4f5a6c7_drop_payments.py"
     spec = importlib.util.spec_from_file_location("billing_retirement", path)
