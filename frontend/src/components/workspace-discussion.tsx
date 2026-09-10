@@ -6,6 +6,7 @@ import { useI18n } from '@/components/i18n-provider';
 import { Card, PrimaryButton, SecondaryButton } from '@/components/ui';
 
 const PAGE_SIZE = 20;
+const ILMAI_MENTION = /(?<![\w#])#ilmai\b/i;
 
 export function WorkspaceDiscussion({ workspaceId }: { workspaceId: number }) {
   const { t } = useI18n();
@@ -56,6 +57,14 @@ function PostList({ workspaceId, parentId }: { workspaceId: number; parentId?: n
       const post = await api.createWorkspacePost(workspaceId, { body: body.trim(), kind, parent_id: parentId });
       setPosts((items) => [post, ...items]);
       setBody('');
+      if (ILMAI_MENTION.test(post.body)) {
+        if (parentId === undefined) setExpanded(post.id);
+        else {
+          const replies = await api.listWorkspacePosts(workspaceId, parentId);
+          setPosts(replies);
+          setHasMore(replies.length === PAGE_SIZE);
+        }
+      }
     });
   }
 
@@ -77,8 +86,9 @@ function PostList({ workspaceId, parentId }: { workspaceId: number; parentId?: n
           <textarea value={body} onChange={(e) => setBody(e.target.value)} required maxLength={4000} rows={3} disabled={busy}
             className="block w-full resize-y rounded-lg border bg-background p-3 font-normal outline-none focus:ring-2 focus:ring-primary/40" />
         </label>
+        <p className="text-xs text-muted-foreground">{t('discussion.aiHint')}</p>
         <PrimaryButton type="submit" disabled={busy || loading || !body.trim()}>
-          {t(busy ? 'discussion.saving' : parentId === undefined ? 'discussion.post' : 'discussion.reply')}
+          {t(busy && ILMAI_MENTION.test(body) ? 'discussion.aiThinking' : busy ? 'discussion.saving' : parentId === undefined ? 'discussion.post' : 'discussion.reply')}
         </PrimaryButton>
       </form>
       {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
@@ -90,11 +100,12 @@ function PostList({ workspaceId, parentId }: { workspaceId: number; parentId?: n
               <article key={post.id} className="min-w-0 rounded-lg border p-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span className="font-semibold text-foreground">{post.author_name}</span>
+                  {(post.kind === 'ai' || post.kind === 'ai_error') && <span className="rounded bg-primary/10 px-2 py-0.5 text-primary">{t('discussion.aiLabel')}</span>}
                   <time dateTime={post.created_at}>{formatDate(post.created_at)}</time>
                   {parentId === undefined && <span>{t(`discussion.${post.kind}`)}</span>}
                   {post.resolved && <span className="font-medium text-primary">{t('discussion.resolved')}</span>}
                 </div>
-                <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 [overflow-wrap:anywhere]">{post.body}</p>
+                <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 [overflow-wrap:anywhere]">{post.kind === 'ai_error' ? t('discussion.aiFailed') : post.body}</p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   {parentId === undefined && <button type="button" aria-expanded={expanded === post.id} onClick={() => setExpanded(expanded === post.id ? null : post.id)} className="text-sm font-medium text-primary">{t(expanded === post.id ? 'discussion.hideReplies' : 'discussion.replies')}</button>}
                   {post.can_manage && <>
