@@ -49,6 +49,7 @@ def test_discussion_lifecycle_and_privacy(hub, test_user):
     path = f"/workspaces/{ws.id}/posts"
     question = owner.post(path, json={"body": "  How do we validate our experiment?  "}).json()
     assert question["body"] == "How do we validate our experiment?"
+    assert question["created_at"].endswith("Z")
     assert "email" not in question and "author_id" not in question
     peer = client(member)
     reply = peer.post(path, json={"body": "Use a held-out sample.", "parent_id": question["id"]})
@@ -260,3 +261,20 @@ def test_ai_mentions_thread_context_failure_and_limits(hub, test_user, monkeypat
     from app.models.workspace import WorkspacePost
 
     assert service.db.query(WorkspacePost).filter_by(parent_id=root["id"]).count() == 0
+
+
+def test_discussion_category_filter_applies_before_cursor(hub, test_user):
+    client, ws, _, _, outsider, _ = hub
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
+    ids = []
+    for kind in ["question", "update", "project", "question", "update"]:
+        result = owner.post(path, json={"body": kind, "kind": kind})
+        ids.append(result.json()["id"])
+    page = owner.get(path, params={"kind": "question", "limit": 1}).json()
+    assert [item["id"] for item in page] == [ids[3]]
+    older = owner.get(path, params={"kind": "question", "before": page[0]["id"]}).json()
+    assert [item["id"] for item in older] == [ids[0]]
+    assert len(owner.get(path).json()) == 5
+    assert owner.get(path, params={"kind": "ai"}).status_code == 422
+    assert client(outsider).get(path, params={"kind": "question"}).status_code == 404
