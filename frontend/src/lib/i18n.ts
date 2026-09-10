@@ -46,6 +46,10 @@ const en: Dictionary = {
 
   "discussion.title": "Discussion",
   "discussion.intro": "Ask for help, find project partners, or share progress. Only workspace members can read these posts. Share explanations and credit your sources.",
+  "discussion.aiHint": "Mention #ilmai in a post or reply to ask Ilm AI. This thread will be sent to our AI provider.",
+  "discussion.aiThinking": "Ilm AI is replying…",
+  "discussion.aiLabel": "AI-generated · Check important details",
+  "discussion.aiFailed": "Ilm AI could not respond. Your message was saved. Try #ilmai again in a reply shortly.",
   "discussion.type": "Post type",
   "discussion.question": "Question",
   "discussion.project": "Find collaborators",
@@ -234,6 +238,10 @@ const uz: Dictionary = {
 
   "discussion.title": "Muhokama",
   "discussion.intro": "Yordam so‘rang, loyiha uchun hamkor toping yoki natijalarni ulashing. Yozuvlarni faqat guruh a’zolari ko‘radi. Tushuntirish bering va manbalarni ko‘rsating.",
+  "discussion.aiHint": "Ilm AI’dan so‘rash uchun yozuv yoki javobda #ilmai yozing. Ushbu suhbat AI provayderimizga yuboriladi.",
+  "discussion.aiThinking": "Ilm AI javob yozmoqda…",
+  "discussion.aiLabel": "AI javobi · Muhim ma’lumotlarni tekshiring",
+  "discussion.aiFailed": "Ilm AI javob bera olmadi. Xabaringiz saqlandi. Birozdan so‘ng javobda #ilmai bilan qayta so‘rang.",
   "discussion.type": "Yozuv turi",
   "discussion.question": "Savol",
   "discussion.project": "Hamkor izlash",
@@ -417,6 +425,10 @@ const ru: Dictionary = {
 
   "discussion.title": "Обсуждение",
   "discussion.intro": "Просите помощи, ищите участников проекта и делитесь результатами. Записи видны только участникам группы. Объясняйте решения и указывайте источники.",
+  "discussion.aiHint": "Напишите #ilmai в записи или ответе, чтобы спросить Ilm AI. Эта ветка будет отправлена нашему ИИ-провайдеру.",
+  "discussion.aiThinking": "Ilm AI отвечает…",
+  "discussion.aiLabel": "Ответ ИИ · Проверяйте важные сведения",
+  "discussion.aiFailed": "Ilm AI не смог ответить. Сообщение сохранено. Попробуйте ещё раз написать #ilmai в ответе чуть позже.",
   "discussion.type": "Тип записи",
   "discussion.question": "Вопрос",
   "discussion.project": "Поиск соавторов",

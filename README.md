@@ -6,7 +6,7 @@ A shared home for students and researchers: find study groups, ask questions, fi
 
 - **Community hub** — sign-in and registration lead to subject-based workspace discovery, with search and pagination.
 - **Workspace discussions** — member-only questions, collaborator requests, updates, and replies; authors and admins can remove posts, and mark questions resolved or reopen them.
-- **Lightweight by default** — static landing content, a 7.4 KB pre-sized logo (from an 895 KB source), batched discovery counts, bounded discussion pages, and no new dependencies or AI calls for community features.
+- **Lightweight by default** — static landing content, a 7.4 KB pre-sized logo (from an 895 KB source), batched discovery counts, bounded discussion pages, and no new dependencies. Community AI runs only when a member mentions `#ilmai`.
 
 - **📚 Personal Knowledge Base** - Upload PDFs, DOCX, TXT, MD; automatic chunking + embeddings; organize materials into your own named collections
 - **💬 AI Learning Companion** - Grounded RAG chat with exact citations, streaming responses, voice questions, and answers in English, Uzbek, or Russian
@@ -339,3 +339,20 @@ MIT License - see LICENSE file for details.
 3. Make your changes
 4. Run tests and linting
 5. Submit a pull request
+
+### Ask Ilm AI in a community
+
+Write `#ilmai` in a post or reply, for example: `#ilmai explain processes and threads`.
+The assistant replies in that thread with an AI label. Mentions are case-insensitive;
+`#ilmaix` does not trigger it. The requester and community admins can delete the reply.
+The existing configured AI provider receives only the original post, up to four preceding
+replies, and the tagged message (at most 24,000 characters of discussion). This does not
+search uploaded documents, other communities, or private chats. Review AI answers for accuracy.
+
+Generation uses a 20-second HTTP timeout, a 1,500-token output budget, and no automatic
+retries. A member with five posts in the previous minute must wait before another AI
+request; ordinary untagged posts remain available. The original message is committed
+before generation. Provider failure produces a visible failure reply, so users can retry
+with a new tagged reply without reposting the original. No background queue is used;
+an interrupted server request can leave the original message without an AI reply.
+Other members use Refresh to see new replies.
