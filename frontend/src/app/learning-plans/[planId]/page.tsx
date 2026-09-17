@@ -16,6 +16,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
+import { useI18n } from '@/components/i18n-provider';
 import {
   Badge,
   Card,
@@ -48,6 +49,7 @@ function formatDate(value?: string | null) {
 }
 
 export default function LearningPlanDetailPage() {
+  const { t } = useI18n();
   const params = useParams<{ planId: string }>();
   const planId = Number(params?.planId);
 
@@ -129,7 +131,7 @@ export default function LearningPlanDetailPage() {
 
   if (loading) {
     return (
-      <AppShell title="Learning Plan">
+      <AppShell title={t('nav.learningPlan')}>
         <div className="mx-auto max-w-3xl">
           {backLink}
           <Skeleton className="h-48" />
@@ -145,7 +147,7 @@ export default function LearningPlanDetailPage() {
 
   if (error || !plan) {
     return (
-      <AppShell title="Learning Plan">
+      <AppShell title={t('nav.learningPlan')}>
         <div className="mx-auto max-w-3xl">
           {backLink}
           <EmptyState
@@ -167,7 +169,7 @@ export default function LearningPlanDetailPage() {
   }
 
   return (
-    <AppShell title="Learning Plan">
+    <AppShell title={t('nav.learningPlan')}>
       <div className="mx-auto max-w-3xl">
         {backLink}
 
