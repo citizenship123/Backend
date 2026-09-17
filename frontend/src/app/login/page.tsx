@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Loader2, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { LanguageToggle } from '@/components/language-toggle';
 import { useI18n } from '@/components/i18n-provider';
@@ -90,61 +90,51 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="relative min-h-dvh overflow-hidden bg-transparent text-foreground">
-      <div className="mx-auto grid min-h-dvh w-full max-w-[1400px] lg:grid-cols-2">
-        {/* Left: brand story (desktop) */}
-        <section className="auth-showcase relative m-4 hidden overflow-hidden rounded-3xl border border-white/10 p-12 shadow-2xl lg:flex lg:flex-col lg:justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
+    <main className="relative min-h-dvh overflow-hidden bg-[#f4f5fa] text-foreground dark:bg-[#090b16]">
+      <div
+        className="absolute inset-x-0 top-0 h-[58%] bg-[#17154a]"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 15% 15%, rgba(61, 213, 220, .24), transparent 28%), radial-gradient(circle at 85% 5%, rgba(154, 103, 255, .42), transparent 32%), linear-gradient(135deg, #11183d 0%, #272060 50%, #4c2bb0 100%)',
+        }}
+        aria-hidden="true"
+      />
+      <div className="absolute left-1/2 top-[16%] h-80 w-80 -translate-x-1/2 rounded-full border border-white/10" aria-hidden="true" />
+      <div className="absolute left-1/2 top-[16%] h-56 w-56 -translate-x-1/2 rounded-full border border-white/10" aria-hidden="true" />
+
+      <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-5 py-5 sm:px-8 sm:py-7">
+        <header className="flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-2.5 text-white">
             <BrandMark />
-            <span className="text-lg font-bold tracking-[-0.035em] text-white">
-              Ilm <span className="text-violet-300">AI</span>
+            <span className="text-lg font-bold tracking-[-0.035em]">
+              Ilm <span className="text-violet-200">AI</span>
             </span>
           </Link>
-
-          <div>
-            <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
-              {t('auth.login.storyTitle')}
-            </h1>
-            <p className="mt-5 max-w-md text-base leading-7 text-white/70">
-              {t('auth.login.storyCopy')}
-            </p>
-            <ul className="mt-8 space-y-3">
-              {['auth.highlightGroups', 'auth.highlightReplies', 'auth.highlightSources'].map((key) => (
-                <li key={key} className="flex items-start gap-3 text-sm text-white/90">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-teal-300 ring-1 ring-white/10">
-                    <Check className="h-3 w-3" />
-                  </span>
-                  {t(key)}
-                </li>
-              ))}
-            </ul>
+          <div className="flex items-center gap-1.5 rounded-xl bg-white/95 p-1 shadow-lg shadow-black/10 dark:bg-card/95">
+            <LanguageToggle />
+            <ThemeToggle />
           </div>
+        </header>
 
-          <p className="text-xs text-white/55">{t('auth.privacy')}</p>
-        </section>
-
-        {/* Right: sign-in form */}
-        <section className="relative flex items-center justify-center p-4 sm:p-10">
-          <div className="auth-form-card w-full max-w-md rounded-3xl p-6 sm:p-8">
-            <div className="mb-8 flex items-center justify-between lg:justify-end">
-              <Link href="/" className="flex items-center gap-2 lg:hidden">
-                <BrandMark />
-                <span className="text-lg font-bold tracking-[-0.035em]">
-                  Ilm <span className="text-primary">AI</span>
-                </span>
-              </Link>
-              <div className="flex items-center gap-1"><LanguageToggle /><ThemeToggle /></div>
+        <section className="flex flex-1 items-center justify-center py-8 sm:py-10">
+          <div className="w-full max-w-[460px]">
+            <div className="mb-7 text-center text-white sm:mb-8">
+              <p className="text-sm font-medium text-violet-200">Ilm AI</p>
+              <h1 className="mx-auto mt-2 max-w-lg text-3xl font-semibold leading-tight tracking-[-0.035em] sm:text-4xl">
+                {t('auth.login.storyTitle')}
+              </h1>
             </div>
 
-            <div className="mb-6">
-              <h2 className="text-2xl font-semibold tracking-tight">{t('auth.login.title')}</h2>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {t('auth.login.new')}{' '}
-                <Link href="/register" className="font-semibold text-primary hover:opacity-80">
-                  {t('auth.login.create')}
-                </Link>
-              </p>
-            </div>
+            <div className="rounded-[28px] border border-white/70 bg-card p-6 shadow-[0_32px_80px_-28px_rgba(22,18,77,0.5)] dark:border-white/10 sm:p-9">
+              <div className="mb-7">
+                <h2 className="text-2xl font-semibold tracking-tight">{t('auth.login.title')}</h2>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {t('auth.login.new')}{' '}
+                  <Link href="/register" className="font-semibold text-primary hover:opacity-80">
+                    {t('auth.login.create')}
+                  </Link>
+                </p>
+              </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
@@ -166,7 +156,7 @@ export default function LoginPage() {
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="h-11 w-full rounded-lg border bg-background pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+                    className="h-12 w-full rounded-xl border bg-muted/45 pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:bg-background focus:ring-4 focus:ring-primary/10"
                     placeholder="you@example.com"
                   />
                 </span>
@@ -182,7 +172,7 @@ export default function LoginPage() {
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="h-11 w-full rounded-lg border bg-background pl-10 pr-10 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+                    className="h-12 w-full rounded-xl border bg-muted/45 pl-10 pr-10 text-sm outline-none transition focus:border-primary focus:bg-background focus:ring-4 focus:ring-primary/10"
                     placeholder={t('auth.passwordPlaceholder')}
                   />
                   <button
@@ -199,7 +189,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#6551ee] to-[#7c3aed] text-sm font-semibold text-white shadow-lg shadow-violet-500/20 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-violet-500/25 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
                 {loading ? t('auth.login.submitting') : t('auth.login.submit')}
@@ -222,6 +212,12 @@ export default function LoginPage() {
                 <div ref={googleButtonRef} className="flex justify-center" />
               </>
             )}
+
+              <div className="mt-7 flex items-center justify-center gap-2 border-t pt-5 text-xs text-muted-foreground">
+                <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                {t('auth.privacy')}
+              </div>
+            </div>
           </div>
         </section>
       </div>
