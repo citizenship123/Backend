@@ -220,7 +220,7 @@ def test_ai_mentions_thread_context_failure_and_limits(hub, test_user, monkeypat
 
     def complete(messages, **kwargs):
         calls.append(messages)
-        assert kwargs["timeout"] == 20.0 and kwargs["max_tokens"] == 1500
+        assert kwargs["timeout"] == 60.0 and kwargs["max_tokens"] == 1500
         return "A process has its own address space. #ilmai"
 
     monkeypatch.setattr("app.routes.workspaces.chat_completion", complete)

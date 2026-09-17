@@ -57,16 +57,20 @@ function Community({ workspaceId }: { workspaceId: number }) {
   useEffect(() => {
     let active = true;
     setMembers(window.matchMedia('(min-width: 1101px)').matches);
-    if (!api.getToken()) {
-      router.replace('/login');
-      return;
-    }
-    Promise.all([
-      api.getWorkspace(workspaceId),
-      api.listWorkspaces(),
-      api.getCurrentUser(),
-    ])
-      .then(([detail, list, me]) => {
+    api.restoreSession().then((authenticated) => {
+      if (!authenticated) {
+        router.replace('/login');
+        return null;
+      }
+      return Promise.all([
+        api.getWorkspace(workspaceId),
+        api.listWorkspaces(),
+        api.getCurrentUser(),
+      ]);
+    })
+      .then((data) => {
+        if (!data) return;
+        const [detail, list, me] = data;
         if (active) {
           setWorkspace(detail);
           setCommunities(list);

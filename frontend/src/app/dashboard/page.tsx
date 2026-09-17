@@ -125,14 +125,15 @@ export default function DashboardPage() {
   }, [router]);
 
   useEffect(() => {
-    const token = api.getToken();
-    if (!token) {
-      router.push('/login');
-      return;
-    }
-    setGoal(localStorage.getItem('ilm_goal'));
-    setOnboardingDismissed(localStorage.getItem('ilm_onboarding_dismissed') === '1');
-    void fetchDashboardData();
+    void api.restoreSession().then((authenticated) => {
+      if (!authenticated) {
+        router.push('/login');
+        return;
+      }
+      setGoal(localStorage.getItem('ilm_goal'));
+      setOnboardingDismissed(localStorage.getItem('ilm_onboarding_dismissed') === '1');
+      void fetchDashboardData();
+    });
   }, [router, fetchDashboardData]);
 
   // Lightweight refresh of just the documents list (used while polling).
