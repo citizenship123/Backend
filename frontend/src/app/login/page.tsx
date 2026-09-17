@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { AppLogo, AnimatedLogo } from '@/components/logo';
+import { AppLogo } from '@/components/logo';
 import { api } from '@/lib/api';
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
@@ -47,7 +47,7 @@ export default function LoginPage() {
           setError('');
           try {
             await api.loginWithGoogle(response.credential);
-            router.push('/workspaces/discover');
+            router.push('/dashboard');
           } catch (err) {
             setError(err instanceof Error ? err.message : 'Google sign-in failed');
           }
@@ -80,10 +80,9 @@ export default function LoginPage() {
     // The free-tier backend may be cold-starting; reassure after a few seconds.
     const slowTimer = setTimeout(() => setSlow(true), 4000);
     try {
-      // api.login() updates the ApiClient's in-memory token (not just
-      // storage), so the redirect to the community hub stays authenticated.
+      // The dashboard introduces the study loop on first login.
       await api.login(email, password);
-      router.push('/workspaces/discover');
+      router.push('/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
@@ -106,7 +105,6 @@ export default function LoginPage() {
           </Link>
 
           <div>
-            <AnimatedLogo className="mb-8" size={132} />
             <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
               Pick up the conversation. Keep learning together.
             </h1>

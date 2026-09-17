@@ -460,6 +460,8 @@ class AgenticLearningPlanner:
             "target_date": target_date,
             "focus_areas": focus_areas,
             "learning_style": learning_style,
+            "title": title,
+            "description": description,
             "knowledge_gaps": knowledge_gaps,
             "quiz_performance": quiz_performance,
         }
@@ -490,7 +492,11 @@ class AgenticLearningPlanner:
             end_date=end_date,
             hours_per_day=hours_per_day,
             document_ids=",".join(map(str, document_ids)) if document_ids else None,
-            ai_model=settings.ai_chat_model,
+            ai_model=(
+                settings.ai_chat_model
+                if generation_metadata.get("method") == "ai_generation"
+                else None
+            ),
             learning_style=learning_style,
             difficulty_progression=workload_metrics.get("difficulty_progression", "gradual"),
             workload_balance_score=1.0 - min(1.0, workload_metrics.get("load_variance", 0) / 1000),
@@ -534,7 +540,7 @@ class AgenticLearningPlanner:
         total_days = context["total_days"]
         hours_per_day = context["hours_per_day"]
         learning_style = context.get("learning_style", "mixed")
-        focus_areas = context.get("focus_areas", [])
+        focus_areas = context.get("focus_areas") or []
 
         # Build document context
         document_context = self._build_document_context(documents)
@@ -562,44 +568,50 @@ class AgenticLearningPlanner:
         if not self.api_key:
             raise RuntimeError(f"No API key configured for provider '{self.provider}'")
 
-        prompt = self._build_ai_prompt(context, document_context)
+        plan_days = []
+        total_days = context["total_days"]
+        for start_day in range(1, total_days + 1, 15):
+            batch_size = min(15, total_days - start_day + 1)
+            batch_context = {
+                **context,
+                "generation_start_day": start_day,
+                "generation_days": batch_size,
+            }
+            prompt = self._build_ai_prompt(batch_context, document_context)
 
-        def api_call():
-            return chat_completion(
-                [
-                    {
-                        "role": "system",
-                        "content": (
-                            "You are an expert learning coach who designs realistic, motivating, "
-                            "day-by-day study plans. Sequence topics so each day builds on the last, "
-                            "prioritise the learner's weak areas, and tie activities to their actual "
-                            "materials when provided. Each day's activity durations must add up to the "
-                            "day's time budget. "
-                            "Respond with ONLY a valid JSON array — no prose, no explanation, and no "
-                            "Markdown code fences."
-                        ),
-                    },
-                    {"role": "user", "content": prompt},
-                ],
-                temperature=0.7,
-                max_tokens=4000,
-                timeout=120.0,
+            def api_call():
+                return chat_completion(
+                    [
+                        {
+                            "role": "system",
+                            "content": (
+                                "You are an expert learning coach who designs realistic, motivating, "
+                                "day-by-day study plans. Sequence topics so each day builds on the last, "
+                                "prioritise the learner's weak areas, and tie activities to their actual "
+                                "materials when provided. Each day's activity durations must add up to the "
+                                "day's time budget. Respond with ONLY a valid JSON array."
+                            ),
+                        },
+                        {"role": "user", "content": prompt},
+                    ],
+                    temperature=0.7,
+                    max_tokens=4000,
+                    timeout=120.0,
+                )
+
+            result, attempts, error = self.retry_manager.execute_with_retry(api_call)
+            if error:
+                raise RuntimeError(f"AI plan generation failed after {attempts} attempts: {error}")
+            try:
+                batch = self._coerce_plan_days(result)
+            except (json.JSONDecodeError, ValueError) as e:
+                raise ValueError(f"Failed to parse AI plan response: {e}")
+            if len(batch) != batch_size:
+                raise ValueError(f"AI returned {len(batch)} of {batch_size} requested days")
+            plan_days.extend(
+                self._validate_plan_day(day, start_day + i, context) for i, day in enumerate(batch)
             )
-
-        result, attempts, error = self.retry_manager.execute_with_retry(api_call)
-
-        if error:
-            raise RuntimeError(f"AI plan generation failed after {attempts} attempts: {error}")
-
-        try:
-            plan_days = self._coerce_plan_days(result)
-        except (json.JSONDecodeError, ValueError) as e:
-            raise ValueError(f"Failed to parse AI plan response: {e}")
-
-        return [
-            self._validate_plan_day(day, i + 1, context)
-            for i, day in enumerate(plan_days[: context["total_days"]])
-        ]
+        return plan_days
 
     @staticmethod
     def _coerce_plan_days(result: str) -> List[Dict]:
@@ -635,10 +647,12 @@ class AgenticLearningPlanner:
         goal = context.get("goal")
         documents = context.get("documents", [])
         knowledge_gaps = context.get("knowledge_gaps", [])
-        focus_areas = context.get("focus_areas", [])
+        focus_areas = context.get("focus_areas") or []
 
         plan_days = []
-        goal_title = goal.title if goal else "the subject"
+        goal_title = (
+            goal.title if goal else context.get("title") or ", ".join(focus_areas) or "the subject"
+        )
 
         # Phase 1: Foundation (first 30%)
         foundation_days = max(1, int(total_days * 0.3))
@@ -949,16 +963,23 @@ class AgenticLearningPlanner:
     def _build_ai_prompt(self, context: Dict[str, Any], document_context: str) -> str:
         """Build prompt for AI plan generation."""
         goal = context.get("goal")
+        title = context.get("title")
+        description = context.get("description")
         knowledge_gaps = context.get("knowledge_gaps", [])
         quiz_performance = context.get("quiz_performance", {})
-        focus_areas = context.get("focus_areas", [])
+        focus_areas = context.get("focus_areas") or []
         learning_style = context.get("learning_style", "mixed")
         total_days = context["total_days"]
+        generation_start_day = context.get("generation_start_day", 1)
+        generation_days = context.get("generation_days", total_days)
+        generation_end_day = generation_start_day + generation_days - 1
         hours_per_day = context["hours_per_day"]
         language = context.get("language", "en")
 
         goal_info = (
-            f"Learning Goal: {goal.title}\nDescription: {goal.description}\n" if goal else ""
+            f"Learning Goal: {goal.title}\nDescription: {goal.description or ''}\n"
+            if goal
+            else f"Learning Goal: {title}\nDescription: {description or ''}\n" if title else ""
         )
 
         gaps_info = ""
@@ -986,7 +1007,7 @@ class AgenticLearningPlanner:
 
         daily_minutes = int(round(hours_per_day * 60))
 
-        prompt = f"""Create a {total_days}-day learning plan.
+        prompt = f"""Create days {generation_start_day}–{generation_end_day} of a {total_days}-day learning plan. Return exactly {generation_days} day objects, numbered {generation_start_day} through {generation_end_day}.
 
 {goal_info}
 {performance_info}
@@ -1298,6 +1319,18 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
         )
         if not plan_day:
             raise ValueError("Day not found")
+
+        previous_incomplete = (
+            self.db.query(LearningPlanDay)
+            .filter(
+                LearningPlanDay.plan_id == plan_id,
+                LearningPlanDay.day_number < day_number,
+                LearningPlanDay.is_completed.is_(False),
+            )
+            .first()
+        )
+        if previous_incomplete:
+            raise ValueError(f"Complete day {previous_incomplete.day_number} first")
 
         plan_day.is_completed = True
         plan_day.completed_at = datetime.now(timezone.utc)

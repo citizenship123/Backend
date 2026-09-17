@@ -51,12 +51,13 @@ export default function TelegramSettingsPage() {
   }, []);
 
   useEffect(() => {
-    const token = api.getToken();
-    if (!token) {
-      router.push('/login');
-      return;
-    }
-    void fetchStatus().finally(() => setLoading(false));
+    void api.restoreSession().then((authenticated) => {
+      if (!authenticated) {
+        router.push('/login');
+        return;
+      }
+      void fetchStatus().finally(() => setLoading(false));
+    });
   }, [router, fetchStatus]);
 
   // While a code is displayed, poll link status and count down expiry

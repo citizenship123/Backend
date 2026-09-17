@@ -173,8 +173,7 @@ class ApiClient {
   constructor() {
     if (typeof window !== 'undefined') {
       this.token = sessionStorage.getItem('access_token');
-      // Remove credentials written by older builds. Refresh credentials now
-      // live in an HttpOnly cookie and are not readable by JavaScript.
+      // Refresh credentials live in an HttpOnly cookie and are shared by tabs.
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
     }
@@ -208,6 +207,10 @@ class ApiClient {
 
   getRefreshToken() {
     return this.refreshToken;
+  }
+
+  async restoreSession() {
+    return !!this.token || this.tryRefreshToken();
   }
 
   private isRefreshing = false;
@@ -391,10 +394,11 @@ class ApiClient {
     description?: string;
     focus_areas?: string[];
   }) {
-    return this.request('/learning/plans/generate', {
+    const response = await this.request<{ plan: unknown }>('/learning/plans/generate', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    return response.plan;
   }
 
   async getPlanProgress(planId: number) {
