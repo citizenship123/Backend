@@ -59,7 +59,10 @@ def test_discussion_lifecycle_and_privacy(hub, test_user):
     admin_topic = peer.post(path, json={"body": "Admin topic"})
     assert admin_topic.status_code == 201
     service.set_member_role(ws.id, member.id, WorkspaceRole.MEMBER)
-    assert next(post for post in peer.get(path).json() if post["id"] == question["id"])["can_manage"] is False
+    assert (
+        next(post for post in peer.get(path).json() if post["id"] == question["id"])["can_manage"]
+        is False
+    )
     assert peer.patch(f'{path}/{question["id"]}', json={"resolved": True}).status_code == 403
     assert peer.delete(f'{path}/{question["id"]}').status_code == 403
     stranger = client(outsider)
