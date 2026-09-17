@@ -506,6 +506,11 @@ def create_post(
     service: WorkspaceService = Depends(_service),
 ):
     membership = service.require_member(workspace_id, current_user.id)
+    if request.parent_id is None and not membership.can_manage:
+        raise HTTPException(
+            status_code=403,
+            detail="Only workspace owners and admins can create discussions",
+        )
     if request.parent_id is not None:
         parent = _get_post(service, workspace_id, request.parent_id)
         if parent.parent_id is not None:

@@ -8,7 +8,6 @@ import {
   RefreshCw,
   Send,
   Trash2,
-  X,
 } from 'lucide-react';
 import { api, PostKind, WorkspacePost } from '@/lib/api';
 import { useI18n } from '@/components/i18n-provider';
@@ -20,84 +19,39 @@ export function WorkspaceDiscussion({
   workspaceId,
   channel = 'general',
   kind,
-  onOpenThread,
   onRootPosts,
   openPost,
-  focusComposer,
-  onCloseThread,
+  onSelectPost,
 }: {
   workspaceId: number;
   channel?: string;
   kind?: PostKind;
-  onOpenThread?: () => void;
   onRootPosts?: (posts: WorkspacePost[]) => void;
   openPost?: WorkspacePost | null;
-  focusComposer?: number;
-  onCloseThread?: () => void;
+  onSelectPost?: (post: WorkspacePost) => void;
 }) {
-  const [thread, setThread] = useState<WorkspacePost | null>(null);
-  const { t } = useI18n();
-  const threadTrigger = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (openPost) {
-      setThread(openPost);
-      onOpenThread?.();
-    }
-    // Open a selected discussion once; parent callbacks are intentionally event handlers.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openPost?.id]);
-  const close = () => {
-    setThread(null);
-    onCloseThread?.();
-    threadTrigger.current?.focus();
-  };
-  useEffect(() => {
-    if (focusComposer) setThread(null);
-  }, [focusComposer]);
+  if (openPost) {
+    return (
+      <div className="chat-layout">
+        <ChatTimeline
+          key={openPost.id}
+          workspaceId={workspaceId}
+          channel={channel}
+          parent={openPost}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className={`chat-layout ${thread ? 'has-thread' : ''}`}>
+    <div className="chat-layout">
       <ChatTimeline
         workspaceId={workspaceId}
         channel={channel}
         kind={kind}
         onRootPosts={onRootPosts}
-        focusComposer={focusComposer}
-        onThread={(post) => {
-          threadTrigger.current = document.activeElement as HTMLElement;
-          setThread(post);
-          onOpenThread?.();
-        }}
-        onDelete={(id) => {
-          if (thread?.id === id) setThread(null);
-        }}
+        onThread={onSelectPost}
       />
-      {thread && (
-        <section
-          className="chat-thread"
-          aria-label={t('community.thread')}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') close();
-          }}
-        >
-          <header className="thread-header">
-            <MessageSquare size={19} />
-            <h2>{t('community.thread')}</h2>
-            <button
-              className="chat-icon"
-              aria-label={t('community.close')}
-              onClick={close}
-            >
-              <X size={20} />
-            </button>
-          </header>
-          <ChatTimeline
-            key={thread.id}
-            workspaceId={workspaceId}
-            channel={channel}
-            parent={thread}
-          />
-        </section>
-      )}
     </div>
   );
 }
@@ -110,7 +64,6 @@ function ChatTimeline({
   onThread,
   onDelete,
   onRootPosts,
-  focusComposer,
 }: {
   workspaceId: number;
   channel: string;
@@ -119,7 +72,6 @@ function ChatTimeline({
   onThread?: (post: WorkspacePost) => void;
   onDelete?: (id: number) => void;
   onRootPosts?: (posts: WorkspacePost[]) => void;
-  focusComposer?: number;
 }) {
   const { t, formatDate, language } = useI18n();
   const [posts, setPosts] = useState<WorkspacePost[]>([]);
@@ -188,10 +140,6 @@ function ChatTimeline({
     // Each channel/thread remounts this component; polling must not restart on each message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId, parentId, kind, onRootPosts]);
-
-  useEffect(() => {
-    if (focusComposer) composer.current?.focus();
-  }, [focusComposer]);
 
   useEffect(() => {
     if (stickToBottom.current && feed.current)
@@ -400,7 +348,7 @@ function ChatTimeline({
               <Hash size={34} />
             </span>
             <h2>{t('community.welcome', { channel })}</h2>
-            <p>{t('community.welcomeHint')}</p>
+            <p>{t('community.chooseDiscussion')}</p>
           </div>
         )}
         {loading && (
@@ -458,7 +406,7 @@ function ChatTimeline({
           <p className="chat-status">{t('discussion.noReplies')}</p>
         )}
       </div>
-      <div className="composer-area">
+      {parent && <div className="composer-area">
         {error && (
           <p role="alert" className="chat-error">
             {error}
@@ -521,7 +469,7 @@ function ChatTimeline({
           <summary>{t('community.aiPrivacy')}</summary>
           <p>{t('discussion.aiHint')}</p>
         </details>
-      </div>
+      </div>}
     </div>
   );
 }
