@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   FileText,
@@ -23,6 +23,7 @@ import {
   StatusBadge,
 } from '@/components/ui';
 import { api, Workspace } from '@/lib/api';
+import { useI18n } from '@/components/i18n-provider';
 
 interface Doc {
   id: number;
@@ -50,6 +51,7 @@ function formatSize(bytes: number) {
 }
 
 export default function DocumentsPage() {
+  const { t, formatDate } = useI18n();
   const [documents, setDocuments] = useState<Doc[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,17 +67,17 @@ export default function DocumentsPage() {
   const [sharingId, setSharingId] = useState<number | null>(null);
   const [sharePending, setSharePending] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const docs = (await api.listDocuments({ limit: 100 })) as Doc[];
       setDocuments(docs);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load documents');
+      setError(e instanceof Error ? e.message : t('docs.loadFailed'));
     } finally {
       setLoading(false);
     }
-  };
+  }, [t]);
 
   useEffect(() => {
     void load();
@@ -89,7 +91,7 @@ export default function DocumentsPage() {
       .listWorkspaces()
       .then(setWorkspaces)
       .catch(() => setWorkspaces([]));
-  }, []);
+  }, [load]);
 
   const isMine = (doc: Doc) => myUserId === null || doc.owner_id === myUserId;
 
@@ -100,7 +102,7 @@ export default function DocumentsPage() {
       setSharingId(null);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to share document');
+      setError(e instanceof Error ? e.message : t('docs.shareFailed'));
     } finally {
       setSharePending(false);
     }
@@ -113,7 +115,7 @@ export default function DocumentsPage() {
       await api.unshareDocumentFromWorkspace(doc.workspace_id, doc.id);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to stop sharing');
+      setError(e instanceof Error ? e.message : t('docs.unshareFailed'));
     } finally {
       setSharePending(false);
     }
@@ -143,7 +145,7 @@ export default function DocumentsPage() {
       setEditingId(null);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to update document');
+      setError(e instanceof Error ? e.message : t('docs.updateFailed'));
     } finally {
       setSavingId(null);
     }
@@ -156,7 +158,7 @@ export default function DocumentsPage() {
       setConfirmDeleteId(null);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to delete document');
+      setError(e instanceof Error ? e.message : t('docs.deleteFailed'));
     } finally {
       setDeletingId(null);
     }
@@ -172,7 +174,7 @@ export default function DocumentsPage() {
       // Give the new tab time to load the blob before revoking
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not open the file');
+      setError(e instanceof Error ? e.message : t('docs.openFailed'));
     } finally {
       setOpeningId(null);
     }
@@ -180,11 +182,11 @@ export default function DocumentsPage() {
 
   return (
     <AppShell
-      title="Documents"
+      title={t('docs.title')}
       actions={
         <Link href="/documents/upload">
           <PrimaryButton>
-            <Plus className="h-4 w-4" aria-hidden /> Upload
+            <Plus className="h-4 w-4" aria-hidden /> {t('action.upload')}
           </PrimaryButton>
         </Link>
       }
@@ -205,12 +207,12 @@ export default function DocumentsPage() {
       ) : documents.length === 0 ? (
         <EmptyState
           icon={FileText}
-          title="Your knowledge base is empty"
-          description="Upload a textbook chapter, lecture notes, a research paper — anything you're learning — and Ilm AI becomes your tutor for it."
+          title={t('docs.emptyTitle')}
+          description={t('docs.emptyDescription')}
           action={
             <Link href="/documents/upload">
               <PrimaryButton>
-                <Plus className="h-4 w-4" aria-hidden /> Upload your first document
+                <Plus className="h-4 w-4" aria-hidden /> {t('docs.uploadFirst')}
               </PrimaryButton>
             </Link>
           }
@@ -227,7 +229,7 @@ export default function DocumentsPage() {
                   : 'bg-muted text-muted-foreground hover:text-foreground'
               }`}
             >
-              All · {documents.length}
+              {t('docs.all')} · {documents.length}
             </button>
             {topics.map(([topic, count]) => (
               <button
@@ -253,7 +255,7 @@ export default function DocumentsPage() {
                     <button
                       onClick={() => void openFile(doc)}
                       disabled={openingId !== null}
-                      title="Open the original file"
+                      title={t('docs.openOriginal')}
                       aria-label={`Open ${doc.title}`}
                       className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition hover:bg-primary/20 disabled:opacity-60"
                     >
@@ -267,15 +269,15 @@ export default function DocumentsPage() {
                       <button
                         onClick={() => void openFile(doc)}
                         disabled={openingId !== null}
-                        title="Open the original file"
+                        title={t('docs.openOriginal')}
                         className="block max-w-full truncate text-left font-medium transition hover:text-primary hover:underline disabled:opacity-60"
                       >
                         {doc.title}
                       </button>
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">
                         {doc.original_filename} · {doc.file_type.toUpperCase()} ·{' '}
-                        {formatSize(doc.file_size)} · {doc.total_chunks} chunks ·{' '}
-                        {new Date(doc.created_at).toLocaleDateString()}
+                        {formatSize(doc.file_size)} · {t('docs.chunks', { count: doc.total_chunks })} ·{' '}
+                        {formatDate(doc.created_at)}
                       </p>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <StatusBadge status={doc.status} />
@@ -285,7 +287,7 @@ export default function DocumentsPage() {
                             {doc.workspace_name}
                           </Badge>
                         )}
-                        {!isMine(doc) && <Badge>Shared with you</Badge>}
+                        {!isMine(doc) && <Badge>{t('docs.sharedWithYou')}</Badge>}
                         {editingId === doc.id ? (
                           <span className="flex items-center gap-1.5">
                             <input
@@ -296,7 +298,7 @@ export default function DocumentsPage() {
                                 if (e.key === 'Enter') void saveTopic(doc);
                                 if (e.key === 'Escape') setEditingId(null);
                               }}
-                              placeholder="Collection name"
+                              placeholder={t('docs.collectionPlaceholder')}
                               className="h-8 w-44 rounded-lg border bg-background px-2.5 text-xs outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
                             />
                             <SecondaryButton
@@ -307,7 +309,7 @@ export default function DocumentsPage() {
                               {savingId === doc.id ? (
                                 <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
                               ) : (
-                                'Save'
+                                t('docs.save')
                               )}
                             </SecondaryButton>
                           </span>
@@ -318,10 +320,10 @@ export default function DocumentsPage() {
                               setEditTopic(doc.topic || '');
                             }}
                             className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition hover:text-foreground"
-                            title="Change collection"
+                            title={t('docs.changeCollection')}
                           >
                             <FolderOpen className="h-3 w-3" aria-hidden />
-                            {doc.topic || 'Add to collection'}
+                            {doc.topic || t('docs.addToCollection')}
                             <Pencil className="h-2.5 w-2.5 opacity-60" aria-hidden />
                           </button>
                         ) : (
@@ -342,7 +344,7 @@ export default function DocumentsPage() {
                           onClick={() => void unshare(doc)}
                           disabled={sharePending}
                           className="rounded-lg p-2 text-primary transition hover:bg-primary/10 disabled:opacity-50"
-                          title={`Stop sharing with ${doc.workspace_name ?? 'the workspace'}`}
+                          title={t('docs.stopSharing', { name: doc.workspace_name ?? t('docs.stopSharingGeneric') })}
                           aria-label={`Stop sharing ${doc.title}`}
                         >
                           <Share2 className="h-4 w-4" aria-hidden />
@@ -361,7 +363,7 @@ export default function DocumentsPage() {
                             className="h-8 rounded-lg border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-primary/40"
                           >
                             <option value="" disabled>
-                              Share with…
+                              {t('docs.shareWith')}
                             </option>
                             {workspaces.map((w) => (
                               <option key={w.id} value={w.id}>
@@ -373,14 +375,14 @@ export default function DocumentsPage() {
                             onClick={() => setSharingId(null)}
                             className="rounded-lg border bg-card px-2 py-1 text-xs font-medium transition hover:bg-accent"
                           >
-                            Cancel
+                            {t('action.cancel')}
                           </button>
                         </div>
                       ) : (
                         <button
                           onClick={() => setSharingId(doc.id)}
                           className="rounded-lg p-2 text-muted-foreground transition hover:bg-muted hover:text-primary"
-                          title="Share with a workspace"
+                          title={t('docs.shareWithWorkspace')}
                           aria-label={`Share ${doc.title} with a workspace`}
                         >
                           <Share2 className="h-4 w-4" aria-hidden />
@@ -389,7 +391,7 @@ export default function DocumentsPage() {
                     )}
                     {!isMine(doc) ? null : confirmDeleteId === doc.id ? (
                       <>
-                        <span className="text-xs text-muted-foreground">Delete?</span>
+                        <span className="text-xs text-muted-foreground">{t('docs.deleteQ')}</span>
                         <button
                           onClick={() => void remove(doc)}
                           disabled={deletingId === doc.id}
@@ -398,21 +400,21 @@ export default function DocumentsPage() {
                           {deletingId === doc.id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
                           ) : (
-                            'Yes'
+                            t('docs.yes')
                           )}
                         </button>
                         <button
                           onClick={() => setConfirmDeleteId(null)}
                           className="rounded-lg border bg-card px-2.5 py-1.5 text-xs font-medium transition hover:bg-accent"
                         >
-                          No
+                          {t('docs.no')}
                         </button>
                       </>
                     ) : (
                       <button
                         onClick={() => setConfirmDeleteId(doc.id)}
                         className="rounded-lg p-2 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
-                        title="Delete document"
+                        title={t('docs.deleteDocument')}
                         aria-label={`Delete ${doc.title}`}
                       >
                         <Trash2 className="h-4 w-4" aria-hidden />

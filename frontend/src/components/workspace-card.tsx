@@ -11,10 +11,10 @@ export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
   const { t } = useI18n();
 
   return (
-    <Link href={`/workspaces/${workspace.id}`} className="block">
-      <Card className="h-full p-5 transition hover:border-primary/40 hover:shadow-md">
+    <Link href={`/workspaces/${workspace.id}`} className="group block h-full">
+      <Card className="h-full p-5 transition-all group-hover:-translate-y-1 group-hover:border-primary/30 group-hover:shadow-md">
         <div className="mb-2 flex items-start justify-between gap-2">
-          <h3 className="min-w-0 flex-1 font-serif text-base font-medium leading-snug">
+          <h3 className="min-w-0 flex-1 text-base font-semibold leading-snug transition-colors group-hover:text-primary">
             {workspace.name}
           </h3>
           {workspace.visibility === 'public' ? (

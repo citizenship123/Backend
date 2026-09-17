@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { api, Quiz, QuizQuestion } from '@/lib/api';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { LanguageToggle } from '@/components/language-toggle';
+import { useI18n } from '@/components/i18n-provider';
 
 type Feedback = {
   is_correct: boolean;
@@ -27,6 +29,7 @@ type Feedback = {
 };
 
 export default function QuizRunPage() {
+  const { t } = useI18n();
   const params = useParams<{ quizId: string }>();
   const router = useRouter();
   const quizId = Number(params.quizId);
@@ -154,9 +157,9 @@ export default function QuizRunPage() {
               className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Back to dashboard
+              {t('quizRun.back')}
             </Link>
-            <ThemeToggle />
+            <div className="flex items-center gap-1"><LanguageToggle /><ThemeToggle /></div>
           </div>
         </header>
         <main className="mx-auto max-w-3xl px-4 py-10">
@@ -171,7 +174,7 @@ export default function QuizRunPage() {
               <Trophy className="h-8 w-8" aria-hidden="true" />
             </span>
             <h1 className="mt-4 font-serif text-2xl font-medium">
-              {passed ? 'Well done!' : 'Good effort — keep practicing!'}
+              {passed ? t('quizRun.wellDone') : t('quizRun.keepPracticing')}
             </h1>
             <p className="mt-1 text-muted-foreground">{quiz.title}</p>
             <p className="mt-6 font-serif text-5xl font-semibold tabular-nums">{scorePercent}%</p>
@@ -255,9 +258,9 @@ export default function QuizRunPage() {
           </Link>
           <div className="flex items-center gap-3">
             <span className="text-sm tabular-nums text-muted-foreground">
-              {completedCount}/{questions.length} answered
+              {t('quizRun.answered', { done: completedCount, total: questions.length })}
             </span>
-            <ThemeToggle />
+            <div className="flex items-center gap-1"><LanguageToggle /><ThemeToggle /></div>
           </div>
         </div>
       </header>
@@ -324,7 +327,7 @@ export default function QuizRunPage() {
                   disabled={Boolean(feedback[currentQuestion.id])}
                   rows={6}
                   className="w-full rounded-lg border bg-background p-4 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
-                  placeholder="Write your answer…"
+                  placeholder={t('quizRun.answerPlaceholder')}
                 />
               )}
 
@@ -342,11 +345,11 @@ export default function QuizRunPage() {
                     ) : (
                       <XCircle className="mr-2 h-5 w-5 text-destructive" aria-hidden="true" />
                     )}
-                    {feedback[currentQuestion.id].is_correct ? 'Correct' : 'Not quite'}
+                    {feedback[currentQuestion.id].is_correct ? t('quizRun.correct') : t('quizRun.notQuite')}
                   </div>
                   {!feedback[currentQuestion.id].is_correct && (
                     <p className="mt-2 text-sm">
-                      Correct answer: {feedback[currentQuestion.id].correct_answer}
+                      {t('quizRun.correctAnswer', { answer: feedback[currentQuestion.id].correct_answer || '' })}
                     </p>
                   )}
                   {(feedback[currentQuestion.id].ai_feedback ||
@@ -398,7 +401,7 @@ export default function QuizRunPage() {
                       ) : (
                         <Send className="h-4 w-4" aria-hidden="true" />
                       )}
-                      Submit
+                      {t('quizRun.submit')}
                     </button>
                   )}
                   <button
@@ -409,7 +412,7 @@ export default function QuizRunPage() {
                     disabled={currentIndex === questions.length - 1}
                     className="inline-flex h-10 items-center rounded-lg border bg-card px-4 text-sm font-medium shadow-sm transition hover:bg-accent hover:text-accent-foreground disabled:opacity-40"
                   >
-                    Next
+                    {t('quizRun.next')}
                   </button>
                 </div>
               </div>
@@ -418,7 +421,7 @@ export default function QuizRunPage() {
         </section>
 
         <aside className="h-fit rounded-xl border bg-card p-4 shadow-sm">
-          <h2 className="font-serif text-lg font-medium">Questions</h2>
+          <h2 className="text-lg font-semibold">{t('quizRun.questions')}</h2>
           <div className="mt-4 grid grid-cols-6 gap-2 sm:grid-cols-8 lg:grid-cols-4">
             {questions.map((question, index) => (
               <button

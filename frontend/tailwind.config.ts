@@ -59,6 +59,13 @@ const config: Config = {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+        xl: "calc(var(--radius) + 4px)",
+        "2xl": "calc(var(--radius) + 8px)",
+      },
+      boxShadow: {
+        sm: "0 1px 2px hsl(229 42% 12% / 0.04), 0 4px 14px hsl(229 42% 12% / 0.04)",
+        md: "0 12px 32px -14px hsl(229 42% 12% / 0.2)",
+        lg: "0 20px 48px -20px hsl(229 42% 12% / 0.28)",
       },
       keyframes: {
         "accordion-down": {
