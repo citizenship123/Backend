@@ -24,11 +24,6 @@ export function AppLogo({ size = 36, className = '' }: { size?: number; classNam
   );
 }
 
-/**
- * Large, 3D-animated logo: a gentle vertical float, a subtle Y-axis rotation
- * (perspective), and a pulsing glow behind it. All motion is disabled under
- * prefers-reduced-motion.
- */
 export function AnimatedLogo({ size = 148, className = '' }: { size?: number; className?: string }) {
   return (
     <div className={className} style={{ perspective: 900 }}>

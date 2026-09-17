@@ -595,7 +595,7 @@ def _reply_with_ai(service: WorkspaceService, post: WorkspacePost) -> None:
     service.db.commit()
     kind = "ai"
     try:
-        answer = chat_completion(messages, temperature=0.4, max_tokens=1500, timeout=20.0)
+        answer = chat_completion(messages, temperature=0.4, max_tokens=1500, timeout=60.0)
         if not isinstance(answer, str) or not answer.strip():
             raise AIClientError("Empty community reply")
         answer = answer.strip()[:4000]

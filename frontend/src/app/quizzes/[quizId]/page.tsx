@@ -57,12 +57,10 @@ export default function QuizRunPage() {
   }, [quizId]);
 
   useEffect(() => {
-    const token = api.getToken();
-    if (!token) {
-      router.push('/login');
-      return;
-    }
-    void loadQuiz();
+    void api.restoreSession().then((authenticated) => {
+      if (!authenticated) router.push('/login');
+      else void loadQuiz();
+    });
   }, [router, loadQuiz]);
 
   const questions = useMemo(() => {

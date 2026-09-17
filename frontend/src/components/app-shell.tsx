@@ -101,10 +101,6 @@ export function AppShell({
   const { t } = useI18n();
 
   useEffect(() => {
-    if (!api.getToken()) {
-      router.push('/login');
-      return;
-    }
     api
       .getCurrentUser()
       .then(setUser)

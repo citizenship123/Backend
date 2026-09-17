@@ -49,8 +49,12 @@ export default function GenerateLearningPlanPage() {
   };
 
   const handleGenerate = async () => {
-    setLoading(true);
     setError('');
+    if (!title.trim() && !focusAreas.trim() && selectedDocIds.length === 0) {
+      setError('Add a learning topic, focus area, or source document first.');
+      return;
+    }
+    setLoading(true);
     try {
       const plan = (await api.generateLearningPlan({
         total_days: totalDays,
@@ -91,8 +95,7 @@ export default function GenerateLearningPlanPage() {
 
           <div>
             <label className="mb-2 block text-sm font-medium">
-              What are you studying for?{' '}
-              <span className="font-normal text-muted-foreground">(optional)</span>
+              What are you studying for?
             </label>
             <input
               type="text"

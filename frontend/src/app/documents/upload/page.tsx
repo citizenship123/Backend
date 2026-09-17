@@ -40,17 +40,18 @@ export default function UploadPage() {
   const [uploaded, setUploaded] = useState<UploadedDocument | null>(null);
 
   useEffect(() => {
-    const token = api.getToken();
-    if (!token) {
-      router.push('/login');
-      return;
-    }
-    api
-      .listDocumentTopics()
-      .then((rows) =>
-        setExistingTopics(rows.map((r) => r.topic).filter((t) => t !== 'Uncategorized'))
-      )
-      .catch(() => undefined);
+    void api.restoreSession().then((authenticated) => {
+      if (!authenticated) {
+        router.push('/login');
+        return;
+      }
+      api
+        .listDocumentTopics()
+        .then((rows) =>
+          setExistingTopics(rows.map((r) => r.topic).filter((t) => t !== 'Uncategorized'))
+        )
+        .catch(() => undefined);
+    });
   }, [router]);
 
   const validateAndSetFile = (selected: File | null) => {
