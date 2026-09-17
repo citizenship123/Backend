@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
@@ -15,18 +15,15 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { api, PostKind, User, Workspace, WorkspaceDetail, WorkspacePost } from '@/lib/api';
+import { api, User, Workspace, WorkspaceDetail, WorkspacePost } from '@/lib/api';
 import { WorkspaceDiscussion } from '@/components/workspace-discussion';
 import { WorkspaceResources } from '@/components/workspace-resources';
 import { useI18n } from '@/components/i18n-provider';
 import './community.css';
 
-type Section = 'general' | PostKind | 'documents' | 'members' | 'settings';
+type Section = 'general' | 'documents' | 'members' | 'settings';
 const CHANNELS: { id: Section; label: string }[] = [
   { id: 'general', label: 'general' },
-  { id: 'question', label: 'questions' },
-  { id: 'project', label: 'projects' },
-  { id: 'update', label: 'updates' },
 ];
 
 export default function WorkspaceDetailPage() {
@@ -52,7 +49,9 @@ function Community({ workspaceId }: { workspaceId: number }) {
   const [loading, setLoading] = useState(true);
   const [recentDiscussions, setRecentDiscussions] = useState<WorkspacePost[]>([]);
   const [openPost, setOpenPost] = useState<WorkspacePost | null>(null);
-  const [composerRequest, setComposerRequest] = useState(0);
+  const [newDiscussion, setNewDiscussion] = useState(false);
+  const [discussionName, setDiscussionName] = useState('');
+  const [creatingDiscussion, setCreatingDiscussion] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -115,6 +114,31 @@ function Community({ workspaceId }: { workspaceId: number }) {
       </main>
     );
 
+  const canManage = workspace.my_role === 'owner' || workspace.my_role === 'admin';
+  const createDiscussion = async (event: FormEvent) => {
+    event.preventDefault();
+    const name = discussionName.trim();
+    if (!name || creatingDiscussion) return;
+    setCreatingDiscussion(true);
+    try {
+      const post = await api.createWorkspacePost(workspaceId, {
+        body: name,
+        kind: 'update',
+      });
+      setRecentDiscussions((items) => [post, ...items.filter((item) => item.id !== post.id)]);
+      setOpenPost(post);
+      setSection('general');
+      setDiscussionName('');
+      setNewDiscussion(false);
+      setMembers(false);
+      setNavigation(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('discussion.failed'));
+    } finally {
+      setCreatingDiscussion(false);
+    }
+  };
+
   return (
     <main className="community-app">
       <nav className="community-rail" aria-label={t('nav.workspaces')}>
@@ -172,19 +196,18 @@ function Community({ workspaceId }: { workspaceId: number }) {
         <nav className="channel-navigation">
           <div className="channel-heading">
             <p className="channel-label">{t('community.discussions')}</p>
-            <button
+            {canManage && <button
               className="new-discussion"
               onClick={() => {
-                setOpenPost(null);
-                setSection('general');
-                setComposerRequest((value) => value + 1);
+                setError('');
+                setNewDiscussion(true);
                 setNavigation(false);
               }}
               title={t('community.newDiscussion')}
+              aria-label={t('community.newDiscussion')}
             >
-              <Plus size={16} />
-              <span>{t('community.newDiscussion')}</span>
-            </button>
+              <Plus size={19} />
+            </button>}
           </div>
           <button
             onClick={() => select('general')}
@@ -194,12 +217,13 @@ function Community({ workspaceId }: { workspaceId: number }) {
             <Hash size={21} />
             <span>{t('community.allMessages')}</span>
           </button>
-          {recentDiscussions.slice(0, 8).map((post) => (
+          {recentDiscussions.map((post) => (
             <button
               key={post.id}
               onClick={() => {
                 setSection('general');
                 setOpenPost(post);
+                setMembers(false);
                 setNavigation(false);
               }}
               aria-current={openPost?.id === post.id ? 'page' : undefined}
@@ -207,19 +231,6 @@ function Community({ workspaceId }: { workspaceId: number }) {
             >
               <Hash size={21} />
               <span>{post.body.split(/\r?\n/)[0].slice(0, 32) || t('community.untitledDiscussion')}</span>
-            </button>
-          ))}
-          <div className="channel-divider" />
-          <p className="channel-label">{t('community.filters')}</p>
-          {CHANNELS.slice(1).map((item) => (
-            <button
-              key={item.id}
-              onClick={() => select(item.id)}
-              aria-current={section === item.id ? 'page' : undefined}
-              className={`channel-link ${section === item.id ? 'selected' : ''}`}
-            >
-              <Hash size={21} />
-              <span>{t(`community.${item.label}`)}</span>
             </button>
           ))}
           <div className="channel-divider" />
@@ -274,7 +285,9 @@ function Community({ workspaceId }: { workspaceId: number }) {
             <FileText size={23} />
           )}
           <h1>
-            {channel
+            {openPost
+              ? openPost.body.split(/\r?\n/)[0]
+              : channel
               ? t(`community.${channel.label}`)
               : t(`community.${section}`)}
           </h1>
@@ -293,15 +306,15 @@ function Community({ workspaceId }: { workspaceId: number }) {
         <div className="community-body">
           {channel ? (
             <WorkspaceDiscussion
-              onOpenThread={() => setMembers(false)}
               onRootPosts={setRecentDiscussions}
               openPost={openPost}
-              onCloseThread={() => setOpenPost(null)}
-              focusComposer={composerRequest}
+              onSelectPost={(post) => {
+                setOpenPost(post);
+                setMembers(false);
+              }}
               key={section}
               workspaceId={workspaceId}
               channel={t(`community.${channel.label}`)}
-              kind={section === 'general' ? undefined : (section as PostKind)}
             />
           ) : (
             <div className="resource-scroll">
@@ -358,6 +371,40 @@ function Community({ workspaceId }: { workspaceId: number }) {
           )}
         </div>
       </section>
+      {newDiscussion && (
+        <div className="discussion-modal" role="presentation" onMouseDown={() => setNewDiscussion(false)}>
+          <form
+            className="discussion-modal-card"
+            onSubmit={createDiscussion}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div>
+              <h2>{t('community.newDiscussion')}</h2>
+              <p>{t('community.newDiscussionHint')}</p>
+            </div>
+            <label>
+              <span>{t('community.discussionName')}</span>
+              <input
+                autoFocus
+                value={discussionName}
+                onChange={(event) => setDiscussionName(event.target.value)}
+                maxLength={120}
+                placeholder={t('community.discussionNamePlaceholder')}
+                required
+              />
+            </label>
+            {error && <p className="chat-error" role="alert">{error}</p>}
+            <div className="discussion-modal-actions">
+              <button type="button" onClick={() => setNewDiscussion(false)}>
+                {t('action.cancel')}
+              </button>
+              <button type="submit" disabled={!discussionName.trim() || creatingDiscussion}>
+                {creatingDiscussion ? t('discussion.saving') : t('community.createDiscussion')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </main>
   );
 }
