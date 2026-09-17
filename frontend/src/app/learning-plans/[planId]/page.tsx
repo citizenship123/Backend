@@ -13,6 +13,7 @@ import {
   Clock,
   Loader2,
   Timer,
+  Trophy,
 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import {
@@ -181,7 +182,10 @@ export default function LearningPlanDetailPage() {
                 <p className="mt-1 text-sm text-muted-foreground">{plan.description}</p>
               )}
             </div>
-            {plan?.is_active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}
+            <div className="flex gap-2">
+              {plan?.ai_model && <Badge tone="info">AI personalized</Badge>}
+              {plan?.is_active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}
+            </div>
           </div>
           <div className="mt-5">
             <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground">
@@ -215,6 +219,16 @@ export default function LearningPlanDetailPage() {
           )}
         </div>
 
+        {pct === 100 && (
+          <Card className="mt-6 border-amber-400/40 bg-amber-400/10 p-6 text-center">
+            <Trophy className="mx-auto h-10 w-10 text-amber-500" aria-hidden="true" />
+            <h2 className="mt-3 text-xl font-semibold">Plan complete! 🎉</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              You showed up for every day. Take a moment to enjoy the win.
+            </p>
+          </Card>
+        )}
+
         {actionError && (
           <div className="mt-4 flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
@@ -237,6 +251,7 @@ export default function LearningPlanDetailPage() {
               const dayNumber = day?.day_number;
               const isCompleted = !!day?.is_completed;
               const isCurrent = currentDayNumber != null && dayNumber === currentDayNumber;
+              const isLocked = !isCompleted && !isCurrent;
               const activities = parseJsonArray(day?.activities);
               const sections = parseJsonArray(day?.document_sections);
               const scheduled = formatDate(day?.scheduled_date);
@@ -345,7 +360,7 @@ export default function LearningPlanDetailPage() {
                       <div className="mt-4">
                         <PrimaryButton
                           onClick={() => completeDay(dayNumber)}
-                          disabled={completingDay !== null}
+                          disabled={completingDay !== null || isLocked}
                         >
                           {busy ? (
                             <>
@@ -355,7 +370,7 @@ export default function LearningPlanDetailPage() {
                           ) : (
                             <>
                               <Check className="h-4 w-4" />
-                              Mark complete
+                              {isLocked ? `Complete day ${currentDayNumber} first` : 'Mark complete'}
                             </>
                           )}
                         </PrimaryButton>

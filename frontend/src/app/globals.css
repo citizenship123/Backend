@@ -4,26 +4,25 @@
 
 @layer base {
   :root {
-    /* Calm premium academic — warm paper, deep ink, indigo, teal accent */
-    --background: 40 33% 97%;
-    --foreground: 222 22% 15%;
-    --card: 42 40% 99%;
-    --card-foreground: 222 22% 15%;
-    --popover: 42 40% 99%;
-    --popover-foreground: 222 22% 15%;
-    --primary: 231 48% 45%;
-    --primary-foreground: 40 40% 98%;
-    --secondary: 40 22% 93%;
-    --secondary-foreground: 222 22% 20%;
-    --muted: 40 22% 94%;
-    --muted-foreground: 38 8% 42%;
-    --accent: 40 24% 92%;
-    --accent-foreground: 222 22% 20%;
+    --background: 220 20% 96%;
+    --foreground: 221 39% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 221 39% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 221 39% 11%;
+    --primary: 231 52% 45%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 16% 91%;
+    --secondary-foreground: 221 39% 15%;
+    --muted: 220 16% 91%;
+    --muted-foreground: 215 25% 32%;
+    --accent: 226 25% 91%;
+    --accent-foreground: 221 39% 15%;
     --destructive: 4 74% 51%;
-    --destructive-foreground: 40 40% 98%;
-    --border: 40 22% 88%;
-    --input: 40 22% 88%;
-    --ring: 231 48% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 215 20% 82%;
+    --input: 215 20% 78%;
+    --ring: 231 52% 45%;
     --radius: 0.625rem;
   }
 
@@ -66,10 +65,9 @@
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
   }
-  /* Serif display for the biggest headings gives the "premium academic" voice. */
   h1,
   h2 {
-    @apply font-serif tracking-tight;
+    @apply font-sans tracking-tight;
   }
   input,
   textarea,

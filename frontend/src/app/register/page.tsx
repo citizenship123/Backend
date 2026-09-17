@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail, Target, UserRound } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { AppLogo, AnimatedLogo } from '@/components/logo';
+import { AppLogo } from '@/components/logo';
 import { api } from '@/lib/api';
 
 const HIGHLIGHTS = [
@@ -50,8 +50,7 @@ export default function RegisterPage() {
 
     setLoading(true);
     try {
-      // api.register() updates the ApiClient's in-memory token (not just
-      // storage), so the redirect to the community hub stays authenticated.
+      // api.register() updates the ApiClient's in-memory token.
       await api.register(formData.email, formData.password, formData.fullName);
       // Seed the first-run guide with what they want to learn (used to
       // personalise the dashboard and prefill the study-plan focus).
@@ -59,7 +58,7 @@ export default function RegisterPage() {
       if (goal) localStorage.setItem('ilm_goal', goal);
       else localStorage.removeItem('ilm_goal');
       localStorage.removeItem('ilm_onboarding_dismissed');
-      router.push('/workspaces/discover');
+      router.push('/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
@@ -80,7 +79,6 @@ export default function RegisterPage() {
           </Link>
 
           <div>
-            <AnimatedLogo className="mb-8" size={132} />
             <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
               Find your people. Start learning together.
             </h1>

@@ -537,6 +537,13 @@ class TestAgenticLearningPlanner:
             hours_per_day=1.0,
         )
 
+        with pytest.raises(ValueError, match="Complete day 1 first"):
+            planner.mark_day_completed(
+                user_id=test_user.id,
+                plan_id=plan.id,
+                day_number=2,
+            )
+
         # Mark day 1 as completed
         day = planner.mark_day_completed(
             user_id=test_user.id,
@@ -725,3 +732,29 @@ class TestCoercePlanDays:
     def test_invalid_json_raises(self):
         with pytest.raises(json.JSONDecodeError):
             AgenticLearningPlanner._coerce_plan_days("not json at all")
+
+
+def test_long_ai_plan_is_generated_in_bounded_batches(db_session, embedding_service_mock):
+    planner = AgenticLearningPlanner(db_session, embedding_service_mock)
+    planner.api_key = "test-key"
+    planner.retry_manager.execute_with_retry = MagicMock(
+        side_effect=[
+            (json.dumps([{"title": f"Day {day}"} for day in range(1, 16)]), 1, None),
+            (json.dumps([{"title": "Day 16"}]), 1, None),
+        ]
+    )
+
+    days = planner._generate_with_ai(
+        {
+            "total_days": 16,
+            "hours_per_day": 1,
+            "documents": [],
+            "knowledge_gaps": [],
+            "quiz_performance": {},
+            "focus_areas": ["Operating systems"],
+        },
+        "No documents provided.",
+    )
+
+    assert [day["day_number"] for day in days] == list(range(1, 17))
+    assert planner.retry_manager.execute_with_retry.call_count == 2
