@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
+import { useI18n } from '@/components/i18n-provider';
 import { Card, SecondaryButton } from '@/components/ui';
 import {
   BookOpenCheck,
@@ -27,6 +28,7 @@ interface UploadedDocument {
 }
 
 export default function UploadPage() {
+  const { t } = useI18n();
   const router = useRouter();
   const [mode, setMode] = useState<'file' | 'paste'>('file');
   const [file, setFile] = useState<File | null>(null);
@@ -102,17 +104,17 @@ export default function UploadPage() {
       );
       setUploaded(document);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed. Please try again.');
+      setError(err instanceof Error ? err.message : t('upload.failed'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <AppShell title="Upload material">
+    <AppShell title={t('dashboard.uploadDocument')}>
       <main className="mx-auto max-w-3xl">
         <p className="mb-8 text-sm text-muted-foreground">
-          Add a PDF, Word document, or text file — then generate quizzes and chat with it.
+          {t('upload.intro')}
         </p>
 
         {uploaded ? (
@@ -123,11 +125,10 @@ export default function UploadPage() {
               </span>
               <div>
                 <p className="font-medium">
-                  {uploaded.title || uploaded.original_filename} is ready
+                  {t('upload.ready', { title: uploaded.title || uploaded.original_filename })}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  Processed into {uploaded.total_chunks} searchable section
-                  {uploaded.total_chunks === 1 ? '' : 's'}. What would you like to do next?
+                  {t('upload.next')}
                 </p>
               </div>
             </div>
@@ -137,14 +138,14 @@ export default function UploadPage() {
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
               >
                 <BookOpenCheck className="h-4 w-4" aria-hidden />
-                Generate a quiz
+                {t('upload.quiz')}
               </Link>
               <Link
                 href="/chat"
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border bg-card px-4 text-sm font-semibold shadow-sm transition hover:bg-accent"
               >
                 <MessageSquareText className="h-4 w-4" aria-hidden />
-                Ask questions
+                {t('upload.ask')}
               </Link>
               <SecondaryButton
                 className="h-10"
@@ -155,7 +156,7 @@ export default function UploadPage() {
                 }}
               >
                 <UploadCloud className="h-4 w-4" aria-hidden />
-                Upload another
+                {t('upload.another')}
               </SecondaryButton>
             </div>
           </Card>
@@ -170,8 +171,8 @@ export default function UploadPage() {
             <div className="flex gap-1 rounded-lg bg-muted p-1">
               {(
                 [
-                  { id: 'file', label: 'Upload a file' },
-                  { id: 'paste', label: 'Paste text' },
+                  { id: 'file', label: t('upload.fileTab') },
+                  { id: 'paste', label: t('upload.textTab') },
                 ] as const
               ).map((m) => (
                 <button
@@ -194,21 +195,21 @@ export default function UploadPage() {
 
             {mode === 'paste' ? (
               <div>
-                <label className="mb-2 block text-sm font-medium">Your text</label>
+                <label className="mb-2 block text-sm font-medium">{t('upload.yourText')}</label>
                 <textarea
                   value={pastedText}
                   onChange={(e) => setPastedText(e.target.value)}
                   rows={10}
-                  placeholder="Paste lecture notes, an article, a transcript — anything you want to learn…"
+                  placeholder={t('upload.textPlaceholder')}
                   className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
                 />
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {pastedText.length.toLocaleString()} characters
+                  {t('upload.characters', { count: pastedText.length.toLocaleString() })}
                 </p>
               </div>
             ) : (
             <div>
-              <label className="mb-2 block text-sm font-medium">File</label>
+              <label className="mb-2 block text-sm font-medium">{t('upload.file')}</label>
               <label
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -246,7 +247,7 @@ export default function UploadPage() {
                   <>
                     <UploadCloud className="h-8 w-8 text-muted-foreground" aria-hidden />
                     <span className="text-sm font-medium">
-                  Drag &amp; drop a file here, or click to choose
+                  {t('upload.drop')}
                 </span>
                     <span className="text-xs text-muted-foreground">
                       PDF, DOCX, TXT, or MD — up to {MAX_FILE_SIZE_MB} MB
@@ -259,27 +260,27 @@ export default function UploadPage() {
 
             <div>
               <label className="mb-2 block text-sm font-medium">
-                Title <span className="font-normal text-muted-foreground">(optional)</span>
+                {t('upload.title')} <span className="font-normal text-muted-foreground">{t('auth.optional')}</span>
               </label>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Biology Chapter 4 — Photosynthesis"
+                placeholder={t('upload.titlePlaceholder')}
                 className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
               />
             </div>
 
             <div>
               <label className="mb-2 block text-sm font-medium">
-                Collection <span className="font-normal text-muted-foreground">(optional)</span>
+                {t('upload.collection')} <span className="font-normal text-muted-foreground">{t('auth.optional')}</span>
               </label>
               <input
                 type="text"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 list="existing-topics"
-                placeholder='Group related materials, e.g. "Cloud Architecture" or "Italian Cooking Theory"'
+                placeholder={t('upload.collectionPlaceholder')}
                 className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
               />
               <datalist id="existing-topics">
@@ -315,12 +316,12 @@ export default function UploadPage() {
               {loading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                  Processing your document…
+                  {t('upload.processing')}
                 </>
               ) : (
                 <>
                   <UploadCloud className="h-4 w-4" aria-hidden />
-                  Upload document
+                  {t('upload.submit')}
                 </>
               )}
             </button>

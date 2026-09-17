@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { LanguageToggle } from '@/components/language-toggle';
+import { useI18n } from '@/components/i18n-provider';
 import { AppLogo } from '@/components/logo';
 import { api } from '@/lib/api';
 
@@ -16,18 +18,13 @@ declare global {
   }
 }
 
-const HIGHLIGHTS = [
-  'Study groups for courses, projects, and research',
-  'Questions, helpful replies, and project collaborators',
-  'Shared sources alongside your personal AI study tools',
-];
-
 function BrandMark() {
   return <AppLogo size={40} />;
 }
 
 export default function LoginPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -49,7 +46,7 @@ export default function LoginPage() {
             await api.loginWithGoogle(response.credential);
             router.push('/dashboard');
           } catch (err) {
-            setError(err instanceof Error ? err.message : 'Google sign-in failed');
+            setError(err instanceof Error ? err.message : t('auth.googleFailed'));
           }
         },
       });
@@ -70,7 +67,7 @@ export default function LoginPage() {
     script.async = true;
     script.onload = initGoogle;
     document.head.appendChild(script);
-  }, [router]);
+  }, [router, t]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,7 +81,7 @@ export default function LoginPage() {
       await api.login(email, password);
       router.push('/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(err instanceof Error ? err.message : t('auth.error'));
     } finally {
       clearTimeout(slowTimer);
       setLoading(false);
@@ -93,59 +90,58 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="min-h-dvh bg-background text-foreground">
-      <div className="mx-auto grid min-h-dvh w-full max-w-6xl lg:grid-cols-2">
+    <main className="relative min-h-dvh overflow-hidden bg-transparent text-foreground">
+      <div className="mx-auto grid min-h-dvh w-full max-w-[1400px] lg:grid-cols-2">
         {/* Left: brand story (desktop) */}
-        <section className="relative hidden flex-col justify-between border-r bg-card/40 p-12 lg:flex">
+        <section className="auth-showcase relative m-4 hidden overflow-hidden rounded-3xl border border-white/10 p-12 shadow-2xl lg:flex lg:flex-col lg:justify-between">
           <Link href="/" className="flex items-center gap-2.5">
             <BrandMark />
-            <span className="font-serif text-lg font-semibold tracking-tight">
-              Ilm <span className="text-primary">AI</span>
+            <span className="text-lg font-bold tracking-[-0.035em] text-white">
+              Ilm <span className="text-violet-300">AI</span>
             </span>
           </Link>
 
           <div>
             <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
-              Pick up the conversation. Keep learning together.
+              {t('auth.login.storyTitle')}
             </h1>
-            <p className="mt-5 max-w-md text-base leading-7 text-muted-foreground">
-              Return to your study groups, project discussions, and shared sources. Your personal
-              documents and AI study tools are here when you need them.
+            <p className="mt-5 max-w-md text-base leading-7 text-white/70">
+              {t('auth.login.storyCopy')}
             </p>
             <ul className="mt-8 space-y-3">
-              {HIGHLIGHTS.map((item) => (
-                <li key={item} className="flex items-start gap-3 text-sm text-foreground">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300">
+              {['auth.highlightGroups', 'auth.highlightReplies', 'auth.highlightSources'].map((key) => (
+                <li key={key} className="flex items-start gap-3 text-sm text-white/90">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-teal-300 ring-1 ring-white/10">
                     <Check className="h-3 w-3" />
                   </span>
-                  {item}
+                  {t(key)}
                 </li>
               ))}
             </ul>
           </div>
 
-          <p className="text-xs text-muted-foreground">Private by default · Your materials stay yours</p>
+          <p className="text-xs text-white/55">{t('auth.privacy')}</p>
         </section>
 
         {/* Right: sign-in form */}
-        <section className="flex items-center justify-center p-6 sm:p-10">
-          <div className="w-full max-w-sm">
+        <section className="relative flex items-center justify-center p-4 sm:p-10">
+          <div className="auth-form-card w-full max-w-md rounded-3xl p-6 sm:p-8">
             <div className="mb-8 flex items-center justify-between lg:justify-end">
               <Link href="/" className="flex items-center gap-2 lg:hidden">
                 <BrandMark />
-                <span className="font-serif text-lg font-semibold tracking-tight">
+                <span className="text-lg font-bold tracking-[-0.035em]">
                   Ilm <span className="text-primary">AI</span>
                 </span>
               </Link>
-              <ThemeToggle />
+              <div className="flex items-center gap-1"><LanguageToggle /><ThemeToggle /></div>
             </div>
 
             <div className="mb-6">
-              <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
+              <h2 className="text-2xl font-semibold tracking-tight">{t('auth.login.title')}</h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                New to Ilm AI?{' '}
+                {t('auth.login.new')}{' '}
                 <Link href="/register" className="font-semibold text-primary hover:opacity-80">
-                  Create an account
+                  {t('auth.login.create')}
                 </Link>
               </p>
             </div>
@@ -161,7 +157,7 @@ export default function LoginPage() {
               )}
 
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">Email</span>
+                <span className="mb-1.5 block text-sm font-medium">{t('auth.email')}</span>
                 <span className="relative block">
                   <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
@@ -177,7 +173,7 @@ export default function LoginPage() {
               </label>
 
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">Password</span>
+                <span className="mb-1.5 block text-sm font-medium">{t('auth.password')}</span>
                 <span className="relative block">
                   <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
@@ -187,12 +183,12 @@ export default function LoginPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="h-11 w-full rounded-lg border bg-background pl-10 pr-10 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
-                    placeholder="Enter your password"
+                    placeholder={t('auth.passwordPlaceholder')}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                     className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -206,12 +202,12 @@ export default function LoginPage() {
                 className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-                {loading ? 'Signing in…' : 'Sign in'}
+                {loading ? t('auth.login.submitting') : t('auth.login.submit')}
               </button>
 
               {slow && (
                 <p className="text-center text-xs text-muted-foreground">
-                  Waking the server — the first sign-in after a while can take up to a minute.
+                  {t('auth.login.slow')}
                 </p>
               )}
             </form>
@@ -220,7 +216,7 @@ export default function LoginPage() {
               <>
                 <div className="my-5 flex items-center gap-3">
                   <span className="h-px flex-1 bg-border" />
-                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">or</span>
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('auth.or')}</span>
                   <span className="h-px flex-1 bg-border" />
                 </div>
                 <div ref={googleButtonRef} className="flex justify-center" />

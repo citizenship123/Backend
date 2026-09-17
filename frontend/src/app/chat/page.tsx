@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { BookOpenCheck, Check, Copy, FileText, History, Loader2, Mic, Paperclip, Plus, Square, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
+import { useI18n } from '@/components/i18n-provider';
 import { Card } from '@/components/ui';
 
 const MarkdownMessage = dynamic(
@@ -27,6 +28,7 @@ function pickRecordingMimeType(): string {
 }
 
 export default function ChatPage() {
+  const { t, language: interfaceLanguage, formatDate } = useI18n();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -53,6 +55,8 @@ export default function ChatPage() {
   const discardRecordingRef = useRef(false);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => setLanguage(interfaceLanguage), [interfaceLanguage]);
 
   useEffect(() => {
     fetchDocuments();
@@ -318,7 +322,7 @@ export default function ChatPage() {
     `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
 
   return (
-    <AppShell title="AI Companion" noPadding>
+    <AppShell title={t('nav.companion')} noPadding>
       {/*
         Fill the viewport below the shell chrome:
         - mobile: top bar (~57px) + title bar (~61px) + fixed bottom nav (pb-20 = 80px on main)
@@ -331,7 +335,7 @@ export default function ChatPage() {
             onClick={newChat}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" /> New
+            <Plus className="h-4 w-4" aria-hidden="true" /> {t('chat.new')}
           </button>
           <button
             onClick={() => {
@@ -342,7 +346,7 @@ export default function ChatPage() {
               showHistory ? 'bg-accent text-foreground' : 'bg-card text-foreground'
             }`}
           >
-            <History className="h-4 w-4" aria-hidden="true" /> History
+            <History className="h-4 w-4" aria-hidden="true" /> {t('chat.history')}
           </button>
           <select
             value={language}
@@ -364,14 +368,14 @@ export default function ChatPage() {
             </div>
           ) : (
             <div className="hidden text-sm text-muted-foreground sm:block">
-              {documents.length > 0 ? `${documents.length} documents available` : 'No documents yet'}
+              {documents.length > 0 ? t('chat.documentsAvailable', { count: documents.length }) : t('chat.noDocuments')}
             </div>
           )}
 
           {showHistory && (
             <div className="absolute left-3 right-3 top-full z-20 mt-2 max-h-80 overflow-y-auto rounded-lg border bg-card p-2 shadow-lg">
               {conversations.length === 0 ? (
-                <p className="px-2 py-6 text-center text-sm text-muted-foreground">No past conversations yet.</p>
+                <p className="px-2 py-6 text-center text-sm text-muted-foreground">{t('chat.noHistory')}</p>
               ) : (
                 conversations.map((c) => (
                   <div
@@ -381,10 +385,10 @@ export default function ChatPage() {
                   >
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium text-foreground">
-                        {c.title || 'Untitled conversation'}
+                        {c.title || t('chat.untitled')}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {new Date(c.updated_at).toLocaleDateString()} · {c.message_count} messages
+                        {formatDate(c.updated_at)} · {c.message_count}
                       </div>
                     </div>
                     <button
@@ -409,9 +413,9 @@ export default function ChatPage() {
         >
           {messages.length === 0 && (
             <div className="mt-16 text-center text-muted-foreground">
-              <p className="text-lg font-medium text-foreground">Ask me anything</p>
+              <p className="text-lg font-medium text-foreground">{t('chat.askTitle')}</p>
               <p className="mt-2 text-sm">
-                I answer any question — and cite your uploaded materials when they&apos;re relevant.
+                {t('chat.askHint')}
               </p>
             </div>
           )}
@@ -438,7 +442,7 @@ export default function ChatPage() {
                 )}
                 {msg.citations && msg.citations.length > 0 && (
                   <div className="mt-3 border-t pt-3">
-                    <p className="mb-1.5 text-xs font-medium text-muted-foreground">Sources</p>
+                    <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t('chat.sources')}</p>
                     <div className="flex flex-wrap gap-1.5">
                       {msg.citations.map((c, j) => (
                         <span
@@ -463,7 +467,7 @@ export default function ChatPage() {
                         title="Turn this into a quiz"
                         className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
                       >
-                        <BookOpenCheck className="h-3.5 w-3.5" aria-hidden="true" /> Quiz me on this
+                        <BookOpenCheck className="h-3.5 w-3.5" aria-hidden="true" /> {t('chat.quizThis')}
                       </Link>
                     )}
                     <button
@@ -473,11 +477,11 @@ export default function ChatPage() {
                     >
                       {copiedIndex === i ? (
                         <>
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" /> Copied
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" /> {t('chat.copied')}
                         </>
                       ) : (
                         <>
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" /> {t('chat.copy')}
                         </>
                       )}
                     </button>
@@ -520,7 +524,7 @@ export default function ChatPage() {
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={streaming || uploading || recording || transcribing}
-              title="Attach a file to chat about"
+              title={t('chat.attach')}
               className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground disabled:opacity-50"
             >
               {uploading ? (
@@ -533,7 +537,7 @@ export default function ChatPage() {
               <div className="flex flex-1 items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3">
                 <span className="h-3 w-3 animate-pulse rounded-full bg-destructive" />
                 <span className="text-sm font-medium text-destructive">
-                  Recording… {formatDuration(recordSeconds)}
+                  {t('chat.recording')} {formatDuration(recordSeconds)}
                 </span>
                 <div className="flex-1" />
                 <button
@@ -541,7 +545,7 @@ export default function ChatPage() {
                   className="px-3 py-1 text-sm text-muted-foreground hover:text-foreground"
                   title="Cancel recording"
                 >
-                  Cancel
+                  {t('chat.cancel')}
                 </button>
               </div>
             ) : (
@@ -552,12 +556,12 @@ export default function ChatPage() {
                 onKeyDown={(e) => e.key === 'Enter' && handleSend()}
                 placeholder={
                   uploading
-                    ? 'Processing your file…'
+                    ? t('chat.processing')
                     : transcribing
-                    ? 'Transcribing your voice message…'
+                    ? t('chat.transcribing')
                     : scopedDoc
                     ? `Ask about ${scopedDoc.title}…`
-                    : 'Ask me anything…'
+                    : t('chat.placeholder')
                 }
                 disabled={transcribing || uploading}
                 className="h-12 flex-1 rounded-lg border bg-background px-4 text-sm outline-none ring-primary/40 focus:ring-2 disabled:opacity-60"
@@ -596,7 +600,7 @@ export default function ChatPage() {
                 className="inline-flex h-12 items-center justify-center gap-1.5 rounded-lg border bg-card px-5 text-sm font-medium text-foreground shadow-sm transition hover:bg-accent"
               >
                 <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                Stop
+                {t('chat.stop')}
               </button>
             ) : (
               <button
@@ -604,7 +608,7 @@ export default function ChatPage() {
                 disabled={recording || transcribing || !input.trim()}
                 className="inline-flex h-12 items-center justify-center rounded-lg bg-primary px-6 text-sm font-medium text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Send
+                {t('chat.send')}
               </button>
             )}
           </div>
