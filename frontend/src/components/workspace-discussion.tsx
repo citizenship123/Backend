@@ -21,25 +21,47 @@ export function WorkspaceDiscussion({
   channel = 'general',
   kind,
   onOpenThread,
+  onRootPosts,
+  openPost,
+  focusComposer,
+  onCloseThread,
 }: {
   workspaceId: number;
   channel?: string;
   kind?: PostKind;
   onOpenThread?: () => void;
+  onRootPosts?: (posts: WorkspacePost[]) => void;
+  openPost?: WorkspacePost | null;
+  focusComposer?: number;
+  onCloseThread?: () => void;
 }) {
   const [thread, setThread] = useState<WorkspacePost | null>(null);
   const { t } = useI18n();
   const threadTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (openPost) {
+      setThread(openPost);
+      onOpenThread?.();
+    }
+    // Open a selected discussion once; parent callbacks are intentionally event handlers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openPost?.id]);
   const close = () => {
     setThread(null);
+    onCloseThread?.();
     threadTrigger.current?.focus();
   };
+  useEffect(() => {
+    if (focusComposer) setThread(null);
+  }, [focusComposer]);
   return (
     <div className={`chat-layout ${thread ? 'has-thread' : ''}`}>
       <ChatTimeline
         workspaceId={workspaceId}
         channel={channel}
         kind={kind}
+        onRootPosts={onRootPosts}
+        focusComposer={focusComposer}
         onThread={(post) => {
           threadTrigger.current = document.activeElement as HTMLElement;
           setThread(post);
@@ -87,6 +109,8 @@ function ChatTimeline({
   parent,
   onThread,
   onDelete,
+  onRootPosts,
+  focusComposer,
 }: {
   workspaceId: number;
   channel: string;
@@ -94,6 +118,8 @@ function ChatTimeline({
   parent?: WorkspacePost;
   onThread?: (post: WorkspacePost) => void;
   onDelete?: (id: number) => void;
+  onRootPosts?: (posts: WorkspacePost[]) => void;
+  focusComposer?: number;
 }) {
   const { t, formatDate, language } = useI18n();
   const [posts, setPosts] = useState<WorkspacePost[]>([]);
@@ -136,6 +162,7 @@ function ChatTimeline({
               : [];
           return [...items, ...older];
         });
+        if (!parentId && !kind) onRootPosts?.(items);
         if (firstLoad.current || items.length < PAGE_SIZE)
           setHasMore(items.length === PAGE_SIZE);
         firstLoad.current = false;
@@ -160,7 +187,11 @@ function ChatTimeline({
     };
     // Each channel/thread remounts this component; polling must not restart on each message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, parentId, kind]);
+  }, [workspaceId, parentId, kind, onRootPosts]);
+
+  useEffect(() => {
+    if (focusComposer) composer.current?.focus();
+  }, [focusComposer]);
 
   useEffect(() => {
     if (stickToBottom.current && feed.current)
@@ -202,6 +233,7 @@ function ChatTimeline({
         post,
         ...items.filter((item) => item.id !== post.id),
       ]);
+      if (!parentId && !kind) onRootPosts?.([post, ...posts.filter((item) => item.id !== post.id)]);
       setBody('');
       if (ILMAI_MENTION.test(post.body)) {
         if (!parentId) onThread?.(post);
@@ -303,6 +335,7 @@ function ChatTimeline({
                         setPosts((items) =>
                           items.filter((item) => item.id !== post.id),
                         );
+                        if (!parentId && !kind) onRootPosts?.(posts.filter((item) => item.id !== post.id));
                         onDelete?.(post.id);
                       }
                     });
@@ -339,6 +372,7 @@ function ChatTimeline({
               );
               if (mounted.current) {
                 setPosts(items);
+                if (!parentId && !kind) onRootPosts?.(items);
                 setHasMore(items.length === PAGE_SIZE);
                 stickToBottom.current = true;
               }

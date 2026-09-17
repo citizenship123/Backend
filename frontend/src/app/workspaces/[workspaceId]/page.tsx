@@ -10,11 +10,12 @@ import {
   FileText,
   Hash,
   Menu,
+  Plus,
   Settings,
   Users,
   X,
 } from 'lucide-react';
-import { api, PostKind, User, Workspace, WorkspaceDetail } from '@/lib/api';
+import { api, PostKind, User, Workspace, WorkspaceDetail, WorkspacePost } from '@/lib/api';
 import { WorkspaceDiscussion } from '@/components/workspace-discussion';
 import { WorkspaceResources } from '@/components/workspace-resources';
 import { useI18n } from '@/components/i18n-provider';
@@ -49,6 +50,9 @@ function Community({ workspaceId }: { workspaceId: number }) {
   const [members, setMembers] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [recentDiscussions, setRecentDiscussions] = useState<WorkspacePost[]>([]);
+  const [openPost, setOpenPost] = useState<WorkspacePost | null>(null);
+  const [composerRequest, setComposerRequest] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -93,6 +97,7 @@ function Community({ workspaceId }: { workspaceId: number }) {
   }, [navigation]);
 
   const select = (next: Section) => {
+    setOpenPost(null);
     setSection(next);
     setNavigation(false);
   };
@@ -161,8 +166,48 @@ function Community({ workspaceId }: { workspaceId: number }) {
           <ChevronDown size={18} />
         </button>
         <nav className="channel-navigation">
-          <p className="channel-label">{t('community.discussions')}</p>
-          {CHANNELS.map((item) => (
+          <div className="channel-heading">
+            <p className="channel-label">{t('community.discussions')}</p>
+            <button
+              className="new-discussion"
+              onClick={() => {
+                setOpenPost(null);
+                setSection('general');
+                setComposerRequest((value) => value + 1);
+                setNavigation(false);
+              }}
+              title={t('community.newDiscussion')}
+            >
+              <Plus size={16} />
+              <span>{t('community.newDiscussion')}</span>
+            </button>
+          </div>
+          <button
+            onClick={() => select('general')}
+            aria-current={section === 'general' && !openPost ? 'page' : undefined}
+            className={`channel-link ${section === 'general' && !openPost ? 'selected' : ''}`}
+          >
+            <Hash size={21} />
+            <span>{t('community.allMessages')}</span>
+          </button>
+          {recentDiscussions.slice(0, 8).map((post) => (
+            <button
+              key={post.id}
+              onClick={() => {
+                setSection('general');
+                setOpenPost(post);
+                setNavigation(false);
+              }}
+              aria-current={openPost?.id === post.id ? 'page' : undefined}
+              className={`channel-link discussion-link ${openPost?.id === post.id ? 'selected' : ''}`}
+            >
+              <Hash size={21} />
+              <span>{post.body.split(/\r?\n/)[0].slice(0, 32) || t('community.untitledDiscussion')}</span>
+            </button>
+          ))}
+          <div className="channel-divider" />
+          <p className="channel-label">{t('community.filters')}</p>
+          {CHANNELS.slice(1).map((item) => (
             <button
               key={item.id}
               onClick={() => select(item.id)}
@@ -245,6 +290,10 @@ function Community({ workspaceId }: { workspaceId: number }) {
           {channel ? (
             <WorkspaceDiscussion
               onOpenThread={() => setMembers(false)}
+              onRootPosts={setRecentDiscussions}
+              openPost={openPost}
+              onCloseThread={() => setOpenPost(null)}
+              focusComposer={composerRequest}
               key={section}
               workspaceId={workspaceId}
               channel={t(`community.${channel.label}`)}
