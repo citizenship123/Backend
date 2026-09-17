@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 
 from app.models.user import User
-from app.models.workspace import WorkspaceVisibility
+from app.models.workspace import WorkspaceRole, WorkspaceVisibility
 from app.routes.workspaces import _service, router
 from app.services.auth import get_current_user_required
 from app.services.workspace import WorkspaceService
@@ -44,7 +44,7 @@ def hub(db_session, test_user, monkeypatch):
 
 
 def test_discussion_lifecycle_and_privacy(hub, test_user):
-    client, ws, _, member, outsider, _ = hub
+    client, ws, _, member, outsider, service = hub
     owner = client(test_user)
     path = f"/workspaces/{ws.id}/posts"
     question = owner.post(path, json={"body": "  How do we validate our experiment?  "}).json()
@@ -52,9 +52,14 @@ def test_discussion_lifecycle_and_privacy(hub, test_user):
     assert question["created_at"].endswith("Z")
     assert "email" not in question and "author_id" not in question
     peer = client(member)
+    assert peer.post(path, json={"body": "Unauthorized topic"}).status_code == 403
     reply = peer.post(path, json={"body": "Use a held-out sample.", "parent_id": question["id"]})
     assert reply.status_code == 201
-    assert peer.get(path).json()[0]["can_manage"] is False
+    service.set_member_role(ws.id, member.id, WorkspaceRole.ADMIN)
+    admin_topic = peer.post(path, json={"body": "Admin topic"})
+    assert admin_topic.status_code == 201
+    service.set_member_role(ws.id, member.id, WorkspaceRole.MEMBER)
+    assert next(post for post in peer.get(path).json() if post["id"] == question["id"])["can_manage"] is False
     assert peer.patch(f'{path}/{question["id"]}', json={"resolved": True}).status_code == 403
     assert peer.delete(f'{path}/{question["id"]}').status_code == 403
     stranger = client(outsider)
@@ -69,6 +74,7 @@ def test_discussion_lifecycle_and_privacy(hub, test_user):
         == "Use a held-out sample."
     )
     assert owner.delete(f'{path}/{question["id"]}').status_code == 204
+    assert owner.delete(f'{path}/{admin_topic.json()["id"]}').status_code == 204
     assert owner.get(path).json() == []
     assert owner.get(path, params={"parent_id": question["id"]}).status_code == 404
 
@@ -101,12 +107,13 @@ def test_validation_cross_workspace_and_nested_replies(hub, test_user):
 
 def test_cursor_pagination_and_revoked_membership(hub, test_user):
     client, ws, _, member, _, service = hub
-    peer = client(member)
+    owner = client(test_user)
     path = f"/workspaces/{ws.id}/posts"
-    ids = [peer.post(path, json={"body": f"Post {i}"}).json()["id"] for i in range(3)]
+    ids = [owner.post(path, json={"body": f"Post {i}"}).json()["id"] for i in range(3)]
+    peer = client(member)
     first = peer.get(path, params={"limit": 2}).json()
     assert [post["id"] for post in first] == ids[:0:-1]
-    peer.post(path, json={"body": "New arrival"})
+    owner.post(path, json={"body": "New arrival"})
     second = peer.get(path, params={"limit": 2, "before": first[-1]["id"]}).json()
     assert [post["id"] for post in second] == [ids[0]]
     service.remove_member(ws.id, member.id)
@@ -239,9 +246,12 @@ def test_ai_mentions_thread_context_failure_and_limits(hub, test_user, monkeypat
     assert any(message["role"] == "assistant" for message in calls[-1])
     assert "SECRET" not in str(calls)
     for body in ("#ilmaix", "word#ilmai", "##ilmai", "ordinary message"):
-        assert peer.post(path, json={"body": body}).status_code == 201
+        assert peer.post(path, json={"body": body, "parent_id": root["id"]}).status_code == 201
     assert len(calls) == 2
-    assert peer.post(path, json={"body": "#ilmai too many"}).status_code == 429
+    assert (
+        peer.post(path, json={"body": "#ilmai too many", "parent_id": root["id"]}).status_code
+        == 429
+    )
     assert peer.post(path, json={"body": "Spoof", "kind": "ai"}).status_code == 422
     stranger = client(outsider)
     assert stranger.post(path, json={"body": "#ilmai"}).status_code == 404
