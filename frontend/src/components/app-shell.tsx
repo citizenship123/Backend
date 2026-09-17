@@ -14,7 +14,6 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
-  Send,
   Users,
   X,
 } from 'lucide-react';
@@ -53,7 +52,6 @@ const NAV_GROUPS: {
     labelKey: 'nav.account',
     items: [
       { href: '/profile', labelKey: 'nav.profile', icon: BarChart3 },
-      { href: '/settings/telegram', labelKey: 'nav.telegram', icon: Send },
     ],
   },
 ];
@@ -76,7 +74,7 @@ export function Brand({ className = '' }: { className?: string }) {
   return (
     <Link href="/workspaces/discover" className={`flex items-center gap-2.5 ${className}`}>
       <AppLogo size={32} />
-      <span className="font-serif text-lg font-semibold tracking-tight text-foreground">
+      <span className="text-lg font-bold tracking-[-0.035em] text-foreground">
         Ilm <span className="text-primary">AI</span>
       </span>
     </Link>
@@ -124,13 +122,13 @@ export function AppShell({
                   key={href}
                   href={href}
                   onClick={() => setDrawerOpen(false)}
-                  className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
                     active
-                      ? 'bg-primary/10 text-primary'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                      ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/25'
+                      : 'text-muted-foreground hover:translate-x-0.5 hover:bg-accent hover:text-foreground'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? '' : 'transition-colors group-hover:text-primary'}`} />
                   {t(labelKey)}
                 </Link>
               );
@@ -144,7 +142,7 @@ export function AppShell({
   const userFooter = (
     <div className="mt-auto border-t pt-4">
       <div className="flex items-center gap-3 px-1">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-violet-500 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/25">
           {(user?.full_name || user?.email || '?').charAt(0).toUpperCase()}
         </div>
         <div className="min-w-0 flex-1">
@@ -165,9 +163,9 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-transparent">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-card/50 px-4 py-5 backdrop-blur lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-white/60 bg-card/75 px-4 py-5 shadow-sm backdrop-blur-xl dark:border-white/5 lg:flex">
         <div className="mb-6 flex items-center justify-between">
           <Brand />
           <div className="flex items-center gap-1">
@@ -180,7 +178,7 @@ export function AppShell({
       </aside>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-background/80 px-4 py-3 backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/60 bg-background/75 px-4 py-3 backdrop-blur-xl dark:border-white/5 lg:hidden">
         <Brand />
         <div className="flex items-center gap-1">
           <LanguageToggle />
@@ -202,7 +200,7 @@ export function AppShell({
             className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             onClick={() => setDrawerOpen(false)}
           />
-          <div className="absolute inset-y-0 left-0 flex w-72 flex-col bg-card px-4 py-5 shadow-xl">
+          <div className="absolute inset-y-0 left-0 flex w-72 flex-col border-r border-white/10 bg-card/95 px-4 py-5 shadow-xl backdrop-blur-xl">
             <div className="mb-6 flex items-center justify-between">
               <Brand />
               <button
@@ -220,26 +218,26 @@ export function AppShell({
       )}
 
       {/* Main content */}
-      <main className="pb-20 lg:pb-0 lg:pl-64">
+      <main className="min-h-screen pb-24 lg:pb-0 lg:pl-64">
         {(title || actions) && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-4 sm:px-6 lg:px-8">
-            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/60 bg-background/65 px-4 py-4 backdrop-blur-xl dark:border-white/5 sm:px-6 lg:px-8">
+            <h1 className="text-xl font-bold tracking-[-0.03em] sm:text-2xl">{title}</h1>
             {actions && <div className="flex items-center gap-2">{actions}</div>}
           </div>
         )}
-        <div className={noPadding ? '' : 'px-4 py-6 sm:px-6 lg:px-8'}>{children}</div>
+        <div className={noPadding ? '' : 'px-4 py-6 sm:px-6 lg:px-8 lg:py-8'}>{children}</div>
       </main>
 
       {/* Mobile bottom nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t bg-background/90 py-1.5 backdrop-blur lg:hidden">
+      <nav className="fixed inset-x-3 bottom-3 z-30 flex justify-around rounded-2xl border border-white/60 bg-card/85 px-1 py-1.5 shadow-lg backdrop-blur-xl dark:border-white/10 lg:hidden">
         {MOBILE_NAV.map(({ href, labelKey, icon: Icon }) => {
           const active = isActive(pathname, href);
           return (
             <Link
               key={href}
               href={href}
-              className={`flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[11px] font-medium ${
-                active ? 'text-primary' : 'text-muted-foreground'
+              className={`flex min-w-14 flex-col items-center gap-0.5 rounded-xl px-2 py-1.5 text-[11px] font-medium transition ${
+                active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted'
               }`}
             >
               <Icon className="h-5 w-5" />

@@ -11,7 +11,9 @@
   display: flex;
   height: 100dvh;
   overflow: hidden;
-  background: #313338;
+  background:
+    radial-gradient(circle at 80% 0%, #6d5dfc18, transparent 28rem),
+    #111322;
   color: #dbdee1;
   font-family: var(--font-sans), sans-serif;
   font-size: 14px;
@@ -28,7 +30,7 @@
   outline-offset: 3px;
 }
 .community-app :focus-visible {
-  outline: 2px solid #949cf7;
+  outline: 2px solid #a59dff;
 }
 .community-app button:disabled {
   opacity: 0.45;
@@ -42,12 +44,12 @@
   padding: 24px;
 }
 .community-loading a {
-  color: #b9bfff;
+  color: #b8b2ff;
 }
 .community-rail {
   width: 72px;
   flex: none;
-  background: #1e1f22;
+  background: #090b14;
   display: flex;
   align-items: center;
   flex-direction: column;
@@ -62,7 +64,7 @@
   place-items: center;
   width: 48px;
   height: 48px;
-  background: #313338;
+  background: #111322;
   border-radius: 50%;
   font-size: 15px;
   font-weight: 600;
@@ -73,7 +75,7 @@
 }
 .server-icon:hover,
 .server-icon.selected {
-  background: #5865f2;
+  background: #6d5dfc;
   color: white;
   border-radius: 16px;
 }
@@ -88,7 +90,7 @@
   background: white;
 }
 .server-brand {
-  background: #5865f2;
+  background: #6d5dfc;
   border-radius: 16px;
   color: white;
   font-size: 22px;
@@ -97,7 +99,7 @@
 .rail-divider {
   height: 2px;
   width: 30px;
-  background: #35363c;
+  background: #181b2b;
   flex: none;
 }
 .discover-icon {
@@ -106,9 +108,10 @@
 .community-sidebar {
   width: 230px;
   flex: none;
-  background: #2b2d31;
+  background: #0d0f1b;
   display: flex;
   flex-direction: column;
+  border-right: 1px solid #202439;
 }
 .community-name {
   display: flex;
@@ -118,7 +121,7 @@
   height: 58px;
   flex: none;
   padding: 0 18px;
-  border-bottom: 1px solid #232428;
+  border-bottom: 1px solid #0b0d17;
   color: #f2f3f5;
   font-weight: 650;
   font-size: 15px;
@@ -131,7 +134,7 @@
   text-overflow: ellipsis;
 }
 .community-name:hover {
-  background: #35373c;
+  background: #181b2b;
 }
 .channel-navigation {
   padding: 16px 10px;
@@ -162,7 +165,7 @@
   color: #b5bac1;
   font-size: 11px;
 }
-.new-discussion:hover { background: #35373c; color: #f2f3f5; }
+.new-discussion:hover { background: #181b2b; color: #f2f3f5; }
 .discussion-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-link {
   display: flex;
@@ -181,11 +184,11 @@
   color: #9499a3;
 }
 .channel-link:hover {
-  background: #35373c;
+  background: #181b2b;
   color: #f2f3f5;
 }
 .channel-link.selected {
-  background: #404249;
+  background: #23273a;
   color: #f2f3f5;
 }
 .channel-link.selected svg {
@@ -197,7 +200,7 @@
   margin: 22px 10px;
 }
 .community-account {
-  background: #232428;
+  background: #0b0d17;
   padding: 12px;
 }
 .community-account > a {
@@ -220,7 +223,7 @@
   align-items: center;
   gap: 10px;
   padding: 0 20px;
-  border-bottom: 1px solid #26272b;
+  border-bottom: 1px solid #1c2030;
   flex: none;
   box-shadow: 0 1px 2px #00000015;
 }
@@ -234,7 +237,7 @@
   color: #969ba5;
 }
 .channel-topic {
-  border-left: 1px solid #45474e;
+  border-left: 1px solid #2b3045;
   padding-left: 15px;
   margin-left: 5px;
   font-size: 13px;
@@ -268,7 +271,7 @@
   position: relative;
 }
 .community-members {
-  background: #2b2d31;
+  background: #0d0f1b;
   width: 220px;
   flex: none;
   padding: 16px 14px;
@@ -314,23 +317,23 @@
   flex: none;
   display: grid;
   place-items: center;
-  background: #5865f2;
+  background: #6d5dfc;
   color: #fff;
   border-radius: 50%;
   font-size: 14px;
   font-weight: 600;
 }
 .member-bot {
-  border-top: 1px solid #41434a;
+  border-top: 1px solid #23273a;
   margin-top: 16px;
   padding-top: 14px;
 }
 .bot-avatar {
-  background: #1e1f22;
+  background: #090b14;
   font-weight: 800;
 }
 .bot-tag {
-  background: #5865f2;
+  background: #6d5dfc;
   color: white;
   border-radius: 3px;
   font-size: 9px;
@@ -374,7 +377,7 @@
   flex: 1;
   min-height: 0;
   padding: 18px 0 12px;
-  scrollbar-color: #1e1f22 #2b2d31;
+  scrollbar-color: #090b14 #0d0f1b;
   scrollbar-width: thin;
 }
 .channel-welcome {
@@ -384,7 +387,7 @@
 .welcome-hash {
   display: grid;
   place-items: center;
-  background: #41434a;
+  background: #23273a;
   border-radius: 50%;
   width: 60px;
   height: 60px;
@@ -416,7 +419,7 @@
 .message-date:after {
   content: '';
   height: 1px;
-  background: #42444a;
+  background: #2b3045;
   flex: 1;
 }
 .chat-message {
@@ -426,7 +429,7 @@
   padding: 10px 22px;
 }
 .chat-message:hover {
-  background: #2e3035;
+  background: #171a29;
 }
 .message-content {
   min-width: 0;
@@ -457,7 +460,7 @@
   color: #dbdee1;
 }
 .message-text mark {
-  background: #5865f244;
+  background: #6d5dfc44;
   color: #c5c9ff;
   border-radius: 3px;
   padding: 1px 3px;
@@ -482,7 +485,7 @@
   color: #fff;
 }
 .message-actions .thread-link {
-  color: #b2baff;
+  color: #b8b2ff;
   font-weight: 550;
 }
 .resolved-tag {
@@ -504,12 +507,13 @@
   align-items: flex-end;
   padding: 8px 10px 8px 15px;
   gap: 10px;
-  background: #383a40;
+  background: #1c2032;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 14px;
+  box-shadow: 0 12px 30px #0003;
 }
 .chat-composer:focus-within {
-  border-color: #727ccf;
+  border-color: #8b80ff;
 }
 .chat-composer textarea {
   background: transparent;
@@ -530,14 +534,14 @@
   display: grid;
   place-items: center;
   flex: none;
-  background: #5865f2;
-  border-radius: 6px;
+  background: #6d5dfc;
+  border-radius: 10px;
   width: 34px;
   height: 34px;
   color: white;
 }
 .send-message:hover {
-  background: #4752c4;
+  background: #5947ea;
 }
 .composer-hint {
   font-size: 10px;
@@ -582,16 +586,16 @@
 .older-messages {
   display: block;
   margin: 8px auto;
-  color: #b2baff;
+  color: #b8b2ff;
   font-size: 12px;
 }
 .chat-thread {
   width: 360px;
   flex: none;
-  border-left: 1px solid #202125;
+  border-left: 1px solid #080a12;
   display: flex;
   flex-direction: column;
-  background: #313338;
+  background: #111322;
 }
 .thread-header {
   height: 44px;
@@ -599,7 +603,7 @@
   align-items: center;
   gap: 9px;
   padding: 0 15px;
-  border-bottom: 1px solid #27282c;
+  border-bottom: 1px solid #1c2030;
   color: #f2f3f5;
   flex: none;
 }
@@ -609,7 +613,7 @@
   flex: 1;
 }
 .thread-original {
-  border-bottom: 1px solid #46484e;
+  border-bottom: 1px solid #2b3045;
   padding-bottom: 10px;
 }
 .chat-thread .chat-message {

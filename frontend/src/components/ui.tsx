@@ -11,7 +11,7 @@ export function Card({
   className?: string;
 }) {
   return (
-    <div className={`rounded-xl border bg-card text-card-foreground shadow-sm ${className}`}>
+    <div className={`rounded-2xl border border-border/70 bg-card/90 text-card-foreground shadow-sm backdrop-blur-sm ${className}`}>
       {children}
     </div>
   );
@@ -38,7 +38,7 @@ export function StatCard({
           <p className="mt-1 truncate font-serif text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
           {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
         </div>
-        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${accent}`}>
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-current/10 ${accent}`}>
           <Icon className="h-4 w-4" />
         </span>
       </div>
@@ -100,8 +100,8 @@ export function EmptyState({
 }) {
   return (
     <Card className="flex flex-col items-center justify-center px-6 py-14 text-center">
-      <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-        <Icon className="h-6 w-6 text-muted-foreground" />
+      <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/15">
+        <Icon className="h-6 w-6" />
       </span>
       <h3 className="font-serif text-lg font-medium">{title}</h3>
       {description && (
@@ -134,7 +134,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 transition hover:-translate-y-0.5 hover:bg-primary/90 hover:shadow-md hover:shadow-primary/20 disabled:cursor-not-allowed disabled:translate-y-0 disabled:opacity-50 ${className}`}
     >
       {children}
     </button>
@@ -157,7 +157,7 @@ export function SecondaryButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg border bg-card px-4 py-2 text-sm font-medium shadow-sm transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl border border-border/80 bg-card/80 px-4 py-2 text-sm font-medium shadow-sm backdrop-blur transition hover:-translate-y-0.5 hover:border-primary/25 hover:bg-accent disabled:cursor-not-allowed disabled:translate-y-0 disabled:opacity-50 ${className}`}
     >
       {children}
     </button>
