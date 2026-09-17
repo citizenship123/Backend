@@ -146,6 +146,24 @@
   color: #a8abb3;
   margin: 8px 8px 10px;
 }
+.channel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.channel-heading .channel-label { margin-right: 0; }
+.new-discussion {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  color: #b5bac1;
+  font-size: 11px;
+}
+.new-discussion:hover { background: #35373c; color: #f2f3f5; }
+.discussion-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-link {
   display: flex;
   align-items: center;
