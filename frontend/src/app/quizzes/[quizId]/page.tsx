@@ -128,6 +128,12 @@ export default function QuizRunPage() {
   };
 
   const optionsFor = (question: QuizQuestion) => {
+    if (question.question_type === 'true_false') {
+      return [
+        ['true', t('quizRun.true')],
+        ['false', t('quizRun.false')],
+      ];
+    }
     return [
       ['A', question.option_a],
       ['B', question.option_b],
@@ -314,7 +320,7 @@ export default function QuizRunPage() {
                           answerValue === key ? 'border-primary bg-primary text-primary-foreground' : ''
                         }`}
                       >
-                        {key}
+                        {currentQuestion.question_type === 'true_false' ? (key === 'true' ? '✓' : '✕') : key}
                       </span>
                       {label}
                     </button>
