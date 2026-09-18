@@ -208,6 +208,8 @@ class QuizService:
                 language=language,
             )
 
+        quiz.total_questions = len(questions)
+
         # Save questions
         for i, question in enumerate(questions):
             quiz_question = QuizQuestion(
