@@ -28,6 +28,16 @@ type Feedback = {
   attempt_completed: boolean;
 };
 
+type SavedAnswer = {
+  id: number;
+  user_answer: string;
+  is_correct: boolean;
+  correct_answer: string;
+  explanation?: string | null;
+  ai_feedback?: string | null;
+  points_earned: number;
+};
+
 export default function QuizRunPage() {
   const { t } = useI18n();
   const params = useParams<{ quizId: string }>();
@@ -52,6 +62,24 @@ export default function QuizRunPage() {
       setQuiz(quizData);
       const attempt = (await api.startQuizAttempt(quizId)) as { id: number };
       setAttemptId(attempt.id);
+      const saved = (await api.getQuizAttempt(attempt.id)) as { questions: SavedAnswer[] };
+      const previousAnswers = Object.fromEntries(
+        saved.questions.map((question) => [question.id, question.user_answer])
+      );
+      setAnswers(previousAnswers);
+      setFeedback(
+        Object.fromEntries(
+          saved.questions.map((question) => [
+            question.id,
+            { ...question, attempt_completed: false },
+          ])
+        )
+      );
+      const orderedQuestions = [...(quizData.questions || [])].sort(
+        (a, b) => a.order_index - b.order_index
+      );
+      const nextIndex = orderedQuestions.findIndex((question) => !(question.id in previousAnswers));
+      setCurrentIndex(nextIndex < 0 ? 0 : nextIndex);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load quiz');
     } finally {

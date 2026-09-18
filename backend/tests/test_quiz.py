@@ -198,6 +198,28 @@ def quiz_service(test_db, mock_embedding_service, mock_retrieval_service):
 class TestQuizGeneration:
     """Tests for quiz generation functionality."""
 
+    @pytest.mark.parametrize(
+        "options, valid",
+        [
+            (None, False),
+            ({"A": "Yes", "B": "No"}, False),
+            ({"A": "One", "B": "Two", "C": "Three", "D": "Four"}, True),
+        ],
+    )
+    def test_mcq_requires_visible_choices(self, quiz_service, options, valid):
+        question = quiz_service._parse_generated_question(
+            {
+                "question_text": "Choose one",
+                "question_type": "multiple_choice",
+                "correct_answer": "A",
+                "options": options,
+            },
+            chunks=[],
+            documents=[],
+            context=QuizGenerationContext(),
+        )
+        assert (question is not None) is valid
+
     def test_generate_quiz_basic(self, quiz_service, test_user, test_document):
         """Test basic quiz generation."""
         with patch.object(quiz_service, "_generate_questions_with_ai") as mock_create:
