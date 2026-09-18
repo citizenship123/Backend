@@ -43,7 +43,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: GOOGLE_CLIENT_ID
-        sync: false
+        value: 755238738058-r4aa6o6oaq491f1gl8tpiuncp0kte7hg.apps.googleusercontent.com
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
