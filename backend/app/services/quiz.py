@@ -669,15 +669,21 @@ Return the questions as JSON in the exact shape defined in the system message.""
 
             # Get options for MCQ
             options = q_data.get("options")
-            if q_type == QuestionType.MCQ and not options:
-                # Try alternative field names
-                options = {
+            if q_type == QuestionType.MCQ:
+                options = options or {
                     "A": q_data.get("option_a"),
                     "B": q_data.get("option_b"),
                     "C": q_data.get("option_c"),
                     "D": q_data.get("option_d"),
                 }
-                if not all(v for v in options.values() if v):
+                if (
+                    not isinstance(options, dict)
+                    or any(
+                        not isinstance(options.get(key), str) or not options[key].strip()
+                        for key in "ABCD"
+                    )
+                    or q_data["correct_answer"].strip().upper() not in "ABCD"
+                ):
                     return None
 
             # Get difficulty
