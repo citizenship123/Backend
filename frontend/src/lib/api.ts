@@ -64,12 +64,12 @@ export interface Quiz {
   questions?: QuizQuestion[];
 }
 
-export type PostKind = 'question' | 'project' | 'update';
+export type PostKind = 'topic' | 'question' | 'project' | 'update';
 
 export interface WorkspacePost {
   id: number;
   author_name: string;
-  kind: PostKind | 'ai' | 'ai_error';
+  kind: PostKind | 'ai_thread' | 'ai' | 'ai_error';
   body: string;
   parent_id: number | null;
   resolved: boolean;
@@ -769,7 +769,7 @@ class ApiClient {
     });
   }
 
-  async listWorkspacePosts(workspaceId: number, parentId?: number, before?: number, kind?: PostKind): Promise<WorkspacePost[]> {
+  async listWorkspacePosts(workspaceId: number, parentId?: number, before?: number, kind?: PostKind | 'ai_thread'): Promise<WorkspacePost[]> {
     const q = new URLSearchParams();
     if (parentId !== undefined) q.set('parent_id', String(parentId));
     if (before !== undefined) q.set('before', String(before));
