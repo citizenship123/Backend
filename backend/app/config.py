@@ -66,7 +66,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = Field(default="HS256")
     jwt_access_token_expire_minutes: int = Field(default=30, ge=1)
     jwt_refresh_token_expire_days: int = Field(default=7, ge=1)
-    google_client_id: Optional[str] = None
+    # Public Web client ID for the existing Ilm AI Google Cloud project.
+    google_client_id: Optional[str] = (
+        "755238738058-r4aa6o6oaq491f1gl8tpiuncp0kte7hg.apps.googleusercontent.com"
+    )
     google_client_secret: Optional[str] = None
 
     # Storage (S3/Supabase)
@@ -92,6 +95,8 @@ class Settings(BaseSettings):
     smtp_port: int = Field(default=587)
     smtp_user: Optional[str] = None
     smtp_password: Optional[str] = None
+    resend_api_key: Optional[str] = None
+    email_from: Optional[str] = None
 
     # Rate Limiting
     rate_limit_per_minute: int = Field(default=60, ge=1)

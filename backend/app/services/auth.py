@@ -10,6 +10,7 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -74,9 +75,15 @@ class AuthService:
                 token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm]
             )
             user_id: str = payload.get("sub")
-            if user_id is None or payload.get("type") != expected_type:
+            version = payload.get("v", 0)
+            if (
+                user_id is None
+                or payload.get("type") != expected_type
+                or not isinstance(version, int)
+                or version < 0
+            ):
                 return None
-            return TokenData(user_id=user_id)
+            return TokenData(user_id=user_id, version=version)
         except InvalidTokenError:
             return None
 
@@ -90,7 +97,7 @@ class AuthService:
             return None
 
         user = self.db.query(User).filter(User.uuid == token_data.user_id).first()
-        return user
+        return user if user and user.is_active and user.auth_version == token_data.version else None
 
     def get_current_user_required(self, token: str = Depends(oauth2_scheme)) -> User:
         """Get the current user or raise 401 if not authenticated."""
@@ -110,7 +117,7 @@ class AuthService:
             )
 
         user = self.db.query(User).filter(User.uuid == token_data.user_id).first()
-        if user is None:
+        if user is None or user.auth_version != token_data.version:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="User not found",
@@ -125,7 +132,7 @@ class AuthService:
 
     def authenticate_user(self, email: str, password: str) -> Optional[User]:
         """Authenticate a user with email and password."""
-        user = self.db.query(User).filter(User.email == email).first()
+        user = self.db.query(User).filter(func.lower(User.email) == email.lower()).first()
         if not user:
             return None
         if not user.hashed_password:
@@ -137,7 +144,8 @@ class AuthService:
     def create_user(self, user_data: UserCreate) -> User:
         """Create a new user."""
         # Check if user already exists
-        existing_user = self.db.query(User).filter(User.email == user_data.email).first()
+        email = str(user_data.email).lower()
+        existing_user = self.db.query(User).filter(func.lower(User.email) == email).first()
         if existing_user:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -146,7 +154,7 @@ class AuthService:
 
         # Create user
         user = User(
-            email=user_data.email,
+            email=email,
             full_name=user_data.full_name,
             hashed_password=self.hash_password(user_data.password),
             is_active=True,
@@ -164,8 +172,8 @@ class AuthService:
         self.db.commit()
         self.db.refresh(user)
 
-        access_token = self.create_access_token(data={"sub": user.uuid})
-        refresh_token = self.create_refresh_token(data={"sub": user.uuid})
+        access_token = self.create_access_token(data={"sub": user.uuid, "v": user.auth_version})
+        refresh_token = self.create_refresh_token(data={"sub": user.uuid, "v": user.auth_version})
 
         return {
             "access_token": access_token,
@@ -176,24 +184,30 @@ class AuthService:
 
     def create_user_with_google(self, google_data: dict) -> User:
         """Create or update a user with Google OAuth data."""
+        email = google_data["email"].lower()
         # Check if user exists with this Google ID
         user = self.db.query(User).filter(User.google_id == google_data["id"]).first()
 
         if user:
-            # Update existing user
-            user.google_access_token = google_data.get("access_token")
+            if not user.is_active:
+                raise HTTPException(status_code=403, detail="Inactive user")
             user.last_login_at = datetime.now(timezone.utc)
             self.db.commit()
             self.db.refresh(user)
             return user
 
         # Check if user exists with this email
-        user = self.db.query(User).filter(User.email == google_data["email"]).first()
+        user = self.db.query(User).filter(func.lower(User.email) == email).first()
 
         if user:
-            # Link Google account
+            if not user.is_active:
+                raise HTTPException(status_code=403, detail="Inactive user")
+            if user.google_id or not google_data.get("authoritative_email"):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Sign in with your password or reset it to access this account.",
+                )
             user.google_id = google_data["id"]
-            user.google_access_token = google_data.get("access_token")
             user.is_verified = True
             user.last_login_at = datetime.now(timezone.utc)
             self.db.commit()
@@ -202,10 +216,9 @@ class AuthService:
 
         # Create new user
         user = User(
-            email=google_data["email"],
+            email=email,
             full_name=google_data.get("name"),
             google_id=google_data["id"],
-            google_access_token=google_data.get("access_token"),
             is_active=True,
             is_verified=True,
         )
@@ -235,8 +248,8 @@ class AuthService:
         self.db.commit()
 
         # Generate tokens
-        access_token = self.create_access_token(data={"sub": user.uuid})
-        refresh_token = self.create_refresh_token(data={"sub": user.uuid})
+        access_token = self.create_access_token(data={"sub": user.uuid, "v": user.auth_version})
+        refresh_token = self.create_refresh_token(data={"sub": user.uuid, "v": user.auth_version})
 
         return {
             "access_token": access_token,
@@ -244,6 +257,43 @@ class AuthService:
             "token_type": "bearer",
             "user": user,
         }
+
+    def prepare_password_reset(self, email: str) -> Optional[str]:
+        """Return a short-lived reset token, throttling sends per account."""
+        user = (
+            self.db.query(User)
+            .filter(func.lower(User.email) == email.lower())
+            .with_for_update()
+            .first()
+        )
+        if not user or not user.is_active:
+            return None
+
+        now = datetime.now(timezone.utc)
+        last_sent = user.password_reset_sent_at
+        if last_sent and now - last_sent.replace(tzinfo=timezone.utc) < timedelta(minutes=1):
+            return None
+
+        user.password_reset_sent_at = now
+        self.db.commit()
+        return self.create_access_token(
+            data={"sub": user.uuid, "v": user.auth_version},
+            expires_delta=timedelta(minutes=30),
+            token_type="password_reset",
+        )
+
+    def reset_password(self, token: str, new_password: str) -> None:
+        """Consume a reset link once and revoke previously issued sessions."""
+        token_data = self.decode_token(token, expected_type="password_reset")
+        if token_data is None:
+            raise HTTPException(status_code=400, detail="Invalid or expired reset link")
+        user = self.db.query(User).filter(User.uuid == token_data.user_id).with_for_update().first()
+        if not user or not user.is_active or user.auth_version != token_data.version:
+            raise HTTPException(status_code=400, detail="Invalid or expired reset link")
+        user.hashed_password = self.hash_password(new_password)
+        user.auth_version += 1
+        user.is_verified = True
+        self.db.commit()
 
 
 def get_auth_service(db=Depends(get_db)) -> AuthService:
@@ -259,15 +309,11 @@ def get_optional_current_user(
     """Dependency to get current user or None (for public endpoints)."""
     if token is None:
         return None
-    try:
-        payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
-        user_id: str = payload.get("sub")
-        if user_id is None or payload.get("type") != "access":
-            return None
-        user = db.query(User).filter(User.uuid == user_id).first()
-        return user
-    except InvalidTokenError:
+    token_data = AuthService(db).decode_token(token)
+    if token_data is None:
         return None
+    user = db.query(User).filter(User.uuid == token_data.user_id).first()
+    return user if user and user.is_active and user.auth_version == token_data.version else None
 
 
 def get_current_user_required(
@@ -282,23 +328,16 @@ def get_current_user_required(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    try:
-        payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
-        user_id: str = payload.get("sub")
-        if user_id is None or payload.get("type") != "access":
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token payload",
-            )
-    except InvalidTokenError:
+    token_data = AuthService(db).decode_token(token)
+    if token_data is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user = db.query(User).filter(User.uuid == user_id).first()
-    if user is None:
+    user = db.query(User).filter(User.uuid == token_data.user_id).first()
+    if user is None or user.auth_version != token_data.version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found",

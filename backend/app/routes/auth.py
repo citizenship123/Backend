@@ -5,6 +5,8 @@ Endpoints:
 - POST /auth/register - Register a new user
 - POST /auth/login - Login with email/password
 - POST /auth/google - Login/register with Google OAuth
+- POST /auth/password-reset/request - Email a password reset link
+- POST /auth/password-reset/confirm - Set a new password with that link
 - POST /auth/refresh - Refresh access token
 - GET /auth/me - Get current user profile
 - PUT /auth/me - Update current user profile
@@ -12,25 +14,27 @@ Endpoints:
 - POST /auth/logout - Invalidate token
 """
 
-from datetime import datetime, timezone
+import logging
 from typing import Optional
+from urllib.parse import quote
 
+import httpx
 from fastapi import (
     APIRouter,
     Body,
     Cookie,
     Depends,
     HTTPException,
-    Request,
     Response,
     status,
 )
-from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models.user import User
 from ..schemas.auth import (
     ChangePassword,
+    PasswordResetConfirm,
+    PasswordResetRequest,
     TokenResponse,
     UserCreate,
     UserLogin,
@@ -40,10 +44,10 @@ from ..services.auth import (
     AuthService,
     get_auth_service,
     get_current_user_required,
-    get_optional_current_user,
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+logger = logging.getLogger(__name__)
 
 
 def _set_refresh_cookie(response: Response, token: str) -> None:
@@ -118,7 +122,6 @@ def google_auth(
     response: Response,
     token: str = Body(..., embed=True, description="Google ID token from Google Identity Services"),
     auth_service: AuthService = Depends(get_auth_service),
-    db=Depends(get_db),
 ):
     """
     Authenticate with Google OAuth.
@@ -153,6 +156,8 @@ def google_auth(
             "email": id_info.get("email"),
             "name": id_info.get("name"),
             "picture": id_info.get("picture"),
+            "authoritative_email": id_info["email"].lower().endswith("@gmail.com")
+            or bool(id_info.get("hd")),
         }
     except Exception:
         raise HTTPException(
@@ -164,8 +169,10 @@ def google_auth(
     user = auth_service.create_user_with_google(google_data)
 
     # Generate tokens
-    access_token = auth_service.create_access_token(data={"sub": user.uuid})
-    refresh_token = auth_service.create_refresh_token(data={"sub": user.uuid})
+    access_token = auth_service.create_access_token(data={"sub": user.uuid, "v": user.auth_version})
+    refresh_token = auth_service.create_refresh_token(
+        data={"sub": user.uuid, "v": user.auth_version}
+    )
 
     result = {
         "access_token": access_token,
@@ -175,6 +182,55 @@ def google_auth(
     }
     _set_refresh_cookie(response, refresh_token)
     return result
+
+
+@router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
+def request_password_reset(
+    data: PasswordResetRequest,
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    """Send a short-lived link without revealing whether the address has an account."""
+    from ..config import settings
+
+    if (
+        not settings.resend_api_key
+        or not settings.email_from
+        or (settings.is_production and not settings.frontend_url.startswith("https://"))
+    ):
+        raise HTTPException(status_code=503, detail="Password reset email is not configured.")
+
+    token = auth_service.prepare_password_reset(str(data.email))
+    if token:
+        link = f"{settings.frontend_url.rstrip('/')}/reset-password?token={quote(token, safe='')}"
+        try:
+            response = httpx.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {settings.resend_api_key}"},
+                json={
+                    "from": settings.email_from,
+                    "to": [str(data.email)],
+                    "subject": "Reset your Ilm AI password",
+                    "text": (
+                        f"Use this link to set a new Ilm AI password:\n\n{link}\n\n"
+                        "This link expires in 30 minutes. If you did not request it, ignore this email."
+                    ),
+                },
+                timeout=10.0,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError:
+            logger.exception("Password reset email delivery failed")
+
+    return {"message": "If an account exists for this email, a reset link has been sent."}
+
+
+@router.post("/password-reset/confirm")
+def confirm_password_reset(
+    data: PasswordResetConfirm,
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    auth_service.reset_password(data.token, data.new_password)
+    return {"message": "Password updated. Sign in with your new password."}
 
 
 @router.post(
@@ -209,14 +265,14 @@ def refresh_token(
         )
 
     user = auth_service.db.query(User).filter(User.uuid == token_data.user_id).first()
-    if not user or not user.is_active:
+    if not user or not user.is_active or user.auth_version != token_data.version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
 
-    new_access = auth_service.create_access_token(data={"sub": user.uuid})
-    new_refresh = auth_service.create_refresh_token(data={"sub": user.uuid})
+    new_access = auth_service.create_access_token(data={"sub": user.uuid, "v": user.auth_version})
+    new_refresh = auth_service.create_refresh_token(data={"sub": user.uuid, "v": user.auth_version})
 
     result = {
         "access_token": new_access,
@@ -296,13 +352,16 @@ def change_password(
     - **current_password**: Current password for verification
     - **new_password**: New password (min 8 characters)
     """
-    if not auth_service.verify_password(passwords.current_password, current_user.hashed_password):
+    if not current_user.hashed_password or not auth_service.verify_password(
+        passwords.current_password, current_user.hashed_password
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect",
         )
 
     current_user.hashed_password = auth_service.hash_password(passwords.new_password)
+    current_user.auth_version += 1
     auth_service.db.commit()
 
     return {"message": "Password changed successfully"}
