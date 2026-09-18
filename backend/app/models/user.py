@@ -60,6 +60,8 @@ class User(Base):
     # OAuth
     google_id: Mapped[Optional[str]] = mapped_column(String(255), unique=True, nullable=True)
     google_access_token: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    auth_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    password_reset_sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
     # Profile
     preferred_language: Mapped[str] = mapped_column(String(10), default="en")  # en, uz, ru

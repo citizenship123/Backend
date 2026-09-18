@@ -230,6 +230,9 @@ JWT_SECRET_KEY=your-jwt-secret
 # Optional integrations
 TELEGRAM_BOT_TOKEN=...
 GOOGLE_CLIENT_ID=...          # Google OAuth sign-in
+RESEND_API_KEY=...            # HTTPS email delivery for password reset
+EMAIL_FROM="Ilm AI <login@your-verified-domain.com>"
+FRONTEND_URL=https://ilm-ai-green.vercel.app
 SENTRY_DSN=...
 ```
 
@@ -241,6 +244,14 @@ See [.env.example](.env.example) for the full list.
 NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=...   # same client ID as the backend, enables the Google button
 ```
+
+For production Google sign-in, create a Google OAuth **Web application** client
+with `https://ilm-ai-green.vercel.app` as an authorized JavaScript origin. Set
+its client ID as `GOOGLE_CLIENT_ID` on Render and
+`NEXT_PUBLIC_GOOGLE_CLIENT_ID` on Vercel, then redeploy both services. For
+password recovery, verify a sending domain in Resend and set `RESEND_API_KEY`
+and `EMAIL_FROM` on Render. Password reset links expire after 30 minutes and
+can be used once. The API returns 503 if email delivery is not configured.
 
 ## Development
 
