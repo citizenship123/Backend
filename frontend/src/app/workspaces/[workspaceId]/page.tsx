@@ -10,6 +10,7 @@ import {
   FileText,
   Hash,
   Menu,
+  MessageSquare,
   Plus,
   Settings,
   Users,
@@ -48,10 +49,12 @@ function Community({ workspaceId }: { workspaceId: number }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [recentDiscussions, setRecentDiscussions] = useState<WorkspacePost[]>([]);
+  const [aiThreads, setAiThreads] = useState<WorkspacePost[]>([]);
   const [openPost, setOpenPost] = useState<WorkspacePost | null>(null);
   const [newDiscussion, setNewDiscussion] = useState(false);
   const [discussionName, setDiscussionName] = useState('');
   const [creatingDiscussion, setCreatingDiscussion] = useState(false);
+  const activeWorkspaceId = workspace?.id;
 
   useEffect(() => {
     let active = true;
@@ -99,6 +102,34 @@ function Community({ workspaceId }: { workspaceId: number }) {
     return () => window.removeEventListener('keydown', close);
   }, [navigation]);
 
+  useEffect(() => {
+    if (!activeWorkspaceId) return;
+    let active = true;
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const [topics, threads] = await Promise.all([
+          api.listWorkspacePosts(workspaceId, undefined, undefined, 'topic'),
+          api.listWorkspacePosts(workspaceId, undefined, undefined, 'ai_thread'),
+        ]);
+        if (active) {
+          setRecentDiscussions(topics);
+          setAiThreads(threads);
+        }
+      } catch {
+        // Keep the last sidebar state during a transient polling failure.
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 10000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [activeWorkspaceId, workspaceId]);
+
   const select = (next: Section) => {
     setOpenPost(null);
     setSection(next);
@@ -123,7 +154,7 @@ function Community({ workspaceId }: { workspaceId: number }) {
     try {
       const post = await api.createWorkspacePost(workspaceId, {
         body: name,
-        kind: 'update',
+        kind: 'topic',
       });
       setRecentDiscussions((items) => [post, ...items.filter((item) => item.id !== post.id)]);
       setOpenPost(post);
@@ -233,6 +264,29 @@ function Community({ workspaceId }: { workspaceId: number }) {
               <span>{post.body.split(/\r?\n/)[0].slice(0, 32) || t('community.untitledDiscussion')}</span>
             </button>
           ))}
+          {recentDiscussions.length === 0 && (
+            <p className="channel-empty">{t('community.noTopics')}</p>
+          )}
+          {aiThreads.length > 0 && <>
+            <div className="channel-divider" />
+            <p className="channel-label">{t('community.aiThreads')}</p>
+            {aiThreads.map((post) => (
+              <button
+                key={post.id}
+                onClick={() => {
+                  setSection('general');
+                  setOpenPost(post);
+                  setMembers(false);
+                  setNavigation(false);
+                }}
+                aria-current={openPost?.id === post.id ? 'page' : undefined}
+                className={`channel-link discussion-link ${openPost?.id === post.id ? 'selected' : ''}`}
+              >
+                <MessageSquare size={19} />
+                <span>{post.body.replace(/#ilmai\b\s*/i, '').split(/\r?\n/)[0].slice(0, 32) || t('community.aiThreads')}</span>
+              </button>
+            ))}
+          </>}
           <div className="channel-divider" />
           <p className="channel-label">{t('community.resources')}</p>
           {(
@@ -279,7 +333,9 @@ function Community({ workspaceId }: { workspaceId: number }) {
           >
             <Menu size={21} />
           </button>
-          {channel ? (
+          {openPost?.kind === 'ai_thread' ? (
+            <MessageSquare className="channel-hash" size={23} />
+          ) : channel ? (
             <Hash className="channel-hash" size={25} />
           ) : (
             <FileText size={23} />
@@ -292,7 +348,9 @@ function Community({ workspaceId }: { workspaceId: number }) {
               : t(`community.${section}`)}
           </h1>
           <span className="channel-topic">
-            {workspace.subject || workspace.name}
+            {openPost?.kind === 'ai_thread'
+              ? recentDiscussions.find((item) => item.id === openPost.parent_id)?.body || workspace.name
+              : workspace.subject || workspace.name}
           </span>
           <button
             className={`chat-icon member-toggle ${members ? 'active' : ''}`}
@@ -306,12 +364,12 @@ function Community({ workspaceId }: { workspaceId: number }) {
         <div className="community-body">
           {channel ? (
             <WorkspaceDiscussion
-              onRootPosts={setRecentDiscussions}
               openPost={openPost}
               onSelectPost={(post) => {
                 setOpenPost(post);
                 setMembers(false);
               }}
+              onAiThread={(post) => setAiThreads((items) => [post, ...items.filter((item) => item.id !== post.id)])}
               key={section}
               workspaceId={workspaceId}
               channel={t(`community.${channel.label}`)}

@@ -143,7 +143,7 @@ class WorkspaceMember(Base):
 
 
 class WorkspacePost(Base):
-    """Member-only discussion; replies have one root post, never nested threads."""
+    """Member-only topic, message, or AI subthread."""
 
     __tablename__ = "workspace_posts"
     __table_args__ = (Index("ix_workspace_posts_feed", "workspace_id", "parent_id", "id"),)
