@@ -425,6 +425,18 @@ class TestDuplicateDetection:
 class TestAnswerEvaluation:
     """Tests for answer evaluation."""
 
+    def test_legacy_optionless_boolean_mcq(self, quiz_service):
+        question = QuizQuestion(
+            quiz_id=1,
+            question_text="Is the child's variable changed?",
+            question_type=QuestionType.MCQ,
+            correct_answer="false",
+            difficulty=QuizDifficulty.MEDIUM,
+            points=1,
+        )
+        assert quiz_service._evaluate_answer(question, "false")[0] is True
+        assert quiz_service._evaluate_answer(question, "true")[0] is False
+
     def test_evaluate_mcq_answer(self, quiz_service, test_db, test_user):
         """Test MCQ answer evaluation."""
         # Create quiz question

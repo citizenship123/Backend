@@ -156,19 +156,22 @@ export default function QuizRunPage() {
   };
 
   const optionsFor = (question: QuizQuestion) => {
-    if (question.question_type === 'true_false') {
-      return [
-        ['true', t('quizRun.true')],
-        ['false', t('quizRun.false')],
-      ];
-    }
-    return [
+    const choices = [
       ['A', question.option_a],
       ['B', question.option_b],
       ['C', question.option_c],
       ['D', question.option_d],
     ].filter((entry): entry is [string, string] => Boolean(entry[1]));
+    if (question.question_type === 'true_false' ||
+      (choices.length === 0 && ['true', 'false'].includes(question.correct_answer.toLowerCase()))) {
+      return [
+        ['true', t('quizRun.true')],
+        ['false', t('quizRun.false')],
+      ];
+    }
+    return choices;
   };
+  const currentOptions = currentQuestion ? optionsFor(currentQuestion) : [];
 
   if (loading) {
     return (
@@ -331,7 +334,15 @@ export default function QuizRunPage() {
 
               {['mcq', 'true_false'].includes(currentQuestion.question_type) ? (
                 <div className="space-y-3">
-                  {optionsFor(currentQuestion).map(([key, label]) => (
+                  {currentOptions.length === 0 && (
+                    <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+                      {t('quizRun.missingChoices')}{' '}
+                      <Link href="/quizzes/generate" className="font-semibold underline underline-offset-2">
+                        {t('quizRun.createQuiz')}
+                      </Link>
+                    </p>
+                  )}
+                  {currentOptions.map(([key, label]) => (
                     <button
                       key={key}
                       type="button"
@@ -348,7 +359,7 @@ export default function QuizRunPage() {
                           answerValue === key ? 'border-primary bg-primary text-primary-foreground' : ''
                         }`}
                       >
-                        {currentQuestion.question_type === 'true_false' ? (key === 'true' ? '✓' : '✕') : key}
+                        {key === 'true' ? '✓' : key === 'false' ? '✕' : key}
                       </span>
                       {label}
                     </button>
