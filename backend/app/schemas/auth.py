@@ -45,6 +45,7 @@ class TokenData(BaseModel):
     """Schema for JWT token data."""
 
     user_id: str
+    version: int = 0
 
 
 class TokenResponse(BaseModel):

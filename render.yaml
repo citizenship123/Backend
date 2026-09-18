@@ -19,6 +19,8 @@ services:
         value: production
       - key: APP_DEBUG
         value: "false"
+      - key: FRONTEND_URL
+        value: https://ilm-ai-green.vercel.app
       - key: AI_PROVIDER
         value: gemini
       - key: GEMINI_MODEL
@@ -39,6 +41,12 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        value: 755238738058-r4aa6o6oaq491f1gl8tpiuncp0kte7hg.apps.googleusercontent.com
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
         sync: false
       # Optional: only needed for a custom (non-*.vercel.app) frontend domain.
       - key: CORS_ORIGINS

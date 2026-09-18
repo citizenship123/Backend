@@ -10,7 +10,9 @@ import { useI18n } from '@/components/i18n-provider';
 import { AppLogo } from '@/components/logo';
 import { api } from '@/lib/api';
 
-const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+const GOOGLE_CLIENT_ID =
+  process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+  '755238738058-r4aa6o6oaq491f1gl8tpiuncp0kte7hg.apps.googleusercontent.com';
 
 declare global {
   interface Window {
@@ -163,7 +165,12 @@ export default function LoginPage() {
               </label>
 
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">{t('auth.password')}</span>
+                <span className="mb-1.5 flex items-center justify-between text-sm font-medium">
+                  {t('auth.password')}
+                  <Link href="/forgot-password" className="text-primary hover:underline">
+                    {t('auth.forgotPassword')}
+                  </Link>
+                </span>
                 <span className="relative block">
                   <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
