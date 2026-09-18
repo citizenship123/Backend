@@ -24,7 +24,10 @@ export default function ForgotPasswordPage() {
       await api.requestPasswordReset(email);
       setSent(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth.error'));
+      const message = err instanceof Error ? err.message : t('auth.error');
+      setError(
+        message === 'Password reset email is not configured.' ? t('auth.reset.unavailable') : message
+      );
     } finally {
       setLoading(false);
     }
