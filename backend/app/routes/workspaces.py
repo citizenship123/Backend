@@ -14,7 +14,7 @@ from typing import List, Literal, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..ai.client import AIClientError, chat_completion
@@ -454,7 +454,8 @@ def _post_response(post: WorkspacePost, membership: WorkspaceMember) -> Workspac
             if post.created_at.tzinfo is None
             else post.created_at
         ),
-        can_manage=membership.can_manage or post.author_id == membership.user_id,
+        can_manage=membership.can_manage
+        or (post.kind != "topic" and post.author_id == membership.user_id),
     )
 
 
@@ -474,7 +475,7 @@ def list_posts(
     workspace_id: int,
     parent_id: Optional[int] = Query(None, gt=0),
     before: Optional[int] = Query(None, gt=0),
-    kind: Optional[Literal["question", "project", "update"]] = Query(None),
+    kind: Optional[Literal["topic", "ai_thread", "question", "project", "update"]] = Query(None),
     limit: int = Query(20, ge=1, le=50),
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -485,11 +486,12 @@ def list_posts(
     query = (
         service.db.query(WorkspacePost)
         .options(joinedload(WorkspacePost.author))
-        .filter(
-            WorkspacePost.workspace_id == workspace_id,
-            WorkspacePost.parent_id == parent_id,
-        )
+        .filter(WorkspacePost.workspace_id == workspace_id)
     )
+    if kind == "ai_thread" and parent_id is None:
+        query = query.filter(WorkspacePost.parent_id.isnot(None))
+    else:
+        query = query.filter(WorkspacePost.parent_id == parent_id)
     if kind is not None:
         query = query.filter(WorkspacePost.kind == kind)
     if before is not None:
@@ -506,16 +508,24 @@ def create_post(
     service: WorkspaceService = Depends(_service),
 ):
     membership = service.require_member(workspace_id, current_user.id)
-    if request.parent_id is None and not membership.can_manage:
-        raise HTTPException(
-            status_code=403,
-            detail="Only workspace owners and admins can create discussions",
-        )
-    if request.parent_id is not None:
+    if request.parent_id is None:
+        if not membership.can_manage:
+            raise HTTPException(
+                status_code=403,
+                detail="Only workspace owners and admins can create discussions",
+            )
+        if request.kind != "topic":
+            raise HTTPException(status_code=400, detail="Create a topic to start a discussion")
+        parent = None
+    else:
         parent = _get_post(service, workspace_id, request.parent_id)
-        if parent.parent_id is not None:
-            raise HTTPException(status_code=400, detail="Reply to the original post")
-    asks_ai = ILMAI_MENTION.search(request.body) is not None
+        if request.kind == "topic":
+            raise HTTPException(status_code=400, detail="Topics cannot be replies")
+        if parent.kind != "ai_thread" and (parent.parent_id is not None or parent.kind != "topic"):
+            raise HTTPException(status_code=400, detail="Reply inside an active discussion")
+    asks_ai = parent is not None and (
+        parent.kind == "ai_thread" or ILMAI_MENTION.search(request.body) is not None
+    )
     if asks_ai:
         # Serialize reservations across workers; the committed human post reserves a slot.
         service.db.query(User).filter(User.id == current_user.id).with_for_update().one()
@@ -524,7 +534,7 @@ def create_post(
             .filter(
                 WorkspacePost.author_id == current_user.id,
                 WorkspacePost.created_at >= datetime.now(timezone.utc) - timedelta(minutes=1),
-                WorkspacePost.kind.in_(("question", "project", "update")),
+                WorkspacePost.kind.in_(("ai_thread", "question", "project", "update")),
             )
             .limit(5)
             .all()
@@ -539,7 +549,7 @@ def create_post(
         workspace_id=workspace_id,
         author_id=current_user.id,
         body=request.body,
-        kind=request.kind,
+        kind=("ai_thread" if asks_ai and parent.kind != "ai_thread" else request.kind),
         parent_id=request.parent_id,
     )
     service.db.add(post)
@@ -552,12 +562,14 @@ def create_post(
 
 
 def _reply_with_ai(service: WorkspaceService, post: WorkspacePost) -> None:
-    """One completion, bounded context: O(n) text processing, at most 6 x 4000 chars.
+    """One completion with O(k) time/space for at most four history messages.
 
     Only this thread is sent to the provider; private chats/documents are never read.
     AI rows retain the requesting user as owner for deletion, with a reserved kind.
     """
-    root_id = post.parent_id or post.id
+    root_id = post.id if post.kind == "ai_thread" else post.parent_id
+    if root_id is None:
+        raise ValueError("AI replies require a shared thread")
     workspace_id, user_id = post.workspace_id, post.author_id
     root = _get_post(service, workspace_id, root_id)
     history = (
@@ -586,7 +598,10 @@ def _reply_with_ai(service: WorkspaceService, post: WorkspacePost) -> None:
             ),
         }
     ]
-    if post.parent_id:
+    if root.parent_id:
+        topic = _get_post(service, workspace_id, root.parent_id)
+        messages.append({"role": "user", "content": f"Discussion: {topic.body[:500]}"})
+    if post.id != root.id:
         messages.append({"role": "user", "content": root.body[:4000]})
     messages.extend(
         {
@@ -613,7 +628,7 @@ def _reply_with_ai(service: WorkspaceService, post: WorkspacePost) -> None:
             exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None,
         )
         kind = "ai_error"
-        answer = "Ilm AI could not respond. Your message was saved. Please try #ilmai again in a reply shortly."
+        answer = "Ilm AI could not respond. Your message was saved. Please try again shortly."
     # A member may leave or the thread may be removed while the provider responds.
     root = (
         service.db.query(WorkspacePost)
@@ -667,10 +682,16 @@ def delete_post(
 ):
     membership = service.require_member(workspace_id, current_user.id)
     post = _get_post(service, workspace_id, post_id)
-    if not membership.can_manage and post.author_id != current_user.id:
+    if not membership.can_manage and (post.kind == "topic" or post.author_id != current_user.id):
         raise HTTPException(
             status_code=403, detail="Only the author or a workspace admin can do this"
         )
+    children = select(WorkspacePost.id).where(
+        WorkspacePost.workspace_id == workspace_id, WorkspacePost.parent_id == post.id
+    )
+    service.db.query(WorkspacePost).filter(
+        WorkspacePost.workspace_id == workspace_id, WorkspacePost.parent_id.in_(children)
+    ).delete(synchronize_session=False)
     service.db.query(WorkspacePost).filter(WorkspacePost.parent_id == post.id).delete(
         synchronize_session=False
     )

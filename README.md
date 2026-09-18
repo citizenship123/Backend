@@ -5,8 +5,8 @@ A shared home for students and researchers: find study groups, ask questions, fi
 ## Features
 
 - **Community hub** — sign-in and registration lead to subject-based workspace discovery, with search and pagination.
-- **Workspace discussions** — member-only questions, collaborator requests, updates, and replies; authors and admins can remove posts, and mark questions resolved or reopen them.
-- **Lightweight by default** — static landing content, a 7.4 KB pre-sized logo (from an 895 KB source), batched discovery counts, bounded discussion pages, and no new dependencies. Community AI runs only when a member mentions `#ilmai`.
+- **Workspace discussions** — owners and admins create topics; members write inside them. Mention `#ilmai` to start an AI conversation visible to the whole group.
+- **Lightweight by default** — static landing content, a 7.4 KB pre-sized logo (from an 895 KB source), batched discovery counts, bounded discussion pages, and no new dependencies. Community AI starts only when a member mentions `#ilmai` in a topic.
 
 - **📚 Personal Knowledge Base** - Upload PDFs, DOCX, TXT, MD; automatic chunking + embeddings; organize materials into your own named collections
 - **💬 AI Learning Companion** - Grounded RAG chat with exact citations, streaming responses, voice questions, and answers in English, Uzbek, or Russian
@@ -185,9 +185,11 @@ Run `alembic upgrade head` from `backend` before serving the new discussion API.
 `e5a6b7c8d9f0` adds `workspace_posts`; existing documents and memberships are preserved.
 
 Public visibility makes a group discoverable; its discussion and documents still require
-membership. Private groups remain invitation-only. Posts contain at most 4,000 characters;
-replies have one level. Authors retain posts after leaving but lose group access; remaining
-admins can moderate them. Deleting a root post deletes its replies; deleting a workspace
+membership. Private groups remain invitation-only. Posts contain at most 4,000 characters.
+Only owners and admins create topics; members reply inside topics and shared AI threads.
+Older root posts remain readable history and cannot receive new replies. Authors retain posts
+after leaving but lose group access; remaining admins can moderate them. Deleting a topic
+deletes its messages and AI threads; deleting a workspace
 also deletes its discussions, while preserving uploaded documents.
 
 Discussion reads default to 20 records (maximum 50) and accept `parent_id` for replies and
@@ -353,21 +355,21 @@ MIT License - see LICENSE file for details.
 
 ### Ask Ilm AI in a community
 
-Write `#ilmai` in a post or reply, for example: `#ilmai explain processes and threads`.
-The assistant replies in that thread with an AI label. Mentions are case-insensitive;
-`#ilmaix` does not trigger it. The requester and community admins can delete the reply.
-The existing configured AI provider receives only the original post, up to four preceding
-replies, and the tagged message (at most 24,000 characters of discussion). This does not
+Write `#ilmai` inside a topic, for example: `#ilmai explain processes and threads`.
+This opens a shared AI thread in the left sidebar. All workspace members can read and continue
+it without repeating the mention. Mentions are case-insensitive; `#ilmaix` does not trigger it.
+The existing configured AI provider receives the topic title, AI thread starter, up to four
+preceding messages in that AI thread, and the current message. This does not
 search uploaded documents, other communities, or private chats. Review AI answers for accuracy.
 
-Generation uses a 20-second HTTP timeout, a 1,500-token output budget, and no automatic
+Generation uses a 60-second HTTP timeout, a 1,500-token output budget, and no automatic
 retries. A member with five posts in the previous minute must wait before another AI
-request; ordinary untagged posts remain available. The original message is committed
+request; ordinary topic messages remain available. The original message is committed
 before generation. Provider failure produces a visible failure reply, so users can retry
-with a new tagged reply without reposting the original. No background queue is used;
+inside the AI thread. No background queue is used;
 an interrupted server request can leave the original message without an AI reply.
 Visible community views refresh every 10 seconds; manual Refresh remains available.
 
 ### Community chat layout
 
-Community pages use a full-height chat layout with a community switcher, discussion navigation, member sidebar, and separate reply threads. General shows all root messages; Questions, Projects, and Updates filter existing post types on the server before pagination. These views share one community membership boundary. Desktop Enter sends and Shift+Enter inserts a newline; mobile uses the send button. Older pages remain available while new messages refresh every 10 seconds in visible tabs. Shared documents, invitations, member management, and leave/delete actions are under Resources. No voice rooms, online-presence claims, or custom channel permissions are introduced.
+Community pages use a full-height chat layout with a community switcher, topic navigation, a shared AI thread list, and a member sidebar. General shows topics and older read-only roots. Desktop Enter sends and Shift+Enter inserts a newline; mobile uses the send button. Visible views refresh every 10 seconds. Shared documents, invitations, member management, and leave/delete actions are under Resources.

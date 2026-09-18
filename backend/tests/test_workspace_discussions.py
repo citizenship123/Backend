@@ -47,7 +47,9 @@ def test_discussion_lifecycle_and_privacy(hub, test_user):
     client, ws, _, member, outsider, service = hub
     owner = client(test_user)
     path = f"/workspaces/{ws.id}/posts"
-    question = owner.post(path, json={"body": "  How do we validate our experiment?  "}).json()
+    question = owner.post(
+        path, json={"body": "  How do we validate our experiment?  ", "kind": "topic"}
+    ).json()
     assert question["body"] == "How do we validate our experiment?"
     assert question["created_at"].endswith("Z")
     assert "email" not in question and "author_id" not in question
@@ -56,22 +58,29 @@ def test_discussion_lifecycle_and_privacy(hub, test_user):
     reply = peer.post(path, json={"body": "Use a held-out sample.", "parent_id": question["id"]})
     assert reply.status_code == 201
     service.set_member_role(ws.id, member.id, WorkspaceRole.ADMIN)
-    admin_topic = peer.post(path, json={"body": "Admin topic"})
+    admin_topic = peer.post(path, json={"body": "Admin topic", "kind": "topic"})
     assert admin_topic.status_code == 201
     service.set_member_role(ws.id, member.id, WorkspaceRole.MEMBER)
     assert (
         next(post for post in peer.get(path).json() if post["id"] == question["id"])["can_manage"]
         is False
     )
+    assert (
+        next(post for post in peer.get(path).json() if post["id"] == admin_topic.json()["id"])[
+            "can_manage"
+        ]
+        is False
+    )
     assert peer.patch(f'{path}/{question["id"]}', json={"resolved": True}).status_code == 403
     assert peer.delete(f'{path}/{question["id"]}').status_code == 403
+    assert peer.delete(f'{path}/{admin_topic.json()["id"]}').status_code == 403
     stranger = client(outsider)
     assert stranger.get(path).status_code == 404
     assert stranger.post(path, json={"body": "Intrusion"}).status_code == 404
     assert stranger.patch(f'{path}/{question["id"]}', json={"resolved": True}).status_code == 404
     assert stranger.delete(f'{path}/{question["id"]}').status_code == 404
     owner = client(test_user)
-    assert owner.patch(f'{path}/{question["id"]}', json={"resolved": True}).json()["resolved"]
+    assert owner.patch(f'{path}/{question["id"]}', json={"resolved": True}).status_code == 400
     assert (
         owner.get(path, params={"parent_id": question["id"]}).json()[0]["body"]
         == "Use a held-out sample."
@@ -93,30 +102,58 @@ def test_validation_cross_workspace_and_nested_replies(hub, test_user):
         {"body": "x", "parent_id": -1},
     ):
         assert owner.post(path, json=payload).status_code == 422
-    hidden = owner.post(f"/workspaces/{other.id}/posts", json={"body": "Private"}).json()
+    hidden = owner.post(
+        f"/workspaces/{other.id}/posts", json={"body": "Private", "kind": "topic"}
+    ).json()
     assert (
         owner.post(path, json={"body": "Cross workspace", "parent_id": hidden["id"]}).status_code
         == 404
     )
     assert owner.get(path, params={"parent_id": hidden["id"]}).status_code == 404
-    question = owner.post(path, json={"body": "Question"}).json()
+    question = owner.post(path, json={"body": "Question", "kind": "topic"}).json()
     reply = owner.post(path, json={"body": "Answer", "parent_id": question["id"]}).json()
     assert owner.post(path, json={"body": "Nested", "parent_id": reply["id"]}).status_code == 400
     assert owner.patch(f'{path}/{reply["id"]}', json={"resolved": True}).status_code == 400
-    project = owner.post(path, json={"body": "Join my project", "kind": "project"}).json()
-    assert owner.patch(f'{path}/{project["id"]}', json={"resolved": True}).status_code == 400
+    assert owner.post(path, json={"body": "Invalid root", "kind": "project"}).status_code == 400
+    assert (
+        owner.post(
+            path, json={"body": "Invalid reply", "kind": "topic", "parent_id": question["id"]}
+        ).status_code
+        == 400
+    )
     assert owner.get(path, params={"limit": 1000}).status_code == 422
+
+
+def test_older_member_posts_remain_readable_but_are_not_topics(hub, test_user):
+    from app.models.workspace import WorkspacePost
+
+    client, ws, _, member, _, service = hub
+    old = WorkspacePost(workspace_id=ws.id, author_id=member.id, kind="update", body="Old note")
+    service.db.add(old)
+    service.db.commit()
+    owner = client(test_user)
+    peer = client(member)
+    assert [item["id"] for item in owner.get(f"/workspaces/{ws.id}/posts").json()] == [old.id]
+    assert owner.get(f"/workspaces/{ws.id}/posts", params={"kind": "topic"}).json() == []
+    assert (
+        peer.post(
+            f"/workspaces/{ws.id}/posts", json={"body": "New reply", "parent_id": old.id}
+        ).status_code
+        == 400
+    )
 
 
 def test_cursor_pagination_and_revoked_membership(hub, test_user):
     client, ws, _, member, _, service = hub
     owner = client(test_user)
     path = f"/workspaces/{ws.id}/posts"
-    ids = [owner.post(path, json={"body": f"Post {i}"}).json()["id"] for i in range(3)]
+    ids = [
+        owner.post(path, json={"body": f"Post {i}", "kind": "topic"}).json()["id"] for i in range(3)
+    ]
     peer = client(member)
     first = peer.get(path, params={"limit": 2}).json()
     assert [post["id"] for post in first] == ids[:0:-1]
-    owner.post(path, json={"body": "New arrival"})
+    owner.post(path, json={"body": "New arrival", "kind": "topic"})
     second = peer.get(path, params={"limit": 2, "before": first[-1]["id"]}).json()
     assert [post["id"] for post in second] == [ids[0]]
     service.remove_member(ws.id, member.id)
@@ -234,46 +271,74 @@ def test_ai_mentions_thread_context_failure_and_limits(hub, test_user, monkeypat
         return "A process has its own address space. #ilmai"
 
     monkeypatch.setattr("app.routes.workspaces.chat_completion", complete)
-    owner.post(f"/workspaces/{other.id}/posts", json={"body": "SECRET OTHER WORKSPACE"})
-    root = owner.post(path, json={"body": "#ILMAI, explain processes."}).json()
-    replies = owner.get(path, params={"parent_id": root["id"]}).json()
-    assert len(replies) == 1
-    assert replies[0]["kind"] == "ai" and replies[0]["author_name"] == "Ilm AI"
-    assert len(calls) == 1  # generated hashtags never recursively call the provider
+    owner.post(
+        f"/workspaces/{other.id}/posts", json={"body": "SECRET OTHER WORKSPACE", "kind": "topic"}
+    )
+    root = owner.post(path, json={"body": "Operating systems", "kind": "topic"}).json()
     peer = client(member)
-    assert not peer.get(path, params={"parent_id": root["id"]}).json()[0]["can_manage"]
-    followup = peer.post(path, json={"body": "How about threads? #ilmai", "parent_id": root["id"]})
+    started = peer.post(path, json={"body": "#ILMAI, explain processes.", "parent_id": root["id"]})
+    assert started.status_code == 201
+    thread = started.json()
+    assert thread["kind"] == "ai_thread" and thread["parent_id"] == root["id"]
+    assert [item["id"] for item in owner.get(path, params={"kind": "ai_thread"}).json()] == [
+        thread["id"]
+    ]
+    replies = owner.get(path, params={"parent_id": thread["id"]}).json()
+    assert len(replies) == 1 and replies[0]["kind"] == "ai"
+    assert replies[0]["author_name"] == "Ilm AI"
+    assert len(calls) == 1  # generated hashtags never recursively call the provider
+    assert not peer.get(path, params={"kind": "topic"}).json()[0]["can_manage"]
+    assert peer.get(path, params={"parent_id": root["id"]}).json()[0]["can_manage"]
+    followup = peer.post(path, json={"body": "How about threads?", "parent_id": thread["id"]})
     assert followup.status_code == 201
-    assert calls[-1][-1]["content"] == "How about threads? #ilmai"
-    assert calls[-1][1]["content"] == root["body"]
+    assert calls[-1][-1]["content"] == "How about threads?"
+    assert calls[-1][1]["content"] == f'Discussion: {root["body"]}'
+    assert calls[-1][2]["content"] == thread["body"]
     assert any(message["role"] == "assistant" for message in calls[-1])
     assert "SECRET" not in str(calls)
+    assert owner.get(path, params={"parent_id": thread["id"]}).json()[0]["kind"] == "ai"
+    assert (
+        peer.post(path, json={"body": "Nested", "parent_id": replies[0]["id"]}).status_code == 400
+    )
     for body in ("#ilmaix", "word#ilmai", "##ilmai", "ordinary message"):
         assert peer.post(path, json={"body": body, "parent_id": root["id"]}).status_code == 201
     assert len(calls) == 2
+    owner = client(test_user)
+    assert (
+        owner.post(path, json={"body": "And memory?", "parent_id": thread["id"]}).status_code == 201
+    )
+    assert calls[-1][-1]["content"] == "And memory?"
+    assert "ordinary message" not in str(calls[-1])
+    peer = client(member)
     assert (
         peer.post(path, json={"body": "#ilmai too many", "parent_id": root["id"]}).status_code
         == 429
     )
     assert peer.post(path, json={"body": "Spoof", "kind": "ai"}).status_code == 422
     stranger = client(outsider)
-    assert stranger.post(path, json={"body": "#ilmai"}).status_code == 404
-    assert len(calls) == 2
+    assert stranger.get(path, params={"kind": "ai_thread"}).status_code == 404
+    assert (
+        stranger.post(path, json={"body": "#ilmai", "parent_id": thread["id"]}).status_code == 404
+    )
+    assert len(calls) == 3
 
     def fail(*args, **kwargs):
         raise AIClientError("Provider secret should not appear")
 
     monkeypatch.setattr("app.routes.workspaces.chat_completion", fail)
     owner = client(test_user)
-    saved = owner.post(path, json={"body": "#ilmai help"})
+    saved = owner.post(path, json={"body": "#ilmai help", "parent_id": root["id"]})
     assert saved.status_code == 201
     error = owner.get(path, params={"parent_id": saved.json()["id"]}).json()[0]
     assert error["kind"] == "ai_error" and "secret" not in error["body"]
-    assert any(post["id"] == saved.json()["id"] for post in owner.get(path).json())
+    assert any(
+        post["id"] == saved.json()["id"]
+        for post in owner.get(path, params={"kind": "ai_thread"}).json()
+    )
     assert owner.delete(f'{path}/{root["id"]}').status_code == 204
     from app.models.workspace import WorkspacePost
 
-    assert service.db.query(WorkspacePost).filter_by(parent_id=root["id"]).count() == 0
+    assert service.db.query(WorkspacePost).filter_by(workspace_id=ws.id).count() == 0
 
 
 def test_discussion_category_filter_applies_before_cursor(hub, test_user):
@@ -281,13 +346,13 @@ def test_discussion_category_filter_applies_before_cursor(hub, test_user):
     owner = client(test_user)
     path = f"/workspaces/{ws.id}/posts"
     ids = []
-    for kind in ["question", "update", "project", "question", "update"]:
-        result = owner.post(path, json={"body": kind, "kind": kind})
+    for title in ["First", "Second", "Third", "Fourth", "Fifth"]:
+        result = owner.post(path, json={"body": title, "kind": "topic"})
         ids.append(result.json()["id"])
-    page = owner.get(path, params={"kind": "question", "limit": 1}).json()
-    assert [item["id"] for item in page] == [ids[3]]
-    older = owner.get(path, params={"kind": "question", "before": page[0]["id"]}).json()
-    assert [item["id"] for item in older] == [ids[0]]
+    page = owner.get(path, params={"kind": "topic", "limit": 1}).json()
+    assert [item["id"] for item in page] == [ids[4]]
+    older = owner.get(path, params={"kind": "topic", "before": page[0]["id"]}).json()
+    assert [item["id"] for item in older] == ids[3::-1]
     assert len(owner.get(path).json()) == 5
     assert owner.get(path, params={"kind": "ai"}).status_code == 422
-    assert client(outsider).get(path, params={"kind": "question"}).status_code == 404
+    assert client(outsider).get(path, params={"kind": "topic"}).status_code == 404
