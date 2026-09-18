@@ -92,6 +92,8 @@ class Settings(BaseSettings):
     smtp_port: int = Field(default=587)
     smtp_user: Optional[str] = None
     smtp_password: Optional[str] = None
+    resend_api_key: Optional[str] = None
+    email_from: Optional[str] = None
 
     # Rate Limiting
     rate_limit_per_minute: int = Field(default=60, ge=1)

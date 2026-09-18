@@ -321,6 +321,20 @@ class ApiClient {
     return response;
   }
 
+  async requestPasswordReset(email: string): Promise<void> {
+    await this.request('/auth/password-reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  async confirmPasswordReset(token: string, newPassword: string): Promise<void> {
+    await this.request('/auth/password-reset/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ token, new_password: newPassword }),
+    });
+  }
+
   async logout() {
     await this.request('/auth/logout', { method: 'POST' });
     this.setToken(null);
