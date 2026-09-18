@@ -19,16 +19,16 @@ export function WorkspaceDiscussion({
   workspaceId,
   channel = 'general',
   kind,
-  onRootPosts,
   openPost,
   onSelectPost,
+  onAiThread,
 }: {
   workspaceId: number;
   channel?: string;
   kind?: PostKind;
-  onRootPosts?: (posts: WorkspacePost[]) => void;
   openPost?: WorkspacePost | null;
   onSelectPost?: (post: WorkspacePost) => void;
+  onAiThread?: (post: WorkspacePost) => void;
 }) {
   if (openPost) {
     return (
@@ -38,6 +38,8 @@ export function WorkspaceDiscussion({
           workspaceId={workspaceId}
           channel={channel}
           parent={openPost}
+          onThread={onSelectPost}
+          onAiThread={onAiThread}
         />
       </div>
     );
@@ -49,7 +51,6 @@ export function WorkspaceDiscussion({
         workspaceId={workspaceId}
         channel={channel}
         kind={kind}
-        onRootPosts={onRootPosts}
         onThread={onSelectPost}
       />
     </div>
@@ -62,16 +63,14 @@ function ChatTimeline({
   kind,
   parent,
   onThread,
-  onDelete,
-  onRootPosts,
+  onAiThread,
 }: {
   workspaceId: number;
   channel: string;
   kind?: PostKind;
   parent?: WorkspacePost;
   onThread?: (post: WorkspacePost) => void;
-  onDelete?: (id: number) => void;
-  onRootPosts?: (posts: WorkspacePost[]) => void;
+  onAiThread?: (post: WorkspacePost) => void;
 }) {
   const { t, formatDate, language } = useI18n();
   const [posts, setPosts] = useState<WorkspacePost[]>([]);
@@ -114,7 +113,6 @@ function ChatTimeline({
               : [];
           return [...items, ...older];
         });
-        if (!parentId && !kind) onRootPosts?.(items);
         if (firstLoad.current || items.length < PAGE_SIZE)
           setHasMore(items.length === PAGE_SIZE);
         firstLoad.current = false;
@@ -139,7 +137,7 @@ function ChatTimeline({
     };
     // Each channel/thread remounts this component; polling must not restart on each message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, parentId, kind, onRootPosts]);
+  }, [workspaceId, parentId, kind]);
 
   useEffect(() => {
     if (stickToBottom.current && feed.current)
@@ -181,14 +179,13 @@ function ChatTimeline({
         post,
         ...items.filter((item) => item.id !== post.id),
       ]);
-      if (!parentId && !kind) onRootPosts?.([post, ...posts.filter((item) => item.id !== post.id)]);
       setBody('');
-      if (ILMAI_MENTION.test(post.body)) {
-        if (!parentId) onThread?.(post);
-        else {
-          const replies = await api.listWorkspacePosts(workspaceId, parentId);
-          if (mounted.current) setPosts(replies);
-        }
+      if (post.kind === 'ai_thread') {
+        onAiThread?.(post);
+        onThread?.(post);
+      } else if (parent?.kind === 'ai_thread') {
+        const replies = await api.listWorkspacePosts(workspaceId, parentId);
+        if (mounted.current) setPosts(replies);
       }
     });
   }
@@ -200,14 +197,14 @@ function ChatTimeline({
       className={`chat-message ${post.kind === 'ai_error' ? 'message-failed' : ''}`}
     >
       <span
-        className={`chat-avatar ${post.kind.startsWith('ai') ? 'bot-avatar' : ''}`}
+        className={`chat-avatar ${post.kind === 'ai' || post.kind === 'ai_error' ? 'bot-avatar' : ''}`}
       >
-        {post.kind.startsWith('ai') ? 'IL' : post.author_name[0]?.toUpperCase()}
+        {post.kind === 'ai' || post.kind === 'ai_error' ? 'IL' : post.author_name[0]?.toUpperCase()}
       </span>
       <div className="message-content">
         <div className="message-byline">
           <strong>{post.author_name}</strong>
-          {post.kind.startsWith('ai') && <span className="bot-tag">APP</span>}
+          {(post.kind === 'ai' || post.kind === 'ai_error') && <span className="bot-tag">APP</span>}
           <time dateTime={post.created_at} title={formatDate(post.created_at)}>
             {new Date(post.created_at).toLocaleTimeString(language, {
               hour: '2-digit',
@@ -232,10 +229,10 @@ function ChatTimeline({
         </p>
         {!original && (
           <div className="message-actions">
-            {!parentId && (
+            {(!parentId || post.kind === 'ai_thread') && (
               <button onClick={() => onThread?.(post)} className="thread-link">
                 <MessageSquare size={14} />
-                {t('community.openThread')}
+                {t(post.kind === 'ai_thread' ? 'community.openAiThread' : 'community.openThread')}
               </button>
             )}
             {post.can_manage && (
@@ -283,8 +280,6 @@ function ChatTimeline({
                         setPosts((items) =>
                           items.filter((item) => item.id !== post.id),
                         );
-                        if (!parentId && !kind) onRootPosts?.(posts.filter((item) => item.id !== post.id));
-                        onDelete?.(post.id);
                       }
                     });
                   }}
@@ -320,7 +315,6 @@ function ChatTimeline({
               );
               if (mounted.current) {
                 setPosts(items);
-                if (!parentId && !kind) onRootPosts?.(items);
                 setHasMore(items.length === PAGE_SIZE);
                 stickToBottom.current = true;
               }
@@ -406,7 +400,7 @@ function ChatTimeline({
           <p className="chat-status">{t('discussion.noReplies')}</p>
         )}
       </div>
-      {parent && <div className="composer-area">
+      {parent && (parent.kind === 'topic' || parent.kind === 'ai_thread') && <div className="composer-area">
         {error && (
           <p role="alert" className="chat-error">
             {error}
@@ -415,7 +409,7 @@ function ChatTimeline({
         {busy && (
           <p role="status" className="chat-status">
             {t(
-              ILMAI_MENTION.test(body)
+              parent.kind === 'ai_thread' || ILMAI_MENTION.test(body)
                 ? 'discussion.aiThinking'
                 : 'discussion.saving',
             )}
@@ -462,7 +456,7 @@ function ChatTimeline({
           </button>
         </form>
         <p className="composer-hint">
-          {t('community.composerHint')}{' '}
+          {t(parent.kind === 'ai_thread' ? 'community.aiConversationHint' : 'community.composerHint')}{' '}
           <span>{t('community.keyboardHint')}</span>
         </p>
         <details className="ai-context-note">
@@ -470,6 +464,9 @@ function ChatTimeline({
           <p>{t('discussion.aiHint')}</p>
         </details>
       </div>}
+      {parent && parent.kind !== 'topic' && parent.kind !== 'ai_thread' && (
+        <p className="chat-status">{t('community.archivedDiscussion')}</p>
+      )}
     </div>
   );
 }

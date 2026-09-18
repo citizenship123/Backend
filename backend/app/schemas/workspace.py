@@ -92,7 +92,7 @@ class WorkspacePostCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     body: str = Field(min_length=1, max_length=4000)
-    kind: Literal["question", "project", "update"] = "question"
+    kind: Literal["topic", "question", "project", "update"] = "update"
     parent_id: Optional[int] = Field(None, gt=0)
 
 

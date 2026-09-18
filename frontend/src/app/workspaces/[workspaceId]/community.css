@@ -168,6 +168,7 @@
 }
 .new-discussion:hover { background: #181b2b; color: #f2f3f5; }
 .discussion-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel-empty { margin: 8px 10px 14px; color: #a8abb3; font-size: 12px; line-height: 1.5; }
 .channel-link {
   display: flex;
   align-items: center;
