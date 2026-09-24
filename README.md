@@ -77,18 +77,20 @@ graph LR
 
 ```bash
 # Clone the repository
-git clone https://github.com/ssamadjon3106/PROJECTS.git
+git clone https://github.com/ssamadjon3106/ilm-ai.git
 cd ilm-ai
 
 # Copy environment files
 cp .env.example .env
 cp frontend/.env.example frontend/.env
+# Set SECRET_KEY and JWT_SECRET_KEY (32+ characters) and POSTGRES_PASSWORD
+# (a unique URL-safe value) in .env before starting services.
 
 # Start all services
 docker compose up -d
 
-# The API will be available at http://localhost:8000
-# The frontend will be available at http://localhost:3000
+# The frontend will be available at http://localhost
+# The API will be available at http://localhost/api/v1
 ```
 
 ### Manual Setup
@@ -163,8 +165,8 @@ ilm-ai/
 ## API Documentation
 
 Once the backend is running, visit:
-- Swagger UI: http://localhost:8000/docs
-- ReDoc: http://localhost:8000/redoc
+- Swagger UI: `http://localhost/docs` (Docker) or `http://localhost:8000/docs` (manual)
+- ReDoc: `http://localhost/redoc` (Docker) or `http://localhost:8000/redoc` (manual)
 
 ### Endpoint overview (`/api/v1`)
 
@@ -174,7 +176,7 @@ Once the backend is running, visit:
 | Community | `GET /workspaces/discover`, `GET/POST /workspaces`, `POST /workspaces/join`, `POST /workspaces/{id}/join`, `GET/POST /workspaces/{id}/posts`, `PATCH/DELETE /workspaces/{id}/posts/{post_id}` |
 | Documents | `POST /documents/upload`, `GET /documents`, `GET /documents/topics`, `PATCH /documents/{id}`, `DELETE /documents/{id}`, `GET /documents/{id}/chunks` |
 | Chat | `POST /chat`, `POST /chat/stream` (SSE), `POST /chat/transcribe`, `GET/DELETE /chat/conversations…` |
-| Quizzes | `POST /quizzes/generate`, `POST /quizzes/{id}/attempts`, `POST /quizzes/attempts/{id}/answers`, `GET /quizzes/history`, `POST /quizzes/adaptive/start` |
+| Quizzes | `POST /quizzes/generate`, `POST /quizzes/{id}/attempts`, `POST /quizzes/attempts/{id}/answers`, `GET /quizzes/history` |
 | Learning | `POST /learning/plans/generate`, `GET /learning/plans/{id}/days`, `POST /learning/plans/{id}/days/{n}/complete`, `GET /learning/knowledge-gaps`, `GET/POST/PUT /learning/goals` |
 | Profile | `GET /profile/stats` |
 | Telegram | `POST /telegram/webhook`, `POST /telegram/link/generate-code`, `GET/DELETE /telegram/link/me` |

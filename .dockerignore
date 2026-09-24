@@ -8,14 +8,17 @@ __pycache__/
 *$py.class
 *.so
 .venv/
+backend/.venv/
 venv/
 ENV/
 env/
 
 # Node
 node_modules/
+frontend/node_modules/
 .npm/
 .next/
+frontend/.next/
 out/
 
 # Environment files
@@ -24,7 +27,9 @@ out/
 .env.*.local
 .env.production
 backend/.env
+backend/.env*
 frontend/.env
+frontend/.env*
 
 # IDE
 .vscode/

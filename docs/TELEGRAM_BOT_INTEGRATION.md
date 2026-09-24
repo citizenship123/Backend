@@ -114,26 +114,15 @@ curl https://your-domain.com/api/v1/telegram/info
 
 ## Account Linking Flow
 
-1. User starts the bot with `/start`
-2. Bot creates a placeholder account and shows a "Link Account" button
-3. User clicks the button or uses the link code
-4. User enters the code in the Ilm AI web app (Settings > Connected Accounts)
-5. Accounts are linked, enabling personalized features
+1. The signed-in user generates a link code in the Ilm AI Telegram settings page.
+2. The user opens the bot deep link or sends the code to the bot.
+3. The bot links the code to the Telegram ID of the sender.
 
-### API-Based Linking
+### Linking
 
-```python
-# Generate a link code
-POST /api/v1/telegram/link/generate-code?telegram_id=123456789
-
-# Link accounts
-POST /api/v1/telegram/link
-{
-  "telegram_id": "123456789",
-  "link_code": "abc123",
-  "user_email": "user@example.com"
-}
-```
+The signed-in user requests a code from `POST /api/v1/telegram/link/generate-code`,
+then sends it to the bot. The bot uses the sender's Telegram ID when redeeming
+the code. The public `POST /api/v1/telegram/link` endpoint is removed.
 
 ## Daily Reminders
 
@@ -423,15 +412,7 @@ Deletes the webhook (for switching to polling mode).
 
 ### Account Linking
 
-**GET** `/api/v1/telegram/link/status?telegram_id=123`
-
-Gets linking status for a Telegram account.
-
-**POST** `/api/v1/telegram/link`
-
-Links a Telegram account to an Ilm AI account.
-
-**POST** `/api/v1/telegram/link/generate-code?telegram_id=123`
+**POST** `/api/v1/telegram/link/generate-code`
 
 Generates a linking code.
 

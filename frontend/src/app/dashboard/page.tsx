@@ -15,12 +15,10 @@ import { api } from '@/lib/api';
 import { StatusBadge } from '@/components/ui';
 import { useI18n } from '@/components/i18n-provider';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
-
 interface User {
   id: number;
   email: string;
-  full_name: string | null;
+  full_name?: string | null;
   preferred_language: string;
 }
 
@@ -78,37 +76,29 @@ export default function DashboardPage() {
   };
 
   const fetchDashboardData = useCallback(async () => {
-    const token = api.getToken();
-    if (!token) {
-      router.push('/login');
-      setLoading(false);
-      return;
-    }
-    const headers = { Authorization: `Bearer ${token}` };
-
     try {
-      const [userRes, docsRes, planRes, quizzesRes] = await Promise.all([
-        fetch(`${API_URL}/auth/me`, { headers }),
-        fetch(`${API_URL}/documents?limit=20`, { headers }),
-        fetch(`${API_URL}/learning/active-plan`, { headers }),
-        fetch(`${API_URL}/quizzes?page=1&page_size=8`, { headers }),
+      const [userResult, docsResult, planResult, quizzesResult] = await Promise.allSettled([
+        api.getCurrentUser(),
+        api.listDocuments({ limit: 20 }) as Promise<Document[]>,
+        api.getActivePlan<LearningPlan>(),
+        api.getQuizzes({ page: 1, page_size: 8 }) as Promise<{ quizzes: Quiz[] }>,
       ]);
 
-      if (userRes.ok) setUser(await userRes.json());
-      if (docsRes.ok) setDocuments(await docsRes.json());
-      if (planRes.ok) {
-        const plan = await planRes.json();
+      if (userResult.status === 'rejected' && !api.getToken()) {
+        router.push('/login');
+        return;
+      }
+      if (userResult.status === 'fulfilled') setUser(userResult.value);
+      if (docsResult.status === 'fulfilled') setDocuments(docsResult.value);
+      if (quizzesResult.status === 'fulfilled') setRecentQuizzes(quizzesResult.value.quizzes || []);
+      if (planResult.status === 'fulfilled') {
+        const plan = planResult.value;
         setLearningPlan(plan);
         if (plan?.id) {
-          const daysRes = await fetch(`${API_URL}/learning/plans/${plan.id}/days`, { headers });
-          if (daysRes.ok) setPlanDays(await daysRes.json());
+          setPlanDays(await api.getLearningPlanDays(plan.id));
         } else {
           setPlanDays([]);
         }
-      }
-      if (quizzesRes.ok) {
-        const data = await quizzesRes.json();
-        setRecentQuizzes(data.quizzes || []);
       }
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
@@ -131,13 +121,8 @@ export default function DashboardPage() {
 
   // Lightweight refresh of just the documents list (used while polling).
   const refreshDocuments = async () => {
-    const token = api.getToken();
-    if (!token) return;
     try {
-      const res = await fetch(`${API_URL}/documents?limit=20`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) setDocuments(await res.json());
+      setDocuments(await (api.listDocuments({ limit: 20 }) as Promise<Document[]>));
     } catch {
       /* ignore — the next poll will retry */
     }
@@ -159,17 +144,8 @@ export default function DashboardPage() {
   const completeDay = async (dayNumber: number) => {
     if (!learningPlan) return;
     setCompletingDay(dayNumber);
-    const token = api.getToken();
-    if (!token) {
-      router.push('/login');
-      setCompletingDay(null);
-      return;
-    }
     try {
-      await fetch(`${API_URL}/learning/plans/${learningPlan.id}/days/${dayNumber}/complete`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.completePlanDay(learningPlan.id, dayNumber);
       await fetchDashboardData();
     } catch (error) {
       console.error('Error completing day:', error);

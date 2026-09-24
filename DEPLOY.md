@@ -42,8 +42,8 @@ Total time ~15 minutes. Everything below is free tier.
 4. Click **Deploy**. When it finishes you get a public URL like
    `https://ilm-ai.vercel.app` — that's your live app. Share it with anyone.
 
-The backend already trusts any `*.vercel.app` origin, so CORS just works.
-(For a custom domain, set `CORS_ORIGINS` on Render to that domain.)
+Set `FRONTEND_URL` on Render to the exact Vercel URL. Add any other trusted
+frontend origins to `CORS_ORIGINS` as a comma-separated list.
 
 ## 4. Optional — Google sign-in
 

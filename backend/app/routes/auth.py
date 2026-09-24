@@ -15,6 +15,10 @@ Endpoints:
 """
 
 import logging
+import time
+from collections import OrderedDict, deque
+from math import ceil
+from threading import Lock
 from typing import Optional
 from urllib.parse import quote
 
@@ -25,10 +29,12 @@ from fastapi import (
     Cookie,
     Depends,
     HTTPException,
+    Request,
     Response,
     status,
 )
 
+from ..config import settings
 from ..database import get_db
 from ..models.user import User
 from ..schemas.auth import (
@@ -49,11 +55,38 @@ from ..services.auth import (
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 logger = logging.getLogger(__name__)
 
+_auth_attempts: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
+_auth_attempts_lock = Lock()
+
+
+def limit_auth_requests(request: Request) -> None:
+    """Bound credential and email endpoint attempts per client and route."""
+    client_ip = request.client.host if request.client else "unknown"
+    if settings.is_production:
+        client_ip = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip() or client_ip
+    key = (client_ip, request.url.path)
+    now = time.monotonic()
+    limit = min(settings.rate_limit_per_minute, 20)
+    with _auth_attempts_lock:
+        attempts = _auth_attempts.setdefault(key, deque())
+        _auth_attempts.move_to_end(key)
+        while attempts and now - attempts[0] >= 60:
+            attempts.popleft()
+        if len(attempts) >= limit:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many requests. Please try again shortly.",
+                headers={"Retry-After": str(ceil(60 - (now - attempts[0])))},
+            )
+        attempts.append(now)
+        # ponytail: O(1) per request and bounded memory (10k clients x 20 hits).
+        # Process-local for Render's single worker; use Redis if replicas are added.
+        if len(_auth_attempts) > 10000:
+            _auth_attempts.popitem(last=False)
+
 
 def _set_refresh_cookie(response: Response, token: str) -> None:
     """Store refresh credentials outside JavaScript-accessible browser storage."""
-    from ..config import settings
-
     response.set_cookie(
         key="refresh_token",
         value=token,
@@ -67,6 +100,7 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
 
 @router.post(
     "/register",
+    dependencies=[Depends(limit_auth_requests)],
     response_model=TokenResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user account",
@@ -92,6 +126,7 @@ def register(
 
 @router.post(
     "/login",
+    dependencies=[Depends(limit_auth_requests)],
     response_model=TokenResponse,
     summary="Login with email and password",
 )
@@ -115,6 +150,7 @@ def login(
 
 @router.post(
     "/google",
+    dependencies=[Depends(limit_auth_requests)],
     response_model=TokenResponse,
     summary="Login or register with Google OAuth",
 )
@@ -129,8 +165,6 @@ def google_auth(
     Send the Google ID token as JSON: {"token": "<id_token>"}.
     The system will create a new account or link to an existing one.
     """
-    from ..config import settings
-
     if not settings.google_client_id:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -184,14 +218,16 @@ def google_auth(
     return result
 
 
-@router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/password-reset/request",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(limit_auth_requests)],
+)
 def request_password_reset(
     data: PasswordResetRequest,
     auth_service: AuthService = Depends(get_auth_service),
 ):
     """Send a short-lived link without revealing whether the address has an account."""
-    from ..config import settings
-
     if (
         not settings.resend_api_key
         or not settings.email_from
