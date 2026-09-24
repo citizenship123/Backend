@@ -26,6 +26,7 @@ type Feedback = {
   ai_feedback?: string | null;
   points_earned: number;
   attempt_completed: boolean;
+  source_citation?: { page?: number | null; text?: string | null } | null;
 };
 
 type SavedAnswer = {
@@ -36,6 +37,7 @@ type SavedAnswer = {
   explanation?: string | null;
   ai_feedback?: string | null;
   points_earned: number;
+  source_citation?: { page?: number | null; text?: string | null } | null;
 };
 
 export default function QuizRunPage() {
@@ -162,8 +164,7 @@ export default function QuizRunPage() {
       ['C', question.option_c],
       ['D', question.option_d],
     ].filter((entry): entry is [string, string] => Boolean(entry[1]));
-    if (question.question_type === 'true_false' ||
-      (choices.length === 0 && ['true', 'false'].includes(question.correct_answer.toLowerCase()))) {
+    if (question.is_true_false) {
       return [
         ['true', t('quizRun.true')],
         ['false', t('quizRun.false')],
@@ -404,10 +405,10 @@ export default function QuizRunPage() {
                         feedback[currentQuestion.id].explanation}
                     </p>
                   )}
-                  {currentQuestion.source_text && (
+                  {feedback[currentQuestion.id].source_citation?.text && (
                     <p className="mt-3 border-t pt-3 text-xs leading-5 text-muted-foreground">
-                      Source{currentQuestion.source_page ? `, page ${currentQuestion.source_page}` : ''}:{' '}
-                      {currentQuestion.source_text}
+                      Source{feedback[currentQuestion.id].source_citation?.page ? `, page ${feedback[currentQuestion.id].source_citation?.page}` : ''}:{' '}
+                      {feedback[currentQuestion.id].source_citation?.text}
                     </p>
                   )}
                 </div>

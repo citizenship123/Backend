@@ -203,7 +203,9 @@ class TelegramBotService:
         await self.application.bot.delete_webhook()
 
         # Set the webhook
-        await self.application.bot.set_webhook(url=webhook_url)
+        await self.application.bot.set_webhook(
+            url=webhook_url, secret_token=settings.telegram_webhook_secret
+        )
         logger.info(f"Telegram webhook set to: {webhook_url}")
 
     async def stop_webhook(self) -> None:

@@ -3,10 +3,12 @@ Application configuration module.
 Loads environment variables and provides typed configuration access.
 """
 
+import hashlib
+import hmac
 from functools import lru_cache
 from typing import List, Optional
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -103,7 +105,7 @@ class Settings(BaseSettings):
     rate_limit_burst: int = Field(default=100, ge=1)
 
     # CORS
-    cors_origins: str = Field(default="http://localhost:3000,http://127.0.0.1:3000")
+    cors_origins: str = Field(default="")
 
     # Trusted hosts (production) — comma-separated; "*" allows any host
     allowed_hosts: str = Field(default="api.ilm-ai.com,localhost,127.0.0.1")
@@ -125,6 +127,15 @@ class Settings(BaseSettings):
     learning_plan_default_days: int = Field(default=30, ge=7, le=365)
     learning_plan_min_hours_per_day: float = Field(default=1.0, ge=0.5)
     learning_plan_max_hours_per_day: float = Field(default=4.0, le=12.0)
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        if self.is_production:
+            for name in ("secret_key", "jwt_secret_key"):
+                value = getattr(self, name)
+                if len(value.encode("utf-8")) < 32 or value.startswith("your-"):
+                    raise ValueError(f"{name.upper()} must be a unique secret of at least 32 bytes")
+        return self
 
     # --- AI provider resolution (single source of truth for all services) ---
 
@@ -159,7 +170,7 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> List[str]:
         """Parse CORS origins from comma-separated string."""
-        return [origin.strip() for origin in self.cors_origins.split(",")]
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
     @property
     def allowed_hosts_list(self) -> List[str]:
@@ -180,6 +191,15 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         """Check if running in production mode."""
         return self.app_env.lower() == "production"
+
+    @property
+    def telegram_webhook_secret(self) -> Optional[str]:
+        """Stable Telegram webhook secret derived from existing deployment secrets."""
+        if not self.telegram_bot_token:
+            return None
+        return hmac.new(
+            self.secret_key.encode(), self.telegram_bot_token.encode(), hashlib.sha256
+        ).hexdigest()
 
 
 @lru_cache()
