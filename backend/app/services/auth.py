@@ -30,13 +30,16 @@ class AuthService:
 
     def hash_password(self, password: str) -> str:
         """Hash a password using bcrypt."""
-        # bcrypt only reads the first 72 bytes of a password.
-        password_bytes = password.encode("utf-8")[:72]
+        password_bytes = password.encode("utf-8")
+        if len(password_bytes) > 72:
+            raise ValueError("Password exceeds bcrypt's 72-byte limit")
         return bcrypt.hashpw(password_bytes, bcrypt.gensalt()).decode("utf-8")
 
     def verify_password(self, plain_password: str, hashed_password: str) -> bool:
         """Verify a password against a hash."""
-        password_bytes = plain_password.encode("utf-8")[:72]
+        password_bytes = plain_password.encode("utf-8")
+        if len(password_bytes) > 72:
+            return False
         try:
             return bcrypt.checkpw(password_bytes, hashed_password.encode("utf-8"))
         except ValueError:

@@ -22,7 +22,6 @@ export interface User {
 
 export interface AuthResponse {
   access_token: string;
-  refresh_token: string;
   token_type: string;
   user: User;
 }
@@ -36,11 +35,9 @@ export interface QuizQuestion {
   option_b?: string | null;
   option_c?: string | null;
   option_d?: string | null;
-  correct_answer: string;
-  explanation?: string | null;
+  is_true_false: boolean;
   source_chunk_id?: number | null;
   source_page?: number | null;
-  source_text?: string | null;
   difficulty: string;
   points: number;
   order_index: number;
@@ -168,7 +165,6 @@ export interface LearningGoal {
 
 class ApiClient {
   private token: string | null = null;
-  private refreshToken: string | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -190,23 +186,8 @@ class ApiClient {
     }
   }
 
-  setRefreshToken(token: string | null) {
-    this.refreshToken = token;
-    if (typeof window !== 'undefined') {
-      if (token) {
-        // Kept in memory only for compatibility with older API deployments.
-      } else {
-        this.refreshToken = null;
-      }
-    }
-  }
-
   getToken() {
     return this.token;
-  }
-
-  getRefreshToken() {
-    return this.refreshToken;
   }
 
   async restoreSession() {
@@ -228,24 +209,19 @@ class ApiClient {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            this.refreshToken ? { refresh_token: this.refreshToken } : {}
-          ),
+          body: '{}',
         });
 
         if (!response.ok) {
           this.setToken(null);
-          this.setRefreshToken(null);
           return false;
         }
 
         const data: AuthResponse = await response.json();
         this.setToken(data.access_token);
-        this.setRefreshToken(data.refresh_token);
         return true;
       } catch {
         this.setToken(null);
-        this.setRefreshToken(null);
         return false;
       } finally {
         this.isRefreshing = false;
@@ -276,7 +252,9 @@ class ApiClient {
       credentials: 'include',
     });
 
-    if (response.status === 401) {
+    if (response.status === 401 && ![
+      '/auth/login', '/auth/register', '/auth/google',
+    ].includes(endpoint) && !endpoint.startsWith('/auth/password-reset/')) {
       const refreshed = await this.tryRefreshToken();
       if (refreshed) {
         headers['Authorization'] = `Bearer ${this.token}`;
@@ -307,7 +285,6 @@ class ApiClient {
       body: JSON.stringify({ email, password }),
     });
     this.setToken(response.access_token);
-    this.setRefreshToken(response.refresh_token);
     return response;
   }
 
@@ -317,7 +294,6 @@ class ApiClient {
       body: JSON.stringify({ email, password, full_name }),
     });
     this.setToken(response.access_token);
-    this.setRefreshToken(response.refresh_token);
     return response;
   }
 
@@ -338,7 +314,6 @@ class ApiClient {
   async logout() {
     await this.request('/auth/logout', { method: 'POST' });
     this.setToken(null);
-    this.setRefreshToken(null);
     if (typeof window !== 'undefined') {
       // Clear per-user first-run state so it doesn't leak to the next account
       // signed in on a shared browser.
@@ -399,6 +374,10 @@ class ApiClient {
     return this.request(`/learning/plans?active_only=${active_only}`);
   }
 
+  async getActivePlan<T>(): Promise<T | null> {
+    return this.request<T | null>('/learning/active-plan');
+  }
+
   async generateLearningPlan(data: {
     goal_id?: number;
     document_ids?: number[];
@@ -451,7 +430,7 @@ class ApiClient {
     if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
 
     let response = await fetch(url, { headers });
-    if (response.status === 401 && this.refreshToken) {
+    if (response.status === 401) {
       const refreshed = await this.tryRefreshToken();
       if (refreshed) {
         headers['Authorization'] = `Bearer ${this.token}`;
@@ -525,7 +504,7 @@ class ApiClient {
 
     let response = await makeRequest();
 
-    if (response.status === 401 && this.refreshToken) {
+    if (response.status === 401) {
       const refreshed = await this.tryRefreshToken();
       if (refreshed) {
         response = await makeRequest();
@@ -613,7 +592,7 @@ class ApiClient {
 
     let response = await makeRequest();
 
-    if (response.status === 401 && this.refreshToken) {
+    if (response.status === 401) {
       const refreshed = await this.tryRefreshToken();
       if (refreshed) {
         response = await makeRequest();
@@ -653,7 +632,7 @@ class ApiClient {
       body: formData,
     });
 
-    if (response.status === 401 && this.refreshToken) {
+    if (response.status === 401) {
       const refreshed = await this.tryRefreshToken();
       if (refreshed) {
         headers['Authorization'] = `Bearer ${this.token}`;
@@ -706,7 +685,6 @@ class ApiClient {
       body: JSON.stringify({ token: idToken }),
     });
     this.setToken(response.access_token);
-    this.setRefreshToken(response.refresh_token);
     return response;
   }
 

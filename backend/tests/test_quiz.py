@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -641,6 +642,15 @@ class TestQuizAttempts:
                 question_id=q.id,
                 answer_data=answer_data,
             )
+            if q is questions[0]:
+                with pytest.raises(HTTPException) as exc:
+                    quiz_service.submit_answer(
+                        user_id=test_user.id,
+                        attempt_id=attempt.id,
+                        question_id=q.id,
+                        answer_data=type("obj", (object,), {"answer": "B"})(),
+                    )
+                assert exc.value.status_code == 409
 
         # Refresh attempt
         test_db.refresh(attempt)

@@ -135,11 +135,9 @@ class QuizQuestionResponse(BaseModel):
     option_b: Optional[str] = None
     option_c: Optional[str] = None
     option_d: Optional[str] = None
-    correct_answer: str
-    explanation: Optional[str] = None
+    is_true_false: bool
     source_chunk_id: Optional[int] = None
     source_page: Optional[int] = None
-    source_text: Optional[str] = None
     difficulty: QuizDifficulty
     points: int
     order_index: int
@@ -159,8 +157,7 @@ class QuizQuestionWithCitationResponse(BaseModel):
     option_b: Optional[str] = None
     option_c: Optional[str] = None
     option_d: Optional[str] = None
-    correct_answer: str
-    explanation: Optional[str] = None
+    is_true_false: bool
     difficulty: QuizDifficulty
     points: int
     order_index: int

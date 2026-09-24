@@ -30,7 +30,6 @@ function ResetPasswordForm() {
     try {
       await api.confirmPasswordReset(token, password);
       api.setToken(null);
-      api.setRefreshToken(null);
       setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auth.error'));

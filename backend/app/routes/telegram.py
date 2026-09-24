@@ -15,7 +15,6 @@ from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
@@ -24,7 +23,6 @@ from ..models.user import User
 from ..services.auth import get_current_user_required
 from ..services.link_codes import (
     LINK_CODE_TTL_SECONDS,
-    consume_link_code,
     create_link_code,
 )
 from ..services.telegram_bot import telegram_bot
@@ -66,14 +64,6 @@ class SetWebhookRequest(BaseModel):
         default=None,
         description="Webhook URL. If not provided, uses TELEGRAM_WEBHOOK_URL from settings.",
     )
-
-
-class LinkAccountRequest(BaseModel):
-    """Request to link a Telegram account with an Ilm AI account."""
-
-    telegram_id: str = Field(..., description="Telegram user ID")
-    link_code: str = Field(..., description="Unique linking code from the app")
-    user_email: Optional[str] = Field(None, description="User email for verification")
 
 
 class UpdatePreferencesRequest(BaseModel):
@@ -132,26 +122,34 @@ class TelegramUserResponse(BaseModel):
 async def telegram_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
-    db=Depends(get_db),
 ):
     """
     Telegram webhook endpoint.
 
     Receives updates from Telegram and processes them asynchronously.
     """
+    expected_secret = settings.telegram_webhook_secret
+    supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not expected_secret or not secrets.compare_digest(supplied_secret, expected_secret):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid webhook token.")
+
     try:
         # Get the update payload
         update_data = await request.json()
+        if not isinstance(update_data, dict) or not isinstance(update_data.get("update_id"), int):
+            raise HTTPException(status_code=400, detail="Invalid Telegram update.")
 
         # Log the update for debugging
         logger.debug(f"Received Telegram webhook update: {update_data.get('update_id')}")
 
         # Process the update in the background
-        background_tasks.add_task(process_telegram_update, update_data, db)
+        background_tasks.add_task(process_telegram_update, update_data)
 
         # Return immediately to acknowledge receipt
         return {"status": "ok"}
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error processing Telegram webhook: {e}")
         raise HTTPException(
@@ -160,7 +158,7 @@ async def telegram_webhook(
         ) from e
 
 
-async def process_telegram_update(update_data: dict, db: Session):
+async def process_telegram_update(update_data: dict):
     """Process a Telegram update in the background."""
     try:
         await telegram_bot.process_update(update_data)
@@ -308,63 +306,6 @@ async def delete_webhook(_admin: User = Depends(require_superuser)):
 # ============================================================================
 # Account Linking Endpoints
 # ============================================================================
-
-
-@router.post("/link")
-async def link_account(
-    request: LinkAccountRequest,
-    db=Depends(get_db),
-):
-    """
-    Link a Telegram account with an Ilm AI account using a one-time link code.
-
-    The user requests a link code from the web app (POST /link/generate-code,
-    authenticated), then redeems it here or by sending it to the bot.
-    """
-    user_id = consume_link_code(request.link_code)
-    if user_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired link code. Generate a new one in the Ilm AI app.",
-        )
-
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found.",
-        )
-
-    # Find or create the Telegram user
-    telegram_user = (
-        db.query(TelegramUser).filter(TelegramUser.telegram_id == request.telegram_id).first()
-    )
-
-    if telegram_user:
-        # Update the existing link
-        telegram_user.user_id = user.id
-        telegram_user.is_active = True
-        db.commit()
-        db.refresh(telegram_user)
-    else:
-        # Create new Telegram user
-        telegram_user = TelegramUser(
-            user_id=user.id,
-            telegram_id=request.telegram_id,
-            language_code=user.preferred_language or "en",
-        )
-        db.add(telegram_user)
-        db.commit()
-        db.refresh(telegram_user)
-
-    logger.info(f"Linked Telegram {request.telegram_id} to user {user.email}")
-
-    return {
-        "status": "success",
-        "message": "Account linked successfully",
-        "telegram_id": request.telegram_id,
-        "user_email": user.email,
-    }
 
 
 @router.post("/link/generate-code")

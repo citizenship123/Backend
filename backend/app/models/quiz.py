@@ -156,6 +156,13 @@ class QuizQuestion(Base):
         """Get options as a dictionary."""
         return {"A": self.option_a, "B": self.option_b, "C": self.option_c, "D": self.option_d}
 
+    @property
+    def is_true_false(self) -> bool:
+        """Keep legacy boolean MCQs usable without disclosing their answer."""
+        return self.question_type == QuestionType.TRUE_FALSE or (
+            not any(self.options.values()) and self.correct_answer.lower() in {"true", "false"}
+        )
+
 
 class QuizAttempt(Base):
     """User's attempt at a quiz."""

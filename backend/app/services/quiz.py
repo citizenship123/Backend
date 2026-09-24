@@ -940,6 +940,7 @@ Return the questions as JSON in the exact shape defined in the system message.""
                 QuizAttempt.user_id == user_id,
                 QuizAttempt.status == "in_progress",
             )
+            .with_for_update()
             .first()
         )
         if not attempt:
@@ -970,33 +971,25 @@ Return the questions as JSON in the exact shape defined in the system message.""
             .first()
         )
 
+        if existing_answer:
+            raise HTTPException(status_code=409, detail="Question already answered")
+
         # Evaluate answer
         is_correct, feedback, confidence = self._evaluate_answer(
             question=question,
             user_answer=answer_text,
         )
 
-        if existing_answer:
-            # Update existing answer
-            existing_answer.answer_text = answer_text
-            existing_answer.is_correct = is_correct
-            existing_answer.ai_feedback = feedback
-            existing_answer.ai_confidence = confidence
-            existing_answer.points_earned = question.points if is_correct else 0
-            existing_answer.answered_at = datetime.now(timezone.utc)
-            answer = existing_answer
-        else:
-            # Create new answer
-            answer = QuizAnswer(
-                attempt_id=attempt_id,
-                question_id=question_id,
-                answer_text=answer_text,
-                is_correct=is_correct,
-                ai_feedback=feedback,
-                ai_confidence=confidence,
-                points_earned=question.points if is_correct else 0,
-            )
-            self.db.add(answer)
+        answer = QuizAnswer(
+            attempt_id=attempt_id,
+            question_id=question_id,
+            answer_text=answer_text,
+            is_correct=is_correct,
+            ai_feedback=feedback,
+            ai_confidence=confidence,
+            points_earned=question.points if is_correct else 0,
+        )
+        self.db.add(answer)
 
         self.db.commit()
         self.db.refresh(answer)

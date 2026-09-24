@@ -5,7 +5,13 @@ Authentication schemas for request/response validation.
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+def validate_new_password(password: str) -> str:
+    if len(password.encode("utf-8")) > 72:
+        raise ValueError("Password must be at most 72 UTF-8 bytes")
+    return password
 
 
 class UserCreate(BaseModel):
@@ -14,6 +20,8 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=100)
     full_name: Optional[str] = Field(None, max_length=255)
+
+    _check_password = field_validator("password")(validate_new_password)
 
 
 class UserLogin(BaseModel):
@@ -52,7 +60,6 @@ class TokenResponse(BaseModel):
     """Schema for token response."""
 
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
     user: UserResponse
 
@@ -79,9 +86,13 @@ class PasswordResetConfirm(BaseModel):
     token: str
     new_password: str = Field(..., min_length=8, max_length=100)
 
+    _check_password = field_validator("new_password")(validate_new_password)
+
 
 class ChangePassword(BaseModel):
     """Schema for changing password."""
 
     current_password: str
     new_password: str = Field(..., min_length=8, max_length=100)
+
+    _check_password = field_validator("new_password")(validate_new_password)
