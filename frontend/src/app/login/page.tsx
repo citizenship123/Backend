@@ -14,6 +14,9 @@ const GOOGLE_CLIENT_ID =
   process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
   '755238738058-r4aa6o6oaq491f1gl8tpiuncp0kte7hg.apps.googleusercontent.com';
 
+let googleInitialized = false;
+let handleGoogleCredential: ((response: { credential: string }) => void) | null = null;
+
 declare global {
   interface Window {
     google?: any;
@@ -38,20 +41,26 @@ export default function LoginPage() {
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return;
 
+    handleGoogleCredential = async (response) => {
+      setError('');
+      try {
+        await api.loginWithGoogle(response.credential);
+        router.push('/dashboard');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t('auth.googleFailed'));
+      }
+    };
+
     const initGoogle = () => {
       if (!window.google || !googleButtonRef.current) return;
-      window.google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: async (response: { credential: string }) => {
-          setError('');
-          try {
-            await api.loginWithGoogle(response.credential);
-            router.push('/dashboard');
-          } catch (err) {
-            setError(err instanceof Error ? err.message : t('auth.googleFailed'));
-          }
-        },
-      });
+      if (!googleInitialized) {
+        window.google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: (response: { credential: string }) => handleGoogleCredential?.(response),
+        });
+        googleInitialized = true;
+      }
+      googleButtonRef.current.replaceChildren();
       window.google.accounts.id.renderButton(googleButtonRef.current, {
         theme: 'outline',
         size: 'large',
@@ -62,13 +71,20 @@ export default function LoginPage() {
 
     if (window.google) {
       initGoogle();
-      return;
+      return () => {
+        handleGoogleCredential = null;
+      };
     }
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
     script.onload = initGoogle;
     document.head.appendChild(script);
+    return () => {
+      handleGoogleCredential = null;
+      script.onload = null;
+      if (!window.google) script.remove();
+    };
   }, [router, t]);
 
   const handleSubmit = async (e: React.FormEvent) => {
