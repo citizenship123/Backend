@@ -177,16 +177,16 @@ A comprehensive RAG-based educational platform featuring:
 # Next dev server works whether it lands on :3000, :3001, etc. Production stays
 # locked to the explicit cors_origins list.
 cors_kwargs = dict(
-    allow_origins=settings.cors_origins_list,
+    allow_origins=(
+        [settings.frontend_url.rstrip("/"), *settings.cors_origins_list]
+        if settings.is_production
+        else settings.cors_origins_list
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-if settings.is_production:
-    # Trust this app's Vercel deployments (production + preview URLs) out of the box,
-    # in addition to any explicit CORS_ORIGINS. Set CORS_ORIGINS for a custom domain.
-    cors_kwargs["allow_origin_regex"] = r"https://[a-z0-9-]+\.vercel\.app"
-else:
+if not settings.is_production:
     # Dev: allow any localhost port so the Next dev server works on :3000/:3001/etc.
     cors_kwargs["allow_origin_regex"] = r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
 app.add_middleware(CORSMiddleware, **cors_kwargs)

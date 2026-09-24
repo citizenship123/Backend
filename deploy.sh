@@ -23,23 +23,24 @@ if [ ! -f .env ]; then
     exit 1
 fi
 
-# Verify required environment variables
-REQUIRED_VARS=("SECRET_KEY" "JWT_SECRET_KEY" "DATABASE_URL")
+# Verify required production secrets before building images.
+REQUIRED_VARS=("SECRET_KEY" "JWT_SECRET_KEY" "POSTGRES_PASSWORD")
 for var in "${REQUIRED_VARS[@]}"; do
-    if ! grep -q "^${var}=" .env; then
-        echo -e "${RED}Error: ${var} is not set in .env${NC}"
+    value=$(sed -n "s/^${var}=//p" .env | head -n 1)
+    if [ -z "$value" ]; then
+        echo -e "${RED}Error: ${var} must be set in .env${NC}"
+        exit 1
+    fi
+    if [ "$var" = "POSTGRES_PASSWORD" ]; then
+        if [ "$value" = "postgres" ] || [[ ! "$value" =~ ^[a-zA-Z0-9._~-]+$ ]]; then
+            echo -e "${RED}Error: POSTGRES_PASSWORD must be unique and URL-safe (letters, digits, . _ ~ -).${NC}"
+            exit 1
+        fi
+    elif [ "${#value}" -lt 32 ] || [[ "$value" == your-* ]]; then
+        echo -e "${RED}Error: ${var} must be a unique secret of at least 32 characters.${NC}"
         exit 1
     fi
 done
-
-# Warn about default values
-if grep -q "your-super-secret-key" .env; then
-    echo -e "${YELLOW}⚠ WARNING: SECRET_KEY is using default value. Change immediately!${NC}"
-fi
-
-if grep -q "your-jwt-secret-key" .env; then
-    echo -e "${YELLOW}⚠ WARNING: JWT_SECRET_KEY is using default value. Change immediately!${NC}"
-fi
 
 echo -e "${GREEN}[1/5] Pulling latest images...${NC}"
 docker compose pull

@@ -29,9 +29,9 @@ services:
         value: gemini-embedding-001
       - key: VECTOR_DIMENSION
         value: "768"
-      # "*" so Render's *.onrender.com host passes the TrustedHost check.
+      # Add any custom API host here as a comma-separated value.
       - key: ALLOWED_HOSTS
-        value: "*"
+        value: ilm-ai-api.onrender.com,api.ilm-ai.com
       # Generated once by Render and kept stable across deploys.
       - key: SECRET_KEY
         generateValue: true

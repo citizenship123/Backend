@@ -2,9 +2,58 @@
 Tests for Telegram account linking: link codes and bot-side redemption.
 """
 
+import httpx
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.config import settings
 from app.models.telegram import TelegramUser
+from app.routes.telegram import router as telegram_router
 from app.services import link_codes
 from app.services.telegram_bot import telegram_bot
+
+_REAL_CLIENT_SEND = httpx.Client.send
+
+
+def test_webhook_requires_telegram_secret(monkeypatch):
+    monkeypatch.setattr(httpx.Client, "send", _REAL_CLIENT_SEND)
+    monkeypatch.setattr(settings, "telegram_bot_token", "test-bot-token")
+    processed = []
+
+    async def process(update):
+        processed.append(update)
+
+    monkeypatch.setattr(telegram_bot, "process_update", process)
+    app = FastAPI()
+    app.include_router(telegram_router)
+    client = TestClient(app)
+
+    assert client.post("/telegram/webhook", json={"update_id": 1}).status_code == 403
+    assert (
+        client.post(
+            "/telegram/webhook",
+            json={"update_id": 1},
+            headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"},
+        ).status_code
+        == 403
+    )
+    assert processed == []
+    assert (
+        client.post(
+            "/telegram/webhook",
+            json=[{"update_id": 1}],
+            headers={"X-Telegram-Bot-Api-Secret-Token": settings.telegram_webhook_secret},
+        ).status_code
+        == 400
+    )
+    response = client.post(
+        "/telegram/webhook",
+        json={"update_id": 1},
+        headers={"X-Telegram-Bot-Api-Secret-Token": settings.telegram_webhook_secret},
+    )
+    assert response.status_code == 200
+    assert processed == [{"update_id": 1}]
+    assert client.post("/telegram/link", json={}).status_code == 404
 
 
 class TestLinkCodes:
