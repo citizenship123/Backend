@@ -454,8 +454,7 @@ def _post_response(post: WorkspacePost, membership: WorkspaceMember) -> Workspac
             if post.created_at.tzinfo is None
             else post.created_at
         ),
-        can_manage=membership.can_manage
-        or (post.kind != "topic" and post.author_id == membership.user_id),
+        can_manage=membership.can_manage or post.author_id == membership.user_id,
     )
 
 
@@ -509,11 +508,6 @@ def create_post(
 ):
     membership = service.require_member(workspace_id, current_user.id)
     if request.parent_id is None:
-        if not membership.can_manage:
-            raise HTTPException(
-                status_code=403,
-                detail="Only workspace owners and admins can create discussions",
-            )
         if request.kind != "topic":
             raise HTTPException(status_code=400, detail="Create a topic to start a discussion")
         parent = None
@@ -682,7 +676,7 @@ def delete_post(
 ):
     membership = service.require_member(workspace_id, current_user.id)
     post = _get_post(service, workspace_id, post_id)
-    if not membership.can_manage and (post.kind == "topic" or post.author_id != current_user.id):
+    if not membership.can_manage and post.author_id != current_user.id:
         raise HTTPException(
             status_code=403, detail="Only the author or a workspace admin can do this"
         )

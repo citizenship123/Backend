@@ -145,7 +145,11 @@ function Community({ workspaceId }: { workspaceId: number }) {
       </main>
     );
 
-  const canManage = workspace.my_role === 'owner' || workspace.my_role === 'admin';
+  const startNewDiscussion = () => {
+    setError('');
+    setNewDiscussion(true);
+    setNavigation(false);
+  };
   const createDiscussion = async (event: FormEvent) => {
     event.preventDefault();
     const name = discussionName.trim();
@@ -227,18 +231,15 @@ function Community({ workspaceId }: { workspaceId: number }) {
         <nav className="channel-navigation">
           <div className="channel-heading">
             <p className="channel-label">{t('community.discussions')}</p>
-            {canManage && <button
+            <button
               className="new-discussion"
-              onClick={() => {
-                setError('');
-                setNewDiscussion(true);
-                setNavigation(false);
-              }}
+              onClick={startNewDiscussion}
               title={t('community.newDiscussion')}
               aria-label={t('community.newDiscussion')}
             >
               <Plus size={19} />
-            </button>}
+              <span>{t('community.newDiscussion')}</span>
+            </button>
           </div>
           <button
             onClick={() => select('general')}
@@ -370,6 +371,7 @@ function Community({ workspaceId }: { workspaceId: number }) {
                 setMembers(false);
               }}
               onAiThread={(post) => setAiThreads((items) => [post, ...items.filter((item) => item.id !== post.id)])}
+              onNewDiscussion={startNewDiscussion}
               key={section}
               workspaceId={workspaceId}
               channel={t(`community.${channel.label}`)}
