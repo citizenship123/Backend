@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { useI18n } from '@/components/i18n-provider';
 import { Card } from '@/components/ui';
+import { AnimatedLogo } from '@/components/logo';
 import { errorMessage } from '@/lib/utils';
 
 const MarkdownMessage = dynamic(
@@ -432,9 +433,10 @@ export default function ChatPage() {
           aria-label="Conversation"
         >
           {messages.length === 0 && (
-            <div className="mt-16 text-center text-muted-foreground">
-              <p className="text-lg font-medium text-foreground">{t('chat.askTitle')}</p>
-              <p className="mt-2 text-sm">
+            <div className="mt-8 flex flex-col items-center text-center text-muted-foreground sm:mt-14">
+              <AnimatedLogo size={104} />
+              <p className="mt-6 text-2xl font-semibold tracking-tight text-foreground">{t('chat.askTitle')}</p>
+              <p className="mt-2 max-w-md text-sm leading-6">
                 {t('chat.askHint')}
               </p>
             </div>
