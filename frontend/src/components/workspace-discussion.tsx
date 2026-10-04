@@ -5,8 +5,10 @@ import {
   Check,
   Hash,
   MessageSquare,
+  Plus,
   RefreshCw,
   Send,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { api, PostKind, WorkspacePost } from '@/lib/api';
@@ -22,6 +24,7 @@ export function WorkspaceDiscussion({
   openPost,
   onSelectPost,
   onAiThread,
+  onNewDiscussion,
 }: {
   workspaceId: number;
   channel?: string;
@@ -29,6 +32,7 @@ export function WorkspaceDiscussion({
   openPost?: WorkspacePost | null;
   onSelectPost?: (post: WorkspacePost) => void;
   onAiThread?: (post: WorkspacePost) => void;
+  onNewDiscussion?: () => void;
 }) {
   if (openPost) {
     return (
@@ -52,6 +56,7 @@ export function WorkspaceDiscussion({
         channel={channel}
         kind={kind}
         onThread={onSelectPost}
+        onNewDiscussion={onNewDiscussion}
       />
     </div>
   );
@@ -64,6 +69,7 @@ function ChatTimeline({
   parent,
   onThread,
   onAiThread,
+  onNewDiscussion,
 }: {
   workspaceId: number;
   channel: string;
@@ -71,6 +77,7 @@ function ChatTimeline({
   parent?: WorkspacePost;
   onThread?: (post: WorkspacePost) => void;
   onAiThread?: (post: WorkspacePost) => void;
+  onNewDiscussion?: () => void;
 }) {
   const { t, formatDate, language } = useI18n();
   const [posts, setPosts] = useState<WorkspacePost[]>([]);
@@ -343,6 +350,12 @@ function ChatTimeline({
             </span>
             <h2>{t('community.welcome', { channel })}</h2>
             <p>{t('community.chooseDiscussion')}</p>
+            {onNewDiscussion && (
+              <button className="welcome-action" onClick={onNewDiscussion}>
+                <Plus size={18} />
+                {t('community.newDiscussion')}
+              </button>
+            )}
           </div>
         )}
         {loading && (
@@ -414,6 +427,19 @@ function ChatTimeline({
                 : 'discussion.saving',
             )}
           </p>
+        )}
+        {parent.kind === 'topic' && (
+          <button
+            type="button"
+            className="ask-ai"
+            onClick={() => {
+              setBody((value) => ILMAI_MENTION.test(value) ? value : `#ilmai ${value}`);
+              requestAnimationFrame(() => composer.current?.focus());
+            }}
+          >
+            <Sparkles size={15} />
+            {t('wsd.askAI')}
+          </button>
         )}
         <form className="chat-composer" onSubmit={submit}>
           <textarea

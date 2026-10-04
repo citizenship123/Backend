@@ -2,9 +2,11 @@
 Document service for file upload, processing, and management.
 """
 
+import codecs
 import logging
 import mimetypes
 import os
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -28,6 +30,63 @@ _MIME_TYPES = {
     "txt": "text/plain",
     "md": "text/markdown",
 }
+
+
+def _s3_client():
+    import boto3
+    from botocore.config import Config
+
+    return boto3.client(
+        "s3",
+        endpoint_url=settings.s3_endpoint_url,
+        region_name=settings.aws_region,
+        aws_access_key_id=settings.aws_access_key_id,
+        aws_secret_access_key=settings.aws_secret_access_key,
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            connect_timeout=5,
+            read_timeout=30,
+            retries={"max_attempts": 2},
+        ),
+    )
+
+
+def validate_document_storage() -> None:
+    """Refuse ephemeral local storage or incomplete object credentials in production."""
+    if settings.is_production:
+        if settings.storage_type != "s3" or not all(
+            (
+                settings.s3_endpoint_url,
+                settings.aws_s3_bucket_name,
+                settings.aws_access_key_id,
+                settings.aws_secret_access_key,
+            )
+        ):
+            raise RuntimeError("Production document storage requires private S3 configuration")
+        if not settings.s3_endpoint_url.startswith("https://"):
+            raise RuntimeError("Production S3 endpoint must use HTTPS")
+        _s3_client().head_bucket(Bucket=settings.aws_s3_bucket_name)
+
+
+def _uses_s3() -> bool:
+    if settings.is_production and (
+        settings.storage_type != "s3"
+        or not settings.s3_endpoint_url
+        or not settings.aws_s3_bucket_name
+        or not settings.aws_access_key_id
+        or not settings.aws_secret_access_key
+        or not settings.s3_endpoint_url.startswith("https://")
+    ):
+        raise RuntimeError("Production document storage requires private S3 configuration")
+    return settings.storage_type == "s3" and bool(settings.aws_s3_bucket_name)
+
+
+def _s3_key(storage_path: str) -> str:
+    prefix = f"s3://{settings.aws_s3_bucket_name}/"
+    if not storage_path.startswith(prefix):
+        raise ValueError("Document object is not in the configured bucket")
+    return storage_path[len(prefix) :]
 
 
 def _validate_file_signature(file_ext: str, content: bytes) -> None:
@@ -90,32 +149,68 @@ class DocumentService:
                 status_code=400,
                 detail=f"File type '{file_ext}' not allowed. Allowed: {', '.join(allowed_types)}",
             )
+        use_s3 = _uses_s3()
 
-        # Validate file size
-        max_size = settings.max_file_size_mb * 1024 * 1024
-        parts = []
+        # Bound memory regardless of the configured upload size. UploadFile's
+        # spooled stream is copied to a temporary path for extraction.
+        max_size_mb = settings.max_file_size_mb
+        max_size = max_size_mb * 1024 * 1024
         file_size = 0
-        while chunk := file.file.read(_READ_CHUNK_SIZE):
-            file_size += len(chunk)
-            if file_size > max_size:
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"File too large. Max size: {settings.max_file_size_mb}MB",
-                )
-            parts.append(chunk)
-        content = b"".join(parts)
-        _validate_file_signature(file_ext, content)
-
-        # Generate unique filename
         unique_filename = f"{uuid.uuid4()}.{file_ext}"
-        file_path = os.path.join(self.upload_dir, unique_filename)
-
-        # Create upload directory if it doesn't exist
         os.makedirs(self.upload_dir, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="wb", suffix=f".{file_ext}", dir=self.upload_dir, delete=False
+        ) as temporary_file:
+            file_path = temporary_file.name
+            try:
+                decoder = (
+                    codecs.getincrementaldecoder("utf-8")() if file_ext in ("txt", "md") else None
+                )
+                header = b""
+                while chunk := file.file.read(_READ_CHUNK_SIZE):
+                    file_size += len(chunk)
+                    if file_size > max_size:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"File too large. Max size: {max_size_mb}MB",
+                        )
+                    if len(header) < 8:
+                        header += chunk[: 8 - len(header)]
+                    if decoder:
+                        try:
+                            decoder.decode(chunk)
+                        except UnicodeDecodeError as exc:
+                            raise HTTPException(
+                                400, "Text uploads must use UTF-8 encoding."
+                            ) from exc
+                    temporary_file.write(chunk)
+                if decoder:
+                    try:
+                        decoder.decode(b"", final=True)
+                    except UnicodeDecodeError as exc:
+                        raise HTTPException(400, "Text uploads must use UTF-8 encoding.") from exc
+                _validate_file_signature(file_ext, header)
+            except BaseException:
+                os.unlink(file_path)
+                raise
 
-        # Save file
-        with open(file_path, "wb") as f:
-            f.write(content)
+        storage_path = file_path
+        if use_s3:
+            storage_key = f"documents/{user_id}/{unique_filename}"
+            try:
+                with open(file_path, "rb") as source:
+                    _s3_client().put_object(
+                        Bucket=settings.aws_s3_bucket_name,
+                        Key=storage_key,
+                        Body=source,
+                        ContentLength=file_size,
+                        ContentType=_MIME_TYPES[file_ext],
+                    )
+            except Exception:
+                os.unlink(file_path)
+                logger.exception("Document object upload failed")
+                raise HTTPException(503, "Document storage is temporarily unavailable.")
+            storage_path = f"s3://{settings.aws_s3_bucket_name}/{storage_key}"
 
         # Create document record
         document = Document(
@@ -131,29 +226,41 @@ class DocumentService:
             or file.content_type
             or mimetypes.guess_type(file.filename or "")[0]
             or "application/octet-stream",
-            storage_path=file_path,
+            storage_path=storage_path,
             status=DocumentStatus.PROCESSING,
         )
 
-        self.db.add(document)
-        self.db.commit()
-        self.db.refresh(document)
-
-        # Process document in background (or synchronously for simplicity)
         try:
-            self._process_document(document)
-        except Exception as e:
-            document.status = DocumentStatus.FAILED
-            document.error_message = str(e)
-            self.db.commit()
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to process document: {str(e)}",
-            )
+            try:
+                self.db.add(document)
+                self.db.commit()
+                self.db.refresh(document)
+            except Exception:
+                self.db.rollback()
+                if use_s3:
+                    try:
+                        _s3_client().delete_object(
+                            Bucket=settings.aws_s3_bucket_name,
+                            Key=_s3_key(storage_path),
+                        )
+                    except Exception:
+                        logger.exception("Could not remove orphaned document object")
+                raise
+            try:
+                self._process_document(document, file_path)
+            except Exception:
+                logger.exception("Document processing failed for document %s", document.id)
+                document.status = DocumentStatus.FAILED
+                document.error_message = "Document processing failed."
+                self.db.commit()
+                raise HTTPException(500, "The document could not be processed.")
+        finally:
+            if use_s3 and os.path.exists(file_path):
+                os.unlink(file_path)
 
         return document
 
-    def _process_document(self, document: Document) -> None:
+    def _process_document(self, document: Document, file_path: str) -> None:
         """
         Process a document: extract text, chunk, and generate embeddings.
 
@@ -161,7 +268,7 @@ class DocumentService:
             document: The document to process
         """
         # Extract text from file
-        text_content = self.chunking_service.extract_text(document.storage_path, document.file_type)
+        text_content = self.chunking_service.extract_text(file_path, document.file_type)
 
         if not text_content:
             raise ValueError("No text content could be extracted from the file")
@@ -279,14 +386,20 @@ class DocumentService:
         if not document:
             return False
 
-        # Delete associated chunks
-        self.db.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).delete()
-
-        # Delete file from disk
-        if document.storage_path and os.path.exists(document.storage_path):
+        if document.storage_path and document.storage_path.startswith("s3://"):
+            try:
+                _s3_client().delete_object(
+                    Bucket=settings.aws_s3_bucket_name,
+                    Key=_s3_key(document.storage_path),
+                )
+            except Exception:
+                logger.exception("Document object deletion failed for document %s", document.id)
+                raise HTTPException(503, "Document storage is temporarily unavailable.")
+        elif document.storage_path and os.path.exists(document.storage_path):
             os.remove(document.storage_path)
 
         # Delete document record
+        self.db.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).delete()
         self.db.delete(document)
         self.db.commit()
 

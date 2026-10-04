@@ -34,6 +34,21 @@ class UserRole(str, Enum):
     ADMIN = "admin"
 
 
+class RefreshSession(Base):
+    """Hashed refresh token; consumed atomically on rotation."""
+
+    __tablename__ = "refresh_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_uuid: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.uuid", ondelete="CASCADE"), nullable=False, index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class User(Base):
     """User model for authentication and profile management."""
 

@@ -2,8 +2,13 @@
 Tests for Telegram account linking: link codes and bot-side redemption.
 """
 
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
 import httpx
-from fastapi import FastAPI
+import pytest
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app.config import settings
@@ -86,6 +91,16 @@ class TestLinkCodes:
 
         assert link_codes.consume_link_code(code.lower()) == 7
 
+    def test_configured_redis_outage_never_falls_back_to_memory(self, monkeypatch):
+        monkeypatch.setattr(settings, "redis_url", "redis://unavailable")
+        monkeypatch.setattr(link_codes, "_get_redis", lambda: None)
+        with pytest.raises(HTTPException) as issue:
+            link_codes.create_link_code(user_id=42)
+        with pytest.raises(HTTPException) as redeem:
+            link_codes.consume_link_code("ABCDEFGH")
+        assert issue.value.status_code == redeem.value.status_code == 503
+        assert not link_codes._memory_store
+
 
 class TestBotLinking:
     """Tests for bot-side link code redemption."""
@@ -124,3 +139,28 @@ class TestBotLinking:
         linked = telegram_bot.try_link_with_code(telegram_user, "BADCODE1", db_session)
 
         assert linked is False
+
+
+def test_bot_reports_link_storage_outage(monkeypatch):
+    database = MagicMock()
+    monkeypatch.setattr(telegram_bot, "get_db", lambda: database)
+    monkeypatch.setattr(
+        telegram_bot,
+        "get_or_create_telegram_user",
+        lambda **_kwargs: SimpleNamespace(language_code="en"),
+    )
+
+    def unavailable(*_args):
+        raise HTTPException(503, "Unavailable")
+
+    monkeypatch.setattr(telegram_bot, "try_link_with_code", unavailable)
+    reply = AsyncMock()
+    update = SimpleNamespace(
+        effective_user=SimpleNamespace(
+            id=1, username=None, first_name=None, last_name=None, language_code="en"
+        ),
+        message=SimpleNamespace(reply_text=reply),
+    )
+    asyncio.run(telegram_bot.cmd_start(update, SimpleNamespace(args=["ABCDEFGH"])))
+    assert "temporarily unavailable" in reply.await_args.args[0]
+    database.close.assert_called_once()

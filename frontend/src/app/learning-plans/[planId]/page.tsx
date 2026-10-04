@@ -25,10 +25,10 @@ import {
   Skeleton,
   StatCard,
 } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, type LearningPlanDay, type LearningPlanDetail } from '@/lib/api';
 
 /** Fields may arrive as JSON strings or arrays — normalize defensively. */
-function parseJsonArray(value: unknown): any[] {
+function parseJsonArray(value: unknown): unknown[] {
   if (Array.isArray(value)) return value;
   if (typeof value === 'string' && value.trim()) {
     try {
@@ -39,6 +39,17 @@ function parseJsonArray(value: unknown): any[] {
     }
   }
   return [];
+}
+
+function describeSection(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return String(value);
+  const section = value as Record<string, unknown>;
+  const title = [section.title, section.section, section.document_title]
+    .find((part) => typeof part === 'string');
+  const label = typeof title === 'string' ? title : JSON.stringify(section);
+  return typeof section.pages === 'string' || typeof section.pages === 'number'
+    ? `${label} — pages ${section.pages}` : label;
 }
 
 function formatDate(value?: string | null) {
@@ -53,8 +64,8 @@ export default function LearningPlanDetailPage() {
   const params = useParams<{ planId: string }>();
   const planId = Number(params?.planId);
 
-  const [plan, setPlan] = useState<any | null>(null);
-  const [days, setDays] = useState<any[]>([]);
+  const [plan, setPlan] = useState<LearningPlanDetail | null>(null);
+  const [days, setDays] = useState<LearningPlanDay[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [completingDay, setCompletingDay] = useState<number | null>(null);
@@ -72,7 +83,7 @@ export default function LearningPlanDetailPage() {
         api.getLearningPlanDays(planId),
       ]);
       setPlan(planData);
-      setDays(Array.isArray(daysData) ? daysData : []);
+      setDays(daysData);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load this learning plan.');
@@ -254,8 +265,11 @@ export default function LearningPlanDetailPage() {
               const isCompleted = !!day?.is_completed;
               const isCurrent = currentDayNumber != null && dayNumber === currentDayNumber;
               const isLocked = !isCompleted && !isCurrent;
-              const activities = parseJsonArray(day?.activities);
-              const sections = parseJsonArray(day?.document_sections);
+              const activities = day.activities ?? [];
+              const sectionValue = day.document_sections && typeof day.document_sections === 'object' &&
+                !Array.isArray(day.document_sections) && 'sections' in day.document_sections
+                ? day.document_sections.sections : day.document_sections;
+              const sections = parseJsonArray(sectionValue);
               const scheduled = formatDate(day?.scheduled_date);
               const busy = completingDay === dayNumber;
 
@@ -316,7 +330,7 @@ export default function LearningPlanDetailPage() {
 
                     {activities.length > 0 && (
                       <ul className="mt-3 space-y-2">
-                        {activities.map((activity: any, i: number) => (
+                        {activities.map((activity, i) => (
                           <li key={i} className="flex items-start gap-2 text-sm">
                             {activity?.type && (
                               <Badge tone="default">
@@ -326,7 +340,7 @@ export default function LearningPlanDetailPage() {
                               </Badge>
                             )}
                             <span className="min-w-0 flex-1 text-muted-foreground">
-                              {activity?.description || activity?.title || ''}
+                              {activity.description}
                               {activity?.duration ? ` (${activity.duration} min)` : ''}
                             </span>
                           </li>
@@ -341,18 +355,8 @@ export default function LearningPlanDetailPage() {
                           Reading
                         </p>
                         <ul className="space-y-1 text-xs text-muted-foreground">
-                          {sections.map((section: any, i: number) => (
-                            <li key={i} className="truncate">
-                              {typeof section === 'string'
-                                ? section
-                                : section?.title ||
-                                  section?.section ||
-                                  section?.document_title ||
-                                  JSON.stringify(section)}
-                              {typeof section === 'object' && section?.pages
-                                ? ` — pages ${section.pages}`
-                                : ''}
-                            </li>
+                          {sections.map((section, i) => (
+                            <li key={i} className="truncate">{describeSection(section)}</li>
                           ))}
                         </ul>
                       </div>

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 
 from app.models.user import User
-from app.models.workspace import WorkspaceRole, WorkspaceVisibility
+from app.models.workspace import WorkspaceVisibility
 from app.routes.workspaces import _service, router
 from app.services.auth import get_current_user_required
 from app.services.workspace import WorkspaceService
@@ -54,26 +54,18 @@ def test_discussion_lifecycle_and_privacy(hub, test_user):
     assert question["created_at"].endswith("Z")
     assert "email" not in question and "author_id" not in question
     peer = client(member)
-    assert peer.post(path, json={"body": "Unauthorized topic"}).status_code == 403
+    peer_topic = peer.post(path, json={"body": "Student topic", "kind": "topic"})
+    assert peer_topic.status_code == 201
+    assert peer_topic.json()["can_manage"]
     reply = peer.post(path, json={"body": "Use a held-out sample.", "parent_id": question["id"]})
     assert reply.status_code == 201
-    service.set_member_role(ws.id, member.id, WorkspaceRole.ADMIN)
-    admin_topic = peer.post(path, json={"body": "Admin topic", "kind": "topic"})
-    assert admin_topic.status_code == 201
-    service.set_member_role(ws.id, member.id, WorkspaceRole.MEMBER)
     assert (
         next(post for post in peer.get(path).json() if post["id"] == question["id"])["can_manage"]
         is False
     )
-    assert (
-        next(post for post in peer.get(path).json() if post["id"] == admin_topic.json()["id"])[
-            "can_manage"
-        ]
-        is False
-    )
     assert peer.patch(f'{path}/{question["id"]}', json={"resolved": True}).status_code == 403
     assert peer.delete(f'{path}/{question["id"]}').status_code == 403
-    assert peer.delete(f'{path}/{admin_topic.json()["id"]}').status_code == 403
+    assert peer.delete(f'{path}/{peer_topic.json()["id"]}').status_code == 204
     stranger = client(outsider)
     assert stranger.get(path).status_code == 404
     assert stranger.post(path, json={"body": "Intrusion"}).status_code == 404
@@ -86,7 +78,6 @@ def test_discussion_lifecycle_and_privacy(hub, test_user):
         == "Use a held-out sample."
     )
     assert owner.delete(f'{path}/{question["id"]}').status_code == 204
-    assert owner.delete(f'{path}/{admin_topic.json()["id"]}').status_code == 204
     assert owner.get(path).json() == []
     assert owner.get(path, params={"parent_id": question["id"]}).status_code == 404
 

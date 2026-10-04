@@ -15,7 +15,7 @@ from .quiz import (
     QuizQuestion,
 )
 from .telegram import TelegramReminder, TelegramStreak, TelegramUser
-from .user import User, UserRole
+from .user import RefreshSession, User, UserRole
 from .workspace import (
     Workspace,
     WorkspaceMember,
@@ -27,6 +27,7 @@ __all__ = [
     # User models
     "User",
     "UserRole",
+    "RefreshSession",
     # Document models
     "Document",
     "DocumentChunk",

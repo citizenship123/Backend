@@ -14,15 +14,17 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-# Captured at import time, before conftest's block_external_ai_calls patches it.
-# TestClient is built on httpx.Client, so SSE endpoint tests need the real send.
-_REAL_CLIENT_SEND = httpx.Client.send
-
+from app.ai import client as ai_client
 from app.database import get_db
 from app.models.conversation import Conversation, Message
+from app.routes.chat import ChatRequest
 from app.routes.chat import router as chat_router
 from app.services.auth import get_current_user_required
 from app.services.rag import RAGService, get_rag_service
+
+# Captured at import time, before conftest's block_external_ai_calls patches it.
+# TestClient is built on httpx.Client, so SSE endpoint tests need the real send.
+_REAL_CLIENT_SEND = httpx.Client.send
 
 
 def collect_events(agen):
@@ -32,6 +34,32 @@ def collect_events(agen):
         return [event async for event in agen]
 
     return asyncio.run(_collect())
+
+
+def test_chat_request_bounds_untrusted_input():
+    for payload in (
+        {"query": ""},
+        {"query": "x" * 8001},
+        {"query": "hello", "document_ids": list(range(1, 52))},
+        {"query": "hello", "document_ids": [-1]},
+        {"query": "hello", "language": "unexpected"},
+    ):
+        with pytest.raises(ValueError):
+            ChatRequest(**payload)
+
+
+def test_llm_call_log_excludes_prompt_response_and_error_text(monkeypatch):
+    entries = []
+    monkeypatch.setattr(ai_client._llm_log, "info", entries.append)
+    ai_client._log_call(
+        {"model": "test", "messages": [{"content": "private prompt"}]},
+        12,
+        error="ConnectError",
+    )
+    assert len(entries) == 1
+    assert "private prompt" not in entries[0]
+    assert "messages" not in entries[0]
+    assert "response" not in entries[0]
 
 
 class TestRAGServiceChatStream:
@@ -192,3 +220,18 @@ class TestChatStreamEndpoint:
             json={"query": "hello", "conversation_id": 999999},
         )
         assert response.status_code == 404
+
+    def test_stream_error_does_not_expose_exception(self, client, db_session, monkeypatch):
+        class FailingRAG:
+            async def chat_stream(self, **kwargs):
+                raise RuntimeError("provider secret and private file path")
+                yield  # pragma: no cover
+
+        client.app.dependency_overrides[get_rag_service] = lambda: FailingRAG()
+        # The route rolls back on failure; keep the fixture's outer test
+        # transaction intact so this test exercises only the SSE payload.
+        monkeypatch.setattr(db_session, "rollback", lambda: None)
+        response = client.post("/chat/stream", json={"query": "hello"})
+        event = self.parse_sse(response.text)[-1]
+        assert event["type"] == "error"
+        assert "provider secret" not in event["detail"]

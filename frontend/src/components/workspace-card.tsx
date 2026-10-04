@@ -12,7 +12,7 @@ export function WorkspaceCard({ workspace }: { workspace: Workspace }) {
 
   return (
     <Link href={`/workspaces/${workspace.id}`} className="group block h-full">
-      <Card className="h-full p-5 transition-all group-hover:-translate-y-1 group-hover:border-primary/30 group-hover:shadow-md">
+      <Card className="flex h-full flex-col p-5 transition-colors group-hover:border-primary/40 group-hover:bg-accent/25">
         <div className="mb-2 flex items-start justify-between gap-2">
           <h3 className="min-w-0 flex-1 text-base font-semibold leading-snug transition-colors group-hover:text-primary">
             {workspace.name}

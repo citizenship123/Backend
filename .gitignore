@@ -10,11 +10,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
-# The Python "lib/" rule above must not swallow the frontend's TS source lib.
-!frontend/src/lib/
-!frontend/src/lib/**
 parts/
 sdist/
 var/

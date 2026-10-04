@@ -1,15 +1,19 @@
 """Regression tests for authentication security boundaries."""
 
+from datetime import timedelta
+
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
 
 from app.config import Settings, settings
-from app.routes.auth import _auth_attempts
+from app.database import get_db
+from app.routes.auth import _auth_attempts, logout, refresh_token
 from app.routes.quiz import BatchAnswerRequest
 from app.schemas.auth import (
     ChangePassword,
     PasswordResetConfirm,
+    RefreshRequest,
     TokenResponse,
     UserCreate,
 )
@@ -43,6 +47,58 @@ def test_refresh_token_is_not_serialized_to_javascript(test_user):
         }
     )
     assert "refresh_token" not in payload.model_dump()
+
+
+def test_mobile_tokens_refresh_and_browser_cannot_read_them(db_session, test_user):
+    from main import app
+
+    service = AuthService(db_session)
+    test_user.hashed_password = service.hash_password("mobile-password")
+    db_session.commit()
+    app.dependency_overrides[get_auth_service] = lambda: service
+    _auth_attempts.clear()
+    try:
+        client = TestClient(app)
+        path = "/api/v1/auth/mobile/login"
+        credentials = {"email": test_user.email, "password": "mobile-password"}
+        assert (
+            client.post(
+                path, json=credentials, headers={"Origin": "https://example.com"}
+            ).status_code
+            == 403
+        )
+        signed_in = client.post(path, json=credentials)
+        assert signed_in.status_code == 200
+        tokens = signed_in.json()
+        assert tokens["access_token"] and tokens["refresh_token"]
+        registered = client.post(
+            "/api/v1/auth/mobile/register",
+            json={"email": "new-mobile@example.com", "password": "mobile-password"},
+        )
+        assert registered.status_code == 201
+        assert registered.json()["refresh_token"]
+        rotated = client.post(
+            "/api/v1/auth/mobile/refresh", json={"refresh_token": tokens["refresh_token"]}
+        )
+        assert rotated.status_code == 200
+        assert rotated.json()["access_token"]
+        assert (
+            client.post(
+                "/api/v1/auth/mobile/refresh", json={"refresh_token": tokens["refresh_token"]}
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/api/v1/auth/mobile/refresh",
+                json={"refresh_token": tokens["refresh_token"]},
+                headers={"Origin": "https://example.com"},
+            ).status_code
+            == 403
+        )
+    finally:
+        app.dependency_overrides.pop(get_auth_service, None)
+        _auth_attempts.clear()
 
 
 def test_quiz_questions_do_not_expose_answers(test_quiz):
@@ -92,7 +148,7 @@ def test_batch_answers_are_bounded_and_validated():
         BatchAnswerRequest(answers=[{"question_id": 1, "answer": "A"}] * 21)
 
 
-def test_login_attempts_are_limited_per_forwarded_client(monkeypatch):
+def test_login_attempts_ignore_spoofed_forwarded_client(monkeypatch):
     from main import app
 
     class InvalidLogin:
@@ -118,8 +174,89 @@ def test_login_attempts_are_limited_per_forwarded_client(monkeypatch):
             client.post(
                 "/api/v1/auth/login", json=payload, headers={"X-Forwarded-For": "198.51.100.2"}
             ).status_code
-            == 401
+            == 429
         )
     finally:
         app.dependency_overrides.pop(get_auth_service, None)
         _auth_attempts.clear()
+
+
+def test_refresh_is_one_use_and_logout_revokes_all_sessions(db_session, test_user):
+    service = AuthService(db_session)
+    claims = {"sub": test_user.uuid, "v": test_user.auth_version}
+    first_access = service.create_access_token(claims)
+    first_refresh = service.create_refresh_token(claims)
+    another_refresh = service.create_refresh_token(claims)
+
+    rotated = refresh_token(
+        Response(), req=RefreshRequest(refresh_token=first_refresh), auth_service=service
+    )
+    with pytest.raises(HTTPException) as replay:
+        refresh_token(
+            Response(), req=RefreshRequest(refresh_token=first_refresh), auth_service=service
+        )
+    assert replay.value.status_code == 401
+
+    cookie_rotated = refresh_token(
+        Response(), req=None, refresh_cookie=another_refresh, auth_service=service
+    )
+
+    # Native logout still revokes the session after its access token expires.
+    logout(
+        Response(),
+        req=RefreshRequest(refresh_token=cookie_rotated["refresh_token"]),
+        refresh_cookie=None,
+        current_user=None,
+        auth_service=service,
+    )
+    assert service.get_current_user(first_access) is None
+    assert service.get_current_user(rotated["access_token"]) is None
+    for token in (rotated["refresh_token"], cookie_rotated["refresh_token"]):
+        with pytest.raises(HTTPException) as revoked:
+            refresh_token(Response(), req=RefreshRequest(refresh_token=token), auth_service=service)
+        assert revoked.value.status_code == 401
+
+
+def test_logout_rejects_unregistered_refresh_token(db_session, test_user):
+    service = AuthService(db_session)
+    rogue = service.create_access_token(
+        {"sub": test_user.uuid, "v": test_user.auth_version}, token_type="refresh"
+    )
+    with pytest.raises(HTTPException) as rejected:
+        logout(
+            Response(),
+            req=RefreshRequest(refresh_token=rogue),
+            refresh_cookie=None,
+            current_user=None,
+            auth_service=service,
+        )
+    assert rejected.value.status_code == 401
+
+
+def test_logout_accepts_refresh_when_access_expired(db_session, test_user):
+    from main import app
+
+    service = AuthService(db_session)
+    claims = {"sub": test_user.uuid, "v": test_user.auth_version}
+    expired_access = service.create_access_token(claims, expires_delta=timedelta(seconds=-1))
+    stored_refresh = service.create_refresh_token(claims)
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_auth_service] = lambda: service
+    try:
+        response = TestClient(app).post(
+            "/api/v1/auth/logout",
+            json={"refresh_token": stored_refresh},
+            headers={"Authorization": f"Bearer {expired_access}"},
+        )
+        assert response.status_code == 200
+        assert service.get_user_for_refresh_token(stored_refresh) is None
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_auth_service, None)
+
+
+def test_refresh_rejects_malformed_json_body():
+    from main import app
+
+    client = TestClient(app)
+    assert client.post("/api/v1/auth/refresh", json=["invalid"]).status_code == 422

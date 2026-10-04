@@ -64,6 +64,20 @@ class TokenResponse(BaseModel):
     user: UserResponse
 
 
+class MobileTokenResponse(TokenResponse):
+    """Native clients store this credential in the device keychain/keystore."""
+
+    refresh_token: str
+
+
+class MobileRefreshRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=1)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: Optional[str] = Field(default=None, min_length=1)
+
+
 class GoogleAuthResponse(BaseModel):
     """Schema for Google OAuth response."""
 

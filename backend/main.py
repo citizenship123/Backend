@@ -28,6 +28,7 @@ from app.routes import (
     telegram_router,
     workspaces_router,
 )
+from app.services.document import validate_document_storage
 from app.services.telegram_bot import reminder_scheduler, telegram_bot
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     reminder_task = None
 
     # Startup
+    validate_document_storage()
     if settings.is_development:
         create_tables()
     else:
