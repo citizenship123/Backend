@@ -6,8 +6,6 @@ if it has been shared into a workspace you belong to. Nothing else.
 """
 
 import pytest
-from fastapi import HTTPException
-
 from app.models.document import Document, DocumentStatus
 from app.models.user import User
 from app.models.workspace import (
@@ -22,6 +20,7 @@ from app.services.access import (
     readable_documents,
 )
 from app.services.workspace import WorkspaceService
+from fastapi import HTTPException
 
 
 @pytest.fixture

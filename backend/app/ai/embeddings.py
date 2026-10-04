@@ -43,15 +43,26 @@ class EmbeddingService:
         global _api_auth_failed
         if (
             isinstance(error, httpx.HTTPStatusError)
-            and error.response.status_code in (400, 401, 403)
+            and error.response.status_code in (401, 403)
             and not _api_auth_failed
         ):
             _api_auth_failed = True
             logger.warning(
                 "Embedding API rejected the request (%s) — check your API key. "
-                "Falling back to hash-based embeddings until restart.",
+                "Disabling semantic embeddings until restart.",
                 error.response.status_code,
             )
+
+    def embed_query_or_none(self, text: str) -> Optional[List[float]]:
+        """Return a real vector or None; hash vectors must not rank real vectors."""
+        if not self._api_usable():
+            return None
+        try:
+            return self._call_embedding_api(text)
+        except Exception as error:
+            self._record_api_failure(error)
+            logger.warning("Query embedding unavailable: %s", type(error).__name__)
+            return None
 
     def _fallback_embedding(self, text: str) -> List[float]:
         """

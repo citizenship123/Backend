@@ -74,62 +74,64 @@ export default function DiscoverPage() {
         <Link href="/workspaces">
           <SecondaryButton>
             <ArrowLeft className="h-4 w-4" />
-            <span className="hidden sm:inline">{t('discover.myWorkspaces')}</span>
+            <span>{t('discover.myWorkspaces')}</span>
           </SecondaryButton>
         </Link>
       }
     >
-      <div className="space-y-6">
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('discover.intro')}</p>
+      <div className="mx-auto max-w-7xl space-y-6">
+        <section className="rounded-3xl border border-primary/15 bg-gradient-to-br from-primary/10 via-card to-card p-5 shadow-sm sm:p-8">
+          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">{t('discover.intro')}</p>
 
-        <form onSubmit={submitSearch} className="flex flex-wrap gap-2">
-          <div className="relative min-w-0 flex-1 sm:max-w-sm">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden
-            />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('discover.searchPlaceholder')}
-              aria-label={t('discover.searchLabel')}
-              className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-primary/40"
-            />
-          </div>
-          <PrimaryButton type="submit">{t('action.search')}</PrimaryButton>
-        </form>
+          <form onSubmit={submitSearch} className="mt-5 flex flex-col gap-2 sm:max-w-2xl sm:flex-row">
+            <div className="relative min-w-0 flex-1">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('discover.searchPlaceholder')}
+                aria-label={t('discover.searchLabel')}
+                className="h-11 w-full rounded-xl border bg-background pl-10 pr-3 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+            <PrimaryButton type="submit" className="min-h-11">{t('action.search')}</PrimaryButton>
+          </form>
 
-        {subjects.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              aria-pressed={activeSubject === null}
-              onClick={() => { setActiveSubject(null); setPage(0); }}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                activeSubject === null
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {t('discover.allFields')}
-            </button>
-            {subjects.map(({ subject, workspaces: count }) => (
+          {subjects.length > 0 && (
+            <div className="mt-5 flex flex-wrap gap-2">
               <button
-                key={subject}
                 type="button"
-                aria-pressed={activeSubject === subject}
-                onClick={() => { setActiveSubject(subject); setPage(0); }}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                  activeSubject === subject
+                aria-pressed={activeSubject === null}
+                onClick={() => { setActiveSubject(null); setPage(0); }}
+                className={`min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                  activeSubject === null
                     ? 'bg-primary text-primary-foreground'
                     : 'bg-muted text-muted-foreground hover:text-foreground'
                 }`}
               >
-                {subject} ({count})
+                {t('discover.allFields')}
               </button>
-            ))}
-          </div>
-        )}
+              {subjects.map(({ subject, workspaces: count }) => (
+                <button
+                  key={subject}
+                  type="button"
+                  aria-pressed={activeSubject === subject}
+                  onClick={() => { setActiveSubject(subject); setPage(0); }}
+                  className={`min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                    activeSubject === subject
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-muted text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {subject} ({count})
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
 
         {error && (
           <Card className="border-red-500/30 p-4">

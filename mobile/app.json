@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "Ilm AI",
+    "slug": "ilm-ai",
+    "version": "1.0.0",
+    "scheme": "ilmai",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "uz.ilmai.app"
+    },
+    "android": {
+      "package": "uz.ilmai.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#F8F9FF",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-secure-store"
+    ]
+  }
+}

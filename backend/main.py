@@ -10,12 +10,6 @@ import logging
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from fastapi import FastAPI, Request, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
-from sqlalchemy import text
-
 from app.config import settings
 from app.database import Base, engine, get_db
 from app.routes import (
@@ -28,7 +22,13 @@ from app.routes import (
     telegram_router,
     workspaces_router,
 )
+from app.services.document import validate_document_storage
 from app.services.telegram_bot import reminder_scheduler, telegram_bot
+from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +66,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     reminder_task = None
 
     # Startup
+    validate_document_storage()
     if settings.is_development:
         create_tables()
     else:

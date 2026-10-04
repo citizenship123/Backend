@@ -13,8 +13,8 @@ Endpoints:
 - GET /quizzes/attempts/{attempt_id} - Get attempt details
 - POST /quizzes/attempts/{attempt_id}/answers - Submit an answer
 - GET /quizzes/history - Get user's quiz history
-- POST /quizzes/adaptive/start - Disabled until session questions persist
-- POST /quizzes/adaptive/{session_id}/answer - Disabled with the session API
+- POST /quizzes/adaptive/start - Explicitly unavailable until sessions persist
+- POST /quizzes/adaptive/{session_id}/answer - Explicitly unavailable
 """
 
 import logging
@@ -347,7 +347,7 @@ async def get_quiz_history(
 
 @router.post("/adaptive/start")
 async def start_adaptive_quiz(_user: User = Depends(get_current_user_required)):
-    """The former endpoint never persisted its first question; reject safely."""
+    """Adaptive sessions are unavailable until questions and state persist."""
     raise HTTPException(status_code=501, detail="Adaptive quiz sessions are unavailable.")
 
 

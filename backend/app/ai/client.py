@@ -19,7 +19,7 @@ from ..config import settings
 
 logger = logging.getLogger(__name__)
 
-# Dedicated JSONL log of every LLM call: prompt, response, latency, tokens.
+# Dedicated JSONL log of call metadata only. User prompts and answers are private.
 _llm_log = logging.getLogger("ilm_ai.llm_calls")
 if not _llm_log.handlers:
     _llm_log.setLevel(logging.INFO)
@@ -40,11 +40,10 @@ def _log_call(
     payload: Dict[str, Any],
     latency_ms: int,
     *,
-    content: Optional[str] = None,
     usage: Optional[Dict[str, Any]] = None,
     error: Optional[str] = None,
 ) -> None:
-    """Record one LLM call (prompt, response, latency, token counts)."""
+    """Record operational metadata without user or provider message bodies."""
     usage = usage or {}
     record = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -55,14 +54,12 @@ def _log_call(
         "prompt_tokens": usage.get("prompt_tokens"),
         "completion_tokens": usage.get("completion_tokens"),
         "total_tokens": usage.get("total_tokens"),
-        "messages": payload.get("messages"),
-        "response": content,
-        "error": error,
+        "error_type": error,
     }
     try:
         _llm_log.info(json.dumps(record, ensure_ascii=False, default=str))
-    except Exception:  # logging must never break the call path
-        pass
+    except (OSError, TypeError, ValueError):  # logging must never break the call path
+        logger.exception("Could not write LLM call metadata")
     logger.info(
         "llm_call model=%s latency_ms=%s total_tokens=%s error=%s",
         payload.get("model"),
@@ -117,17 +114,17 @@ def chat_completion(
             response.raise_for_status()
             data = response.json()
     except httpx.HTTPError as e:
-        _log_call(payload, round((time.perf_counter() - started) * 1000), error=str(e))
+        _log_call(payload, round((time.perf_counter() - started) * 1000), error=type(e).__name__)
         raise
     latency_ms = round((time.perf_counter() - started) * 1000)
 
     try:
         content = data["choices"][0]["message"].get("content")
     except (KeyError, IndexError) as e:
-        _log_call(payload, latency_ms, usage=data.get("usage"), error=f"malformed: {e}")
+        _log_call(payload, latency_ms, usage=data.get("usage"), error="MalformedResponse")
         raise AIClientError(f"Malformed AI response: {e}") from e
 
-    _log_call(payload, latency_ms, content=content, usage=data.get("usage"))
+    _log_call(payload, latency_ms, usage=data.get("usage"))
 
     if not content:
         # Thinking models can burn the whole token budget on reasoning
@@ -167,7 +164,7 @@ def chat_completion_with_usage(
             response.raise_for_status()
             data = response.json()
     except httpx.HTTPError as e:
-        _log_call(payload, round((time.perf_counter() - started) * 1000), error=str(e))
+        _log_call(payload, round((time.perf_counter() - started) * 1000), error=type(e).__name__)
         raise
     latency_ms = round((time.perf_counter() - started) * 1000)
 
@@ -175,10 +172,10 @@ def chat_completion_with_usage(
     try:
         content = data["choices"][0]["message"].get("content")
     except (KeyError, IndexError) as e:
-        _log_call(payload, latency_ms, usage=usage, error=f"malformed: {e}")
+        _log_call(payload, latency_ms, usage=usage, error="MalformedResponse")
         raise AIClientError(f"Malformed AI response: {e}") from e
 
-    _log_call(payload, latency_ms, content=content, usage=usage)
+    _log_call(payload, latency_ms, usage=usage)
 
     if not content:
         raise AIClientError("AI returned empty content (token budget may be too small)")
@@ -213,7 +210,6 @@ async def stream_chat_completion(
     }
 
     started = time.perf_counter()
-    answer = ""
     total_tokens = 0
     try:
         async with httpx.AsyncClient() as client:
@@ -242,16 +238,14 @@ async def stream_chat_completion(
                         continue
                     delta = (choices[0].get("delta") or {}).get("content")
                     if delta:
-                        answer += delta
                         yield {"type": "delta", "text": delta}
     except httpx.HTTPError as e:
-        _log_call(payload, round((time.perf_counter() - started) * 1000), error=str(e))
+        _log_call(payload, round((time.perf_counter() - started) * 1000), error=type(e).__name__)
         raise
 
     _log_call(
         payload,
         round((time.perf_counter() - started) * 1000),
-        content=answer,
         usage={"total_tokens": total_tokens},
     )
     yield {"type": "usage", "total_tokens": total_tokens}

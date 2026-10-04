@@ -22,7 +22,6 @@ Revises: c3e4f5a6b7d8
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-
 from alembic import op
 
 # revision identifiers, used by Alembic.

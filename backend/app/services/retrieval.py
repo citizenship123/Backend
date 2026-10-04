@@ -2,17 +2,18 @@
 Advanced retrieval service with multi-stage filtering and optimization.
 """
 
+import heapq
 import json
+import math
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 from fastapi import Depends
-from sqlalchemy import and_, func, text
+from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
 from ..ai import EmbeddingService, get_embedding_service
-from ..config import settings
 from ..database import get_db
 from ..models.document import Document, DocumentChunk, DocumentStatus
 from .access import readable_documents
@@ -101,8 +102,11 @@ class RetrievalService:
 
         # Stage 1: Generate query embedding
         embed_start = time.time()
-        query_embedding = self.embedding_service.generate_embedding(query)
+        query_embedding = self.embedding_service.embed_query_or_none(query)
         metrics.embedding_time_ms = (time.time() - embed_start) * 1000
+        if query_embedding is None:
+            metrics.retrieval_time_ms = (time.time() - start_time) * 1000
+            return [], metrics
 
         # Stage 2: Vector search
         candidates = self._vector_search(
@@ -145,16 +149,12 @@ class RetrievalService:
         document_ids: Optional[List[int]] = None,
         min_similarity: float = 0.3,
     ) -> List[RetrievalResult]:
-        """Perform vector similarity search using pgvector."""
-
-        # Convert embedding to string format for pgvector
-        embedding_str = "[" + ",".join(map(str, query_embedding)) + "]"
+        """Stream JSON vectors, keeping the best 2*k in O(N*d + N*log k) time."""
 
         # Build base query
         query = (
             self.db.query(
                 DocumentChunk,
-                (1 - DocumentChunk.embedding.cosine_distance(query_embedding)).label("similarity"),
                 Document.title.label("document_title"),
                 Document.language.label("document_language"),
             )
@@ -172,16 +172,24 @@ class RetrievalService:
         if document_ids:
             query = query.filter(DocumentChunk.document_id.in_(document_ids))
 
-        # Order by similarity and limit
-        query = query.order_by(DocumentChunk.embedding.cosine_distance(query_embedding)).limit(
-            k * 2
-        )  # Get more for filtering
+        query_norm = math.sqrt(sum(value * value for value in query_embedding))
+        if not math.isfinite(query_norm) or query_norm == 0:
+            return []
 
-        results = query.all()
-
-        # Filter by similarity threshold and convert to RetrievalResult
-        retrieval_results = []
-        for chunk, similarity, doc_title, doc_language in results:
+        limit = max(k * 2, 1)
+        best: List[Tuple[float, int, RetrievalResult]] = []
+        for chunk, doc_title, doc_language in query.yield_per(200):
+            vector = chunk.embedding
+            if not vector or len(vector) != len(query_embedding):
+                continue
+            vector_norm = math.sqrt(sum(value * value for value in vector))
+            if not math.isfinite(vector_norm) or vector_norm == 0:
+                continue
+            similarity = sum(a * b for a, b in zip(query_embedding, vector)) / (
+                query_norm * vector_norm
+            )
+            if not math.isfinite(similarity):
+                continue
             if similarity >= min_similarity:
                 metadata = {}
                 if doc_title:
@@ -197,9 +205,13 @@ class RetrievalService:
                     section_title=chunk.section_title,
                     language=doc_language or "en",
                 )
-                retrieval_results.append(result)
+                ranked = (similarity, chunk.id, result)
+                if len(best) < limit:
+                    heapq.heappush(best, ranked)
+                elif ranked[:2] > best[0][:2]:
+                    heapq.heapreplace(best, ranked)
 
-        return retrieval_results
+        return [entry[2] for entry in sorted(best, reverse=True)]
 
     def _filter_by_metadata(
         self,
@@ -261,14 +273,13 @@ class RetrievalService:
         if not candidates:
             return []
 
-        # Generate embeddings for candidates (cache these in production)
-        candidate_embeddings = []
-        for candidate in candidates:
-            emb = self.embedding_service.generate_embedding(candidate.content)
-            candidate_embeddings.append(emb)
-
-        # Query embedding
-        query_embedding = self.embedding_service.generate_embedding(query)
+        vectors = self.embedding_service.embed_texts_or_none(
+            [candidate.content for candidate in candidates] + [query]
+        )
+        if any(vector is None for vector in vectors):
+            return candidates[:k]
+        candidate_embeddings = cast(List[List[float]], vectors[:-1])
+        query_embedding = cast(List[float], vectors[-1])
 
         # MMR algorithm
         selected = []
