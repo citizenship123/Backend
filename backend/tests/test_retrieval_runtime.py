@@ -3,6 +3,7 @@
 import json
 
 import httpx
+
 from app.ai import embeddings as embedding_module
 from app.ai.embeddings import EmbeddingService
 from app.models.document import DocumentChunk

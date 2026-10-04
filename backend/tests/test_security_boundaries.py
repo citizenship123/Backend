@@ -3,6 +3,9 @@
 from datetime import timedelta
 
 import pytest
+from fastapi import HTTPException, Response
+from fastapi.testclient import TestClient
+
 from app.config import Settings, settings
 from app.database import get_db
 from app.routes.auth import _auth_attempts, logout, refresh_token
@@ -16,8 +19,6 @@ from app.schemas.auth import (
 )
 from app.schemas.quiz import QuizResponse
 from app.services.auth import AuthService, get_auth_service
-from fastapi import HTTPException, Response
-from fastapi.testclient import TestClient
 
 
 def test_access_token_cannot_be_used_as_refresh_token(db_session, test_user):

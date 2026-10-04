@@ -6,6 +6,9 @@ import os
 import zipfile
 
 import pytest
+from fastapi import HTTPException, UploadFile
+from fastapi.responses import FileResponse
+
 from app.config import settings
 from app.routes.documents import get_document_file
 from app.services.chunking import ChunkingService, SemanticChunker
@@ -14,8 +17,6 @@ from app.services.document import (
     _validate_file_signature,
     validate_document_storage,
 )
-from fastapi import HTTPException, UploadFile
-from fastapi.responses import FileResponse
 
 
 class FakeS3:

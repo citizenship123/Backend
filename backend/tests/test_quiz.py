@@ -14,6 +14,10 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
 from app.config import settings
 from app.database import Base, get_db
 from app.models.document import Document, DocumentChunk, DocumentStatus
@@ -28,9 +32,6 @@ from app.models.quiz import (
 from app.models.user import User
 from app.schemas.quiz import QuizGenerateRequest
 from app.services.quiz import GeneratedQuestion, QuizGenerationContext, QuizService
-from fastapi import HTTPException
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 # === Test Fixtures ===
 
