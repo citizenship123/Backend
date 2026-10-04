@@ -24,6 +24,7 @@ import {
 import { useI18n } from '@/components/i18n-provider';
 import { WorkspaceCard } from '@/components/workspace-card';
 import { api, Workspace, WorkspaceVisibility } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 export default function WorkspacesPage() {
   const { t } = useI18n();
@@ -48,7 +49,7 @@ export default function WorkspacesPage() {
       setWorkspaces(await api.listWorkspaces());
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('ws.loadFailed'));
+      setError(errorMessage(err, t('ws.loadFailed')));
     } finally {
       setLoading(false);
     }
@@ -72,7 +73,7 @@ export default function WorkspacesPage() {
       });
       router.push(`/workspaces/${created.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('ws.create.failed'));
+      setError(errorMessage(err, t('ws.create.failed')));
       setCreating(false);
     }
   };
@@ -86,7 +87,7 @@ export default function WorkspacesPage() {
       const joined = await api.joinWorkspaceWithCode(joinCode.trim());
       router.push(`/workspaces/${joined.id}`);
     } catch (err) {
-      setJoinError(err instanceof Error ? err.message : t('ws.join.failed'));
+      setJoinError(errorMessage(err, t('ws.join.failed')));
       setJoining(false);
     }
   };

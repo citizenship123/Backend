@@ -13,7 +13,6 @@ Features:
 import hashlib
 import json
 import logging
-import random
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -21,7 +20,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import httpx
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import and_, desc, func, or_
+from sqlalchemy import desc, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -37,9 +36,8 @@ from ..models.quiz import (
     QuizDifficulty,
     QuizQuestion,
 )
-from ..models.user import User
 from .access import readable_documents
-from .citations import Citation, CitationManager, citation_manager
+from .citations import Citation, format_citations_for_prompt
 from .retrieval import RetrievalService, get_retrieval_service
 
 logger = logging.getLogger(__name__)
@@ -103,8 +101,6 @@ class QuizService:
         self.model = settings.ai_chat_model
         self.api_key = settings.ai_api_key
         self.api_base = settings.ai_api_base
-
-        self.citation_manager = citation_manager
 
         # Difficulty scaling parameters
         self.difficulty_scores = {
@@ -509,9 +505,7 @@ class QuizService:
         - Source citations
         """
         # Format chunks with citation markers
-        formatted_context = self.citation_manager.format_citations_for_prompt(
-            chunks, include_full_content=True
-        )
+        formatted_context = format_citations_for_prompt(chunks, include_full_content=True)
 
         # Build prompt
         prompt = self._build_quiz_generation_prompt(
@@ -857,7 +851,6 @@ Return the questions as JSON in the exact shape defined in the system message.""
         # Calculate difficulty distribution
         easy_count = max(1, len(questions) // 3)
         medium_count = len(questions) // 3
-        hard_count = len(questions) - easy_count - medium_count
 
         # Sort questions by complexity indicators
         questions_by_complexity = self._sort_by_complexity(questions)

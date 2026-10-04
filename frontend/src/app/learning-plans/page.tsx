@@ -13,6 +13,7 @@ import { AppShell } from '@/components/app-shell';
 import { Badge, Card, EmptyState, PrimaryButton, Skeleton } from '@/components/ui';
 import { api, LearningPlanSummary } from '@/lib/api';
 import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 export default function LearningPlansPage() {
   const { t, formatDate } = useI18n();
@@ -28,7 +29,7 @@ export default function LearningPlansPage() {
         if (!cancelled) setPlans(data);
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : t('plans.loadFailed'));
+          setError(errorMessage(e, t('plans.loadFailed')));
         }
       } finally {
         if (!cancelled) setLoading(false);

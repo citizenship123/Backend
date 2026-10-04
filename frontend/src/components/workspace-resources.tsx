@@ -25,6 +25,7 @@ import {
   StatusBadge,
 } from '@/components/ui';
 import { api, SharedDocument, WorkspaceDetail, WorkspaceRole } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 interface MyDocument {
   id: number;
@@ -77,7 +78,7 @@ export function WorkspaceResources({
       setError(null);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Could not load this workspace.',
+        errorMessage(err, 'Could not load this workspace.'),
       );
     } finally {
       setLoading(false);
@@ -112,7 +113,7 @@ export function WorkspaceResources({
       if (after) after();
       else await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That did not work.');
+      setError(errorMessage(err, 'That did not work.'));
     } finally {
       setBusy(false);
     }

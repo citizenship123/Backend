@@ -24,6 +24,7 @@ import {
 } from '@/components/ui';
 import { api, Workspace } from '@/lib/api';
 import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 interface Doc {
   id: number;
@@ -73,7 +74,7 @@ export default function DocumentsPage() {
       setDocuments(docs);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('docs.loadFailed'));
+      setError(errorMessage(e, t('docs.loadFailed')));
     } finally {
       setLoading(false);
     }
@@ -102,7 +103,7 @@ export default function DocumentsPage() {
       setSharingId(null);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('docs.shareFailed'));
+      setError(errorMessage(e, t('docs.shareFailed')));
     } finally {
       setSharePending(false);
     }
@@ -115,7 +116,7 @@ export default function DocumentsPage() {
       await api.unshareDocumentFromWorkspace(doc.workspace_id, doc.id);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('docs.unshareFailed'));
+      setError(errorMessage(e, t('docs.unshareFailed')));
     } finally {
       setSharePending(false);
     }
@@ -145,7 +146,7 @@ export default function DocumentsPage() {
       setEditingId(null);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('docs.updateFailed'));
+      setError(errorMessage(e, t('docs.updateFailed')));
     } finally {
       setSavingId(null);
     }
@@ -158,7 +159,7 @@ export default function DocumentsPage() {
       setConfirmDeleteId(null);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('docs.deleteFailed'));
+      setError(errorMessage(e, t('docs.deleteFailed')));
     } finally {
       setDeletingId(null);
     }
@@ -174,7 +175,7 @@ export default function DocumentsPage() {
       // Give the new tab time to load the blob before revoking
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('docs.openFailed'));
+      setError(errorMessage(e, t('docs.openFailed')));
     } finally {
       setOpeningId(null);
     }

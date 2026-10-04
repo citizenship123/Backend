@@ -8,6 +8,7 @@ import { LanguageToggle } from '@/components/language-toggle';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { useI18n } from '@/components/i18n-provider';
 import { api } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 export default function ForgotPasswordPage() {
   const { t } = useI18n();
@@ -24,7 +25,7 @@ export default function ForgotPasswordPage() {
       await api.requestPasswordReset(email);
       setSent(true);
     } catch (err) {
-      const message = err instanceof Error ? err.message : t('auth.error');
+      const message = errorMessage(err, t('auth.error'));
       setError(
         message === 'Password reset email is not configured.' ? t('auth.reset.unavailable') : message
       );

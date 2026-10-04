@@ -12,9 +12,9 @@ from app.services.retrieval import RetrievalService
 
 
 def test_bad_embedding_request_does_not_disable_provider(monkeypatch):
-    monkeypatch.setattr(embedding_module, "_api_auth_failed", False)
+    monkeypatch.setattr(embedding_module, "_auth_rejected_until", 0.0)
     service = EmbeddingService()
-    monkeypatch.setattr(service, "_api_usable", lambda: True)
+    monkeypatch.setattr(service, "is_available", lambda: True)
     request = httpx.Request("POST", "https://example.test/embeddings")
     response = httpx.Response(400, request=request)
 
@@ -23,7 +23,33 @@ def test_bad_embedding_request_does_not_disable_provider(monkeypatch):
 
     monkeypatch.setattr(service, "_call_embedding_api", reject)
     assert service.embed_query_or_none("query") is None
-    assert not embedding_module._api_auth_failed
+    assert embedding_module._auth_rejected_until == 0.0
+
+
+def test_rejected_credentials_pause_embedding_calls_then_recover(monkeypatch):
+    monkeypatch.setattr(embedding_module, "_auth_rejected_until", 0.0)
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(embedding_module.time, "monotonic", lambda: clock["now"])
+    service = EmbeddingService()
+    service.api_key = "configured"
+    request = httpx.Request("POST", "https://example.test/embeddings")
+    calls = []
+
+    def reject(_text):
+        calls.append(1)
+        raise httpx.HTTPStatusError(
+            "Unauthorized", request=request, response=httpx.Response(401, request=request)
+        )
+
+    monkeypatch.setattr(service, "_call_embedding_api", reject)
+
+    assert service.embed_query_or_none("query") is None
+    assert not service.is_available()
+    assert service.embed_query_or_none("query") is None
+    assert len(calls) == 1  # the paused breaker made no second request
+
+    clock["now"] += embedding_module.AUTH_FAILURE_PAUSE_SECONDS
+    assert service.is_available()
 
 
 def test_json_vectors_rank_without_pgvector(db_session, test_user, test_document):

@@ -44,7 +44,7 @@ class Settings(BaseSettings):
 
     # AI Provider (gemini or openai) — both speak the
     # OpenAI-compatible chat/completions + embeddings API.
-    ai_provider: str = Field(default="gemini", description="AI provider: gemini or openai")
+    ai_provider: Literal["gemini", "openai"] = Field(default="gemini", description="AI provider")
     gemini_api_key: Optional[str] = Field(default=None, description="Google Gemini API key")
     gemini_model: str = Field(default="gemini-2.5-flash", description="Gemini chat model")
     gemini_embedding_model: str = Field(
@@ -118,11 +118,12 @@ class Settings(BaseSettings):
     # Quiz System
     quiz_time_limit_minutes: int = Field(default=30, ge=5, le=120)
 
-    @field_validator("app_env", mode="before")
+    @field_validator("app_env", "ai_provider", mode="before")
     @classmethod
-    def normalize_app_env(cls, value: object) -> object:
-        # A misspelt environment must stop startup instead of silently running
-        # without the production safeguards keyed on this value.
+    def normalize_choice(cls, value: object) -> object:
+        # A misspelt value must stop startup: an unknown environment would run
+        # without the production safeguards, an unknown provider would silently
+        # use Gemini's endpoints and key.
         return value.strip().lower() if isinstance(value, str) else value
 
     @model_validator(mode="after")

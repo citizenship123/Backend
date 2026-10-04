@@ -33,6 +33,7 @@ import {
 } from '@/components/ui';
 import { api, ProfileStats } from '@/lib/api';
 import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 function formatPercent(value?: number | null) {
   if (value === null || value === undefined) return '—';
@@ -162,11 +163,11 @@ export default function ProfilePage() {
       setStats(data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load your profile stats.');
+      setError(errorMessage(err, t('profile.loadFailed')));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void fetchStats(true);
@@ -184,7 +185,7 @@ export default function ProfilePage() {
       setEditingGoal(false);
       await fetchStats();
     } catch (err) {
-      setGoalError(err instanceof Error ? err.message : 'Failed to save your goal.');
+      setGoalError(errorMessage(err, t('errors.goalSaveFailed')));
     } finally {
       setSavingGoal(false);
     }
