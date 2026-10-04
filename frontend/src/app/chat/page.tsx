@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { useI18n } from '@/components/i18n-provider';
 import { Card } from '@/components/ui';
+import { errorMessage } from '@/lib/utils';
 
 const MarkdownMessage = dynamic(
   () => import('@/components/markdown-message').then((module) => module.MarkdownMessage),
@@ -206,7 +207,7 @@ export default function ChatPage() {
       if (controller.signal.aborted) {
         // no-op
       } else {
-        const errorMsg = err instanceof Error ? err.message : 'Something went wrong. Please try again.';
+        const errorMsg = errorMessage(err, 'Something went wrong. Please try again.');
         if (started) {
           appendDelta(`\n\n_${errorMsg}_`);
         } else {
@@ -260,7 +261,7 @@ export default function ChatPage() {
         },
       ]);
     } catch (err) {
-      setVoiceError(err instanceof Error ? err.message : 'Failed to upload the file.');
+      setVoiceError(errorMessage(err, t('errors.uploadFailed')));
     } finally {
       setUploading(false);
     }
@@ -276,7 +277,7 @@ export default function ChatPage() {
     setVoiceError(null);
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setVoiceError('Voice recording is not supported in this browser.');
+      setVoiceError(t('errors.voiceUnsupported'));
       return;
     }
 
@@ -284,7 +285,7 @@ export default function ChatPage() {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      setVoiceError('Microphone access was denied. Allow it in your browser settings to send voice messages.');
+      setVoiceError(t('errors.micDenied'));
       return;
     }
 
@@ -314,7 +315,7 @@ export default function ChatPage() {
         await sendMessage(text, { voice: true });
       } catch (err) {
         setTranscribing(false);
-        setVoiceError(err instanceof Error ? err.message : 'Transcription failed. Please try again.');
+        setVoiceError(errorMessage(err, t('errors.transcriptionFailed')));
       }
     };
 

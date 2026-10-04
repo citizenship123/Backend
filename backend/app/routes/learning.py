@@ -420,8 +420,17 @@ def adapt_learning_plan(
             user_id=current_user.id,
             plan_id=plan_id,
             feedback=request.feedback,
-            performance_data=request.performance_data,
-            new_constraints=request.new_constraints,
+            # Validated at the boundary; the planner reads plain dicts.
+            performance_data=(
+                request.performance_data.model_dump(exclude_none=True)
+                if request.performance_data
+                else None
+            ),
+            new_constraints=(
+                request.new_constraints.model_dump(exclude_none=True)
+                if request.new_constraints
+                else None
+            ),
         )
 
         logger.info("Plan %s adapted: %s", plan_id, metadata.get("adaptation_reasons", []))

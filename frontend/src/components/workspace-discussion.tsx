@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api, PostKind, WorkspacePost } from '@/lib/api';
 import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
 const ILMAI_MENTION = /(?<![\w#])#ilmai\b/i;
@@ -127,7 +128,7 @@ function ChatTimeline({
       } catch (err) {
         if (mounted.current)
           setError(
-            err instanceof Error ? err.message : 'Could not load messages.',
+            errorMessage(err, 'Could not load messages.'),
           );
       } finally {
         fetching.current = false;
@@ -161,7 +162,7 @@ function ChatTimeline({
       await action();
     } catch (err) {
       if (mounted.current)
-        setError(err instanceof Error ? err.message : t('discussion.failed'));
+        setError(errorMessage(err, t('discussion.failed')));
     } finally {
       mutating.current = false;
       if (mounted.current) {

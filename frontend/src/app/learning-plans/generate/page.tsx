@@ -8,6 +8,7 @@ import { AppShell } from '@/components/app-shell';
 import { Card, PrimaryButton } from '@/components/ui';
 import { CalendarDays, FileText, Loader2, UploadCloud } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 export default function GenerateLearningPlanPage() {
   const router = useRouter();
@@ -64,7 +65,7 @@ export default function GenerateLearningPlanPage() {
       // Land on the new plan itself (the dashboard no longer has plan tabs).
       router.push(plan?.id ? `/learning-plans/${plan.id}` : '/learning-plans');
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('planGen.failed'));
+      setError(errorMessage(err, t('planGen.failed')));
       setLoading(false);
     }
   };

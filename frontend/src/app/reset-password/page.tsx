@@ -9,6 +9,7 @@ import { LanguageToggle } from '@/components/language-toggle';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { useI18n } from '@/components/i18n-provider';
 import { api } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 function ResetPasswordForm() {
   const { t } = useI18n();
@@ -32,7 +33,7 @@ function ResetPasswordForm() {
       api.setToken(null);
       setDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth.error'));
+      setError(errorMessage(err, t('auth.error')));
     } finally {
       setLoading(false);
     }

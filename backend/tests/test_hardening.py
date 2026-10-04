@@ -425,3 +425,66 @@ async def test_member_emails_are_visible_only_to_managers_and_their_owner(db_ses
         m.user_id: m.email for m in await list_members(workspace.id, test_user, service)
     }
     assert seen_by_owner == {test_user.id: test_user.email, joiner.id: "joiner@example.com"}
+
+
+# === Quiz attempt endpoints keep their documented shape ===
+
+
+def test_attempt_endpoints_return_their_declared_shapes(db_session, test_user, test_quiz):
+    from fastapi.testclient import TestClient
+
+    from app.database import get_db
+    from app.services.auth import get_current_user_required
+    from app.services.rate_limit import ai_request_limiter
+    from main import app
+
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_current_user_required] = lambda: test_user
+    ai_request_limiter.clear()
+    try:
+        client = TestClient(app)
+        started = client.post(f"/api/v1/quizzes/{test_quiz.id}/attempts")
+        assert started.status_code == 200
+        assert set(started.json()) == {
+            "id",
+            "user_id",
+            "quiz_id",
+            "status",
+            "started_at",
+            "time_limit_minutes",
+        }
+        attempt_id = started.json()["id"]
+        first, second = (
+            db_session.query(QuizQuestion).filter_by(quiz_id=test_quiz.id).order_by(QuizQuestion.id)
+        )
+
+        graded = client.post(
+            f"/api/v1/quizzes/attempts/{attempt_id}/answers",
+            json={"question_id": first.id, "answer": "A"},
+        )
+        assert graded.status_code == 200
+        assert graded.json()["is_correct"] is True
+        assert graded.json()["attempt_completed"] is False
+
+        batch = client.post(
+            f"/api/v1/quizzes/attempts/{attempt_id}/answers/batch",
+            json={
+                "answers": [
+                    {"question_id": first.id, "answer": "B"},  # already answered
+                    {"question_id": second.id, "answer": "A"},
+                ]
+            },
+        )
+        assert batch.status_code == 200
+        repeated, fresh = batch.json()["results"]
+        assert repeated == {"question_id": first.id, "error": "Question already answered"}
+        assert fresh["is_correct"] is True and "error" not in fresh
+        assert batch.json()["attempt"]["score"] == 100.0
+
+        review = client.get(f"/api/v1/quizzes/attempts/{attempt_id}")
+        assert review.status_code == 200
+        assert review.json()["attempt"]["status"] == "completed"
+        assert [q["user_answer"] for q in review.json()["questions"]] == ["A", "A"]
+    finally:
+        app.dependency_overrides.clear()
+        ai_request_limiter.clear()

@@ -21,6 +21,7 @@ import { WorkspaceDiscussion } from '@/components/workspace-discussion';
 import { WorkspaceResources } from '@/components/workspace-resources';
 import { useI18n } from '@/components/i18n-provider';
 import './community.css';
+import { errorMessage } from '@/lib/utils';
 
 type Section = 'general' | 'documents' | 'members' | 'settings';
 const CHANNELS: { id: Section; label: string }[] = [
@@ -81,7 +82,7 @@ function Community({ workspaceId }: { workspaceId: number }) {
       })
       .catch((err: unknown) => {
         if (active)
-          setError(err instanceof Error ? err.message : t('discussion.failed'));
+          setError(errorMessage(err, t('discussion.failed')));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -168,7 +169,7 @@ function Community({ workspaceId }: { workspaceId: number }) {
       setMembers(false);
       setNavigation(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('discussion.failed'));
+      setError(errorMessage(err, t('discussion.failed')));
     } finally {
       setCreatingDiscussion(false);
     }

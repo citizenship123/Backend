@@ -9,6 +9,7 @@ import { LanguageToggle } from '@/components/language-toggle';
 import { useI18n } from '@/components/i18n-provider';
 import { AppLogo } from '@/components/logo';
 import { api } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 const GOOGLE_CLIENT_ID =
   process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
@@ -63,7 +64,7 @@ export default function LoginPage() {
         await api.loginWithGoogle(response.credential);
         router.push('/dashboard');
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('auth.googleFailed'));
+        setError(errorMessage(err, t('auth.googleFailed')));
       }
     };
 
@@ -115,7 +116,7 @@ export default function LoginPage() {
       await api.login(email, password);
       router.push('/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth.error'));
+      setError(errorMessage(err, t('auth.error')));
     } finally {
       clearTimeout(slowTimer);
       setLoading(false);

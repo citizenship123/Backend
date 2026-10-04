@@ -25,10 +25,12 @@ from pydantic import BaseModel, Field
 
 from ..models.user import User
 from ..schemas.quiz import (
-    QuizAttemptHistoryResponse,
+    AnswerResultResponse,
+    AttemptReviewResponse,
+    AttemptStartedResponse,
+    BatchAnswerResponse,
     QuizGenerateRequest,
     QuizListResponse,
-    QuizQuestionResponse,
     QuizResponse,
     QuizStatisticsResponse,
     UserQuizHistoryResponse,
@@ -172,7 +174,7 @@ async def get_quiz_statistics(
 # === Quiz Attempts ===
 
 
-@router.post("/{quiz_id:int}/attempts")
+@router.post("/{quiz_id:int}/attempts", response_model=AttemptStartedResponse)
 def start_attempt(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
@@ -199,7 +201,7 @@ def start_attempt(
         ) from e
 
 
-@router.get("/attempts/{attempt_id:int}")
+@router.get("/attempts/{attempt_id:int}", response_model=AttemptReviewResponse)
 async def get_attempt(
     attempt_id: int,
     current_user: User = Depends(get_current_user_required),
@@ -272,7 +274,11 @@ class SubmitAnswerRequest(BaseModel):
     answer: str = Field(..., min_length=1, max_length=500)
 
 
-@router.post("/attempts/{attempt_id:int}/answers", dependencies=[Depends(limit_ai_requests)])
+@router.post(
+    "/attempts/{attempt_id:int}/answers",
+    response_model=AnswerResultResponse,
+    dependencies=[Depends(limit_ai_requests)],
+)
 def submit_answer(
     attempt_id: int,
     request: SubmitAnswerRequest,
@@ -371,7 +377,13 @@ class BatchAnswerRequest(BaseModel):
     answers: List[SubmitAnswerRequest] = Field(..., min_length=1, max_length=20)
 
 
-@router.post("/attempts/{attempt_id:int}/answers/batch", dependencies=[Depends(limit_ai_requests)])
+@router.post(
+    "/attempts/{attempt_id:int}/answers/batch",
+    response_model=BatchAnswerResponse,
+    # Each result carries either a grade or an error; omit the half that is unset.
+    response_model_exclude_unset=True,
+    dependencies=[Depends(limit_ai_requests)],
+)
 def submit_batch_answers(
     attempt_id: int,
     request: BatchAnswerRequest,
@@ -403,7 +415,7 @@ def submit_batch_answers(
             results.append(
                 {
                     "question_id": answer_data.question_id,
-                    "error": e.detail,
+                    "error": str(e.detail),
                 }
             )
         except Exception:

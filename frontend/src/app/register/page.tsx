@@ -9,6 +9,7 @@ import { LanguageToggle } from '@/components/language-toggle';
 import { useI18n } from '@/components/i18n-provider';
 import { AppLogo } from '@/components/logo';
 import { api } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 function BrandMark() {
   return <AppLogo size={40} />;
@@ -57,7 +58,7 @@ export default function RegisterPage() {
       localStorage.removeItem('ilm_onboarding_dismissed');
       router.push('/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth.error'));
+      setError(errorMessage(err, t('auth.error')));
     } finally {
       setLoading(false);
     }
