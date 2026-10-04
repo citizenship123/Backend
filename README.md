@@ -171,7 +171,7 @@ ilm-ai/
 ## API Documentation
 
 Once the backend is running, visit:
-- Swagger UI: `http://localhost/docs` (Docker) or `http://localhost:8000/docs` (manual)
+- Swagger UI: `http://localhost:8000/docs` when `APP_ENV=development`. The schema and docs are not served in production (including the Docker stack, which runs with `APP_ENV=production`).
 - ReDoc: `http://localhost/redoc` (Docker) or `http://localhost:8000/redoc` (manual)
 
 ### Endpoint overview (`/api/v1`)

@@ -163,6 +163,14 @@ export interface LearningGoal {
   created_at: string;
 }
 
+/** The fields of a document that listing screens rely on. */
+export interface DocumentSummary {
+  id: number;
+  title: string;
+  original_filename: string;
+  status: string;
+}
+
 export interface LearningPlanDetail {
   id: number;
   title: string;
@@ -172,6 +180,12 @@ export interface LearningPlanDetail {
   completion_percentage: number;
   ai_model: string | null;
   is_active: boolean;
+}
+
+/** A plan as shown in the plans list, with its schedule position. */
+export interface LearningPlanSummary extends LearningPlanDetail {
+  start_date: string | null;
+  current_day: number | null;
 }
 
 export interface LearningPlanDay {
@@ -222,6 +236,15 @@ function parseLearningPlan(value: unknown): LearningPlanDetail {
     ai_model: typeof value.ai_model === 'string' ? value.ai_model : null,
     is_active: value.is_active,
   };
+}
+
+function parseLearningPlanSummaries(value: unknown): LearningPlanSummary[] {
+  if (!Array.isArray(value)) throw new Error('Invalid learning plans response');
+  return value.map((item: unknown) => ({
+    ...parseLearningPlan(item),
+    start_date: isRecord(item) && typeof item.start_date === 'string' ? item.start_date : null,
+    current_day: isRecord(item) && typeof item.current_day === 'number' ? item.current_day : null,
+  }));
 }
 
 function parseLearningPlanDays(value: unknown): LearningPlanDay[] {
@@ -498,8 +521,10 @@ class ApiClient {
   }
 
   // Learning plan endpoints
-  async getLearningPlans(active_only = true) {
-    return this.request(`/learning/plans?active_only=${active_only}`);
+  async getLearningPlans(active_only = true): Promise<LearningPlanSummary[]> {
+    return parseLearningPlanSummaries(
+      await this.request<unknown>(`/learning/plans?active_only=${active_only}`)
+    );
   }
 
   async getActivePlan<T>(): Promise<T | null> {
@@ -539,12 +564,16 @@ class ApiClient {
   }
 
   // Document management
-  async listDocuments(params?: { limit?: number; offset?: number; status?: string }) {
+  async listDocuments(params?: {
+    limit?: number;
+    offset?: number;
+    status?: string;
+  }): Promise<DocumentSummary[]> {
     const searchParams = new URLSearchParams();
     if (params?.limit) searchParams.set('limit', params.limit.toString());
     if (params?.offset) searchParams.set('offset', params.offset.toString());
     if (params?.status) searchParams.set('status', params.status);
-    return this.request(`/documents?${searchParams.toString()}`);
+    return this.request<DocumentSummary[]>(`/documents?${searchParams.toString()}`);
   }
 
   async deleteDocument(documentId: number): Promise<void> {

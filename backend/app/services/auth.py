@@ -13,6 +13,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
 from sqlalchemy import func, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -186,8 +187,8 @@ class AuthService:
         except InvalidTokenError:
             return None
 
-    def get_current_user(self, token: str = Depends(oauth2_scheme)) -> Optional[User]:
-        """Get the current user from JWT token."""
+    def get_current_user(self, token: Optional[str]) -> Optional[User]:
+        """The active user a valid access token belongs to, otherwise None."""
         if token is None:
             return None
 
@@ -198,8 +199,8 @@ class AuthService:
         user = self.db.query(User).filter(User.uuid == token_data.user_id).first()
         return user if user and user.is_active and user.auth_version == token_data.version else None
 
-    def get_current_user_required(self, token: str = Depends(oauth2_scheme)) -> User:
-        """Get the current user or raise 401 if not authenticated."""
+    def get_current_user_required(self, token: Optional[str]) -> User:
+        """The user a valid access token belongs to; 401/403 when there is none."""
         if token is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -216,6 +217,7 @@ class AuthService:
             )
 
         user = self.db.query(User).filter(User.uuid == token_data.user_id).first()
+        # A bumped auth_version means the session was revoked (logout, password change).
         if user is None or user.auth_version != token_data.version:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -224,7 +226,7 @@ class AuthService:
         if not user.is_active:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Inactive user",
+                detail="Account is inactive",
             )
 
         return user
@@ -242,14 +244,13 @@ class AuthService:
 
     def create_user(self, user_data: UserCreate) -> User:
         """Create a new user."""
-        # Check if user already exists
+        already_registered = HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email already registered",
+        )
         email = str(user_data.email).lower()
-        existing_user = self.db.query(User).filter(func.lower(User.email) == email).first()
-        if existing_user:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Email already registered",
-            )
+        if self.db.query(User).filter(func.lower(User.email) == email).first():
+            raise already_registered
 
         # Create user
         user = User(
@@ -260,7 +261,13 @@ class AuthService:
             is_verified=False,
         )
         self.db.add(user)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except IntegrityError as error:
+            # Two registrations for one address raced past the check above; the
+            # unique index on users.email decides which one wins.
+            self.db.rollback()
+            raise already_registered from error
         self.db.refresh(user)
         return user
 
@@ -338,8 +345,8 @@ class AuthService:
 
         if not user.is_active:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Inactive user",
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Account is inactive",
             )
 
         # Update last login
@@ -395,56 +402,24 @@ class AuthService:
         self.db.commit()
 
 
-def get_auth_service(db=Depends(get_db)) -> AuthService:
+def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
     """Dependency for getting AuthService."""
     return AuthService(db)
 
 
-# Reusable dependencies for routes
+# Reusable dependencies for routes. The rules live on AuthService; these only
+# bind them to the request's bearer token and database session.
 def get_optional_current_user(
-    token: str = Depends(oauth2_scheme),
-    db=Depends(get_db),
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
 ) -> Optional[User]:
     """Dependency to get current user or None (for public endpoints)."""
-    if token is None:
-        return None
-    token_data = AuthService(db).decode_token(token)
-    if token_data is None:
-        return None
-    user = db.query(User).filter(User.uuid == token_data.user_id).first()
-    return user if user and user.is_active and user.auth_version == token_data.version else None
+    return AuthService(db).get_current_user(token)
 
 
 def get_current_user_required(
-    token: str = Depends(oauth2_scheme),
-    db=Depends(get_db),
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
 ) -> User:
     """Dependency to get current user or raise 401."""
-    if token is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    token_data = AuthService(db).decode_token(token)
-    if token_data is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    user = db.query(User).filter(User.uuid == token_data.user_id).first()
-    if user is None or user.auth_version != token_data.version:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
-        )
-    if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Account is inactive",
-        )
-
-    return user
+    return AuthService(db).get_current_user_required(token)

@@ -16,12 +16,9 @@ Endpoints:
 
 import base64
 import logging
-import time
-from collections import OrderedDict, deque
+import re
 from email.message import EmailMessage
 from email.utils import formataddr, getaddresses
-from math import ceil
-from threading import Lock
 from typing import Optional
 from urllib.parse import quote
 
@@ -37,6 +34,10 @@ from fastapi import (
     Response,
     status,
 )
+from google.auth import exceptions as google_auth_exceptions
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
+from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
@@ -47,6 +48,7 @@ from ..schemas.auth import (
     MobileTokenResponse,
     PasswordResetConfirm,
     PasswordResetRequest,
+    ProfileUpdate,
     RefreshRequest,
     TokenResponse,
     UserCreate,
@@ -59,12 +61,15 @@ from ..services.auth import (
     get_current_user_required,
     get_optional_current_user,
 )
+from ..services.rate_limit import SlidingWindowLimiter
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 logger = logging.getLogger(__name__)
 
-_auth_attempts: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
-_auth_attempts_lock = Lock()
+AUTH_ATTEMPTS_PER_MINUTE = 20
+_LOCAL_DEVELOPMENT_ORIGIN = re.compile(r"https?://(localhost|127\.0\.0\.1)(:\d+)?")
+
+_auth_attempts = SlidingWindowLimiter()
 
 
 def limit_auth_requests(request: Request) -> None:
@@ -72,25 +77,29 @@ def limit_auth_requests(request: Request) -> None:
     # The ASGI server must normalize trusted proxy headers. Never trust a
     # forwarding header supplied directly by the caller.
     client_ip = request.client.host if request.client else "unknown"
-    key = (client_ip, request.url.path)
-    now = time.monotonic()
-    limit = min(settings.rate_limit_per_minute, 20)
-    with _auth_attempts_lock:
-        attempts = _auth_attempts.setdefault(key, deque())
-        _auth_attempts.move_to_end(key)
-        while attempts and now - attempts[0] >= 60:
-            attempts.popleft()
-        if len(attempts) >= limit:
-            raise HTTPException(
-                status_code=429,
-                detail="Too many requests. Please try again shortly.",
-                headers={"Retry-After": str(ceil(60 - (now - attempts[0])))},
-            )
-        attempts.append(now)
-        # ponytail: O(1) per request and bounded memory (10k clients x 20 hits).
-        # Process-local for Render's single worker; use Redis if replicas are added.
-        if len(_auth_attempts) > 10000:
-            _auth_attempts.popitem(last=False)
+    _auth_attempts.check(
+        (client_ip, request.url.path),
+        min(settings.rate_limit_per_minute, AUTH_ATTEMPTS_PER_MINUTE),
+    )
+
+
+def reject_cross_site_origin(request: Request) -> None:
+    """Refuse cookie-authenticated calls made by a page on another site.
+
+    The refresh cookie is SameSite=None in production, so browsers attach it to
+    cross-site form posts that CORS does not preflight. Browsers always send
+    Origin on those, which lets this check tell them apart from the app itself;
+    native clients send no Origin and are unaffected.
+    """
+    origin = request.headers.get("origin")
+    if origin is None:
+        return
+    trusted_origins = {settings.frontend_url.rstrip("/"), *settings.cors_origins_list}
+    if origin.rstrip("/") in trusted_origins:
+        return
+    if not settings.is_production and _LOCAL_DEVELOPMENT_ORIGIN.fullmatch(origin):
+        return
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Origin is not allowed")
 
 
 def _set_refresh_cookie(response: Response, token: str) -> None:
@@ -307,33 +316,38 @@ def google_auth(
             detail="Google sign-in is not configured.",
         )
 
-    # Verify Google token and get user info
+    invalid_token = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid Google token.",
+    )
     try:
-        from google.auth.transport import requests
-        from google.oauth2 import id_token
-
-        # Verify signature (and audience, when a client ID is configured)
-        id_info = id_token.verify_oauth2_token(
+        # Verifies the signature, expiry, issuer and audience.
+        id_info = google_id_token.verify_oauth2_token(
             token,
-            requests.Request(),
+            google_requests.Request(),
             audience=settings.google_client_id,
         )
-        if not id_info.get("sub") or not id_info.get("email") or not id_info.get("email_verified"):
-            raise ValueError("Google account does not provide a verified email")
-
-        google_data = {
-            "id": id_info.get("sub"),
-            "email": id_info.get("email"),
-            "name": id_info.get("name"),
-            "picture": id_info.get("picture"),
-            "authoritative_email": id_info["email"].lower().endswith("@gmail.com")
-            or bool(id_info.get("hd")),
-        }
-    except Exception:
+    except google_auth_exceptions.TransportError as exc:
+        # Google's signing keys could not be fetched: an outage, not a bad token.
+        logger.exception("Google signing keys are unreachable")
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Google token.",
-        )
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is temporarily unavailable.",
+        ) from exc
+    except (ValueError, google_auth_exceptions.GoogleAuthError) as exc:
+        raise invalid_token from exc
+
+    email = id_info.get("email")
+    if not id_info.get("sub") or not isinstance(email, str) or not id_info.get("email_verified"):
+        raise invalid_token
+
+    google_data = {
+        "id": id_info["sub"],
+        "email": email,
+        "name": id_info.get("name"),
+        "picture": id_info.get("picture"),
+        "authoritative_email": email.lower().endswith("@gmail.com") or bool(id_info.get("hd")),
+    }
 
     # Create or update user
     user = auth_service.create_user_with_google(google_data)
@@ -412,6 +426,7 @@ def confirm_password_reset(
 
 @router.post(
     "/refresh",
+    dependencies=[Depends(reject_cross_site_origin)],
     response_model=TokenResponse,
     summary="Refresh access token",
 )
@@ -468,30 +483,27 @@ def get_me(
     summary="Update current user profile",
 )
 def update_me(
-    full_name: Optional[str] = None,
-    preferred_language: Optional[str] = None,
-    avatar_url: Optional[str] = None,
+    profile: ProfileUpdate,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
-    Update the current user's profile.
+    Update the current user's profile. Fields left out are not changed.
 
     - **full_name**: New display name
     - **preferred_language**: Language preference (en, uz, ru)
-    - **avatar_url**: Profile picture URL
+    - **avatar_url**: Profile picture URL (http or https)
     """
-    if full_name is not None:
-        current_user.full_name = full_name
-    if preferred_language is not None:
-        if preferred_language not in ("en", "uz", "ru"):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid language. Must be one of: en, uz, ru",
-            )
-        current_user.preferred_language = preferred_language
-    if avatar_url is not None:
-        current_user.avatar_url = avatar_url
+    changes = profile.model_dump(exclude_unset=True)
+    if changes.get("preferred_language", "") is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="preferred_language cannot be cleared",
+        )
+    if "avatar_url" in changes and changes["avatar_url"] is not None:
+        changes["avatar_url"] = str(changes["avatar_url"])
+    for field_name, value in changes.items():
+        setattr(current_user, field_name, value)
 
     db.commit()
     db.refresh(current_user)
@@ -531,6 +543,7 @@ def change_password(
 
 @router.post(
     "/logout",
+    dependencies=[Depends(reject_cross_site_origin)],
     status_code=status.HTTP_200_OK,
     summary="Logout (invalidate token)",
 )
