@@ -6,7 +6,7 @@ aiofiles>=23.2.1
 httpx>=0.26.0
 
 # Database
-sqlalchemy>=2.0.25
+sqlalchemy>=2.0.25,<2.1.0
 alembic>=1.13.1
 psycopg2-binary>=2.9.9
 pgvector>=0.2.4
