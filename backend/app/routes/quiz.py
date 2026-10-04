@@ -35,6 +35,7 @@ from ..schemas.quiz import (
 )
 from ..services.auth import get_current_user_required
 from ..services.quiz import QuizService, get_quiz_service
+from ..services.rate_limit import limit_ai_requests
 
 router = APIRouter(prefix="/quizzes", tags=["Quizzes"])
 logger = logging.getLogger(__name__)
@@ -43,8 +44,10 @@ logger = logging.getLogger(__name__)
 # === Quiz Generation ===
 
 
-@router.post("/generate", response_model=QuizResponse)
-async def generate_quiz(
+# Handlers that reach the AI model are plain `def`: the client is synchronous,
+# so FastAPI must run them in its threadpool instead of on the event loop.
+@router.post("/generate", response_model=QuizResponse, dependencies=[Depends(limit_ai_requests)])
+def generate_quiz(
     request: QuizGenerateRequest,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
@@ -170,12 +173,12 @@ async def get_quiz_statistics(
 
 
 @router.post("/{quiz_id:int}/attempts")
-async def start_attempt(
+def start_attempt(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
 ):
-    """Start a new quiz attempt (free tier: 3 sessions per day)."""
+    """Start a quiz attempt, or resume the one already in progress."""
     try:
         attempt = quiz_service.start_attempt(current_user.id, quiz_id)
         return {
@@ -189,6 +192,7 @@ async def start_attempt(
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("Starting an attempt failed for quiz %s", quiz_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="The quiz attempt could not be started.",
@@ -254,6 +258,7 @@ async def get_attempt(
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("Loading attempt %s failed", attempt_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="The quiz attempt could not be loaded.",
@@ -267,8 +272,8 @@ class SubmitAnswerRequest(BaseModel):
     answer: str = Field(..., min_length=1, max_length=500)
 
 
-@router.post("/attempts/{attempt_id:int}/answers")
-async def submit_answer(
+@router.post("/attempts/{attempt_id:int}/answers", dependencies=[Depends(limit_ai_requests)])
+def submit_answer(
     attempt_id: int,
     request: SubmitAnswerRequest,
     current_user: User = Depends(get_current_user_required),
@@ -280,7 +285,7 @@ async def submit_answer(
             user_id=current_user.id,
             attempt_id=attempt_id,
             question_id=request.question_id,
-            answer_data=request,
+            answer_text=request.answer,
         )
 
         return {
@@ -307,6 +312,7 @@ async def submit_answer(
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("Submitting an answer failed for attempt %s", attempt_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="The answer could not be submitted.",
@@ -333,12 +339,12 @@ async def get_quiz_history(
     return UserQuizHistoryResponse(
         user_id=current_user.id,
         total_quizzes_taken=history["total"],
-        total_questions_answered=history["total_attempts"],
+        total_questions_answered=history["total_questions_answered"],
         average_score=history["average_score"] or 0.0,
         best_score=history["best_score"] or 0.0,
         quizzes_by_difficulty=history["quizzes_by_difficulty"],
         recent_attempts=history["attempts"][:10],
-        performance_trend=[],
+        performance_trend=history["performance_trend"],
     )
 
 
@@ -365,8 +371,8 @@ class BatchAnswerRequest(BaseModel):
     answers: List[SubmitAnswerRequest] = Field(..., min_length=1, max_length=20)
 
 
-@router.post("/attempts/{attempt_id:int}/answers/batch")
-async def submit_batch_answers(
+@router.post("/attempts/{attempt_id:int}/answers/batch", dependencies=[Depends(limit_ai_requests)])
+def submit_batch_answers(
     attempt_id: int,
     request: BatchAnswerRequest,
     current_user: User = Depends(get_current_user_required),
@@ -384,7 +390,7 @@ async def submit_batch_answers(
                 user_id=current_user.id,
                 attempt_id=attempt_id,
                 question_id=answer_data.question_id,
-                answer_data=answer_data,
+                answer_text=answer_data.answer,
             )
             results.append(
                 {

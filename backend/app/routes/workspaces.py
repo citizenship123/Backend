@@ -21,7 +21,13 @@ from ..ai.client import AIClientError, chat_completion
 from ..database import get_db
 from ..models.document import Document
 from ..models.user import User
-from ..models.workspace import Workspace, WorkspaceMember, WorkspacePost, WorkspaceRole
+from ..models.workspace import (
+    Workspace,
+    WorkspaceMember,
+    WorkspacePost,
+    WorkspaceRole,
+    WorkspaceVisibility,
+)
 from ..schemas.workspace import (
     JoinByCodeRequest,
     MemberRoleUpdate,
@@ -68,6 +74,24 @@ def _to_response(
         my_role=membership.role if membership else None,
         join_code=workspace.join_code if can_manage else None,
         join_code_enabled=workspace.join_code_enabled if can_manage else None,
+    )
+
+
+def _member_response(member: WorkspaceMember, viewer: WorkspaceMember) -> WorkspaceMemberResponse:
+    """Shape a member for `viewer`.
+
+    Anyone can join a public workspace, so an email address is shown only to
+    the people who manage the workspace and to the member it belongs to.
+    """
+    user = member.user
+    can_see_email = viewer.can_manage or viewer.user_id == member.user_id
+    return WorkspaceMemberResponse(
+        user_id=member.user_id,
+        full_name=user.full_name if user else None,
+        email=user.email if user and can_see_email else None,
+        avatar_url=user.avatar_url if user else None,
+        role=member.role,
+        joined_at=member.joined_at,
     )
 
 
@@ -155,9 +179,6 @@ async def list_subjects(
 ):
     """Fields of study that public workspaces are using, with counts — the
     browse axis for Discover."""
-    from sqlalchemy import func
-
-    from ..models.workspace import WorkspaceVisibility
 
     rows = (
         db.query(Workspace.subject, func.count(Workspace.id))
@@ -217,15 +238,7 @@ async def get_workspace(
     return WorkspaceDetailResponse(
         **base.model_dump(),
         members=[
-            WorkspaceMemberResponse(
-                user_id=m.user_id,
-                full_name=m.user.full_name if m.user else None,
-                email=m.user.email if m.user else None,
-                avatar_url=m.user.avatar_url if m.user else None,
-                role=m.role,
-                joined_at=m.joined_at,
-            )
-            for m in service.list_members(workspace_id)
+            _member_response(member, membership) for member in service.list_members(workspace_id)
         ],
     )
 
@@ -310,18 +323,8 @@ async def list_members(
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
 ):
-    service.require_member(workspace_id, current_user.id)
-    return [
-        WorkspaceMemberResponse(
-            user_id=m.user_id,
-            full_name=m.user.full_name if m.user else None,
-            email=m.user.email if m.user else None,
-            avatar_url=m.user.avatar_url if m.user else None,
-            role=m.role,
-            joined_at=m.joined_at,
-        )
-        for m in service.list_members(workspace_id)
-    ]
+    viewer = service.require_member(workspace_id, current_user.id)
+    return [_member_response(member, viewer) for member in service.list_members(workspace_id)]
 
 
 @router.patch("/{workspace_id}/members/{user_id}", response_model=WorkspaceMemberResponse)
@@ -333,16 +336,9 @@ async def update_member_role(
     service: WorkspaceService = Depends(_service),
 ):
     """Promote a member to admin, or demote them back."""
-    service.require_manager(workspace_id, current_user.id)
+    viewer = service.require_manager(workspace_id, current_user.id)
     membership = service.set_member_role(workspace_id, user_id, request.role)
-    return WorkspaceMemberResponse(
-        user_id=membership.user_id,
-        full_name=membership.user.full_name if membership.user else None,
-        email=membership.user.email if membership.user else None,
-        avatar_url=membership.user.avatar_url if membership.user else None,
-        role=membership.role,
-        joined_at=membership.joined_at,
-    )
+    return _member_response(membership, viewer)
 
 
 @router.delete("/{workspace_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -398,7 +394,8 @@ async def list_workspace_documents(
             topic=d.topic,
             created_at=d.created_at,
             shared_by_id=d.user_id,
-            shared_by_name=d.user.full_name or d.user.email if d.user else None,
+            # Never fall back to the address: every member can read this list.
+            shared_by_name=(d.user.full_name or "Member") if d.user else None,
             is_mine=d.user_id == current_user.id,
         )
         for d in service.list_documents(workspace_id)

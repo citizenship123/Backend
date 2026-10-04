@@ -46,6 +46,7 @@ export default function ChatPage() {
   const [transcribing, setTranscribing] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [scopedDoc, setScopedDoc] = useState<{ id: number; title: string } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -93,16 +94,20 @@ export default function ChatPage() {
 
   const fetchDocuments = async () => {
     try {
-      const data = await api.listDocuments({ limit: 100 });
-      setDocuments(Array.isArray(data) ? data : []);
-    } catch {}
+      setDocuments(await api.listDocuments({ limit: 100 }));
+    } catch {
+      setLoadError(t('docs.loadFailed'));
+    }
   };
 
   const fetchConversations = async () => {
     try {
       const data = await api.getConversations();
       setConversations(Array.isArray(data) ? data : []);
-    } catch {}
+      setLoadError(null);
+    } catch {
+      setLoadError(t('chat.historyLoadFailed'));
+    }
   };
 
   const loadConversation = async (id: number) => {
@@ -122,7 +127,10 @@ export default function ChatPage() {
       setShowHistory(false);
       setScopedDoc(null);
       setSelectedDocIds([]);
-    } catch {}
+      setLoadError(null);
+    } catch {
+      setLoadError(t('chat.conversationLoadFailed'));
+    }
   };
 
   const newChat = () => {
@@ -139,7 +147,10 @@ export default function ChatPage() {
       await api.deleteConversation(id);
       setConversations((prev) => prev.filter((c) => c.id !== id));
       if (conversationId === id) newChat();
-    } catch {}
+      setLoadError(null);
+    } catch {
+      setLoadError(t('chat.deleteFailed'));
+    }
   };
 
   const sendMessage = async (text: string, options?: { voice?: boolean }) => {
@@ -218,7 +229,9 @@ export default function ChatPage() {
       await navigator.clipboard.writeText(content);
       setCopiedIndex(index);
       setTimeout(() => setCopiedIndex((c) => (c === index ? null : c)), 1500);
-    } catch {}
+    } catch {
+      // Clipboard access can be blocked; the message text is still selectable.
+    }
   };
 
   const handleSend = () => sendMessage(input);
@@ -370,6 +383,12 @@ export default function ChatPage() {
             <div className="hidden text-sm text-muted-foreground sm:block">
               {documents.length > 0 ? t('chat.documentsAvailable', { count: documents.length }) : t('chat.noDocuments')}
             </div>
+          )}
+
+          {loadError && (
+            <p role="alert" className="w-full text-xs text-destructive">
+              {loadError}
+            </p>
           )}
 
           {showHistory && (

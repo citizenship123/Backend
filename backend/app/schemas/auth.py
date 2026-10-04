@@ -3,9 +3,9 @@ Authentication schemas for request/response validation.
 """
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, field_validator
 
 
 def validate_new_password(password: str) -> str:
@@ -47,6 +47,16 @@ class UserResponse(BaseModel):
     last_login_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ProfileUpdate(BaseModel):
+    """Editable profile fields; omitted fields are left unchanged."""
+
+    full_name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    preferred_language: Optional[Literal["en", "uz", "ru"]] = None
+    avatar_url: Optional[HttpUrl] = Field(default=None, max_length=2048)
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
 class TokenData(BaseModel):

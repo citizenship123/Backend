@@ -3,24 +3,22 @@ Learning plan routes for the agentic learning planner.
 All routes require authentication via JWT token.
 """
 
-import json
 import logging
-from datetime import date, timedelta
-from typing import Any, Dict, List, Optional
+from datetime import date, datetime, timedelta, timezone
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from ..ai import get_embedding_service
 from ..database import get_db
 from ..models.learning import KnowledgeGap, LearningGoal, LearningPlan, LearningPlanDay
 from ..models.user import User
 from ..schemas.learning import (
-    ActivityResponse,
     AgenticPlanResponse,
     KnowledgeGapResponse,
     LearningGoalCreate,
     LearningGoalResponse,
+    LearningGoalUpdate,
     LearningPlanAdaptRequest,
     LearningPlanCreate,
     LearningPlanDayResponse,
@@ -28,12 +26,18 @@ from ..schemas.learning import (
     LearningPlanProgressResponse,
     LearningPlanResponse,
     LearningPlanUpdate,
+    PlanDayNotesUpdate,
     PlanExplanation,
     WorkloadBalanceMetrics,
 )
 from ..services.access import readable_documents
-from ..services.agentic_planner import AgenticLearningPlanner, get_agentic_planner
+from ..services.agentic_planner import (
+    AgenticLearningPlanner,
+    LearningPlanError,
+    get_agentic_planner,
+)
 from ..services.auth import get_current_user_required
+from ..services.rate_limit import limit_ai_requests
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +51,7 @@ router = APIRouter(prefix="/learning", tags=["Learning Plans"])
 def create_learning_goal(
     goal: LearningGoalCreate,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Create a new learning goal for the authenticated user."""
     learning_goal = LearningGoal(
@@ -69,12 +73,12 @@ def create_learning_goal(
 def list_learning_goals(
     active_only: bool = Query(True, description="Only return active goals"),
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """List the authenticated user's learning goals."""
     query = db.query(LearningGoal).filter(LearningGoal.user_id == current_user.id)
     if active_only:
-        query = query.filter(LearningGoal.is_active == True)
+        query = query.filter(LearningGoal.is_active.is_(True))
 
     goals = query.order_by(LearningGoal.created_at.desc()).all()
     return goals
@@ -84,7 +88,7 @@ def list_learning_goals(
 def get_learning_goal(
     goal_id: int,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Get a specific learning goal."""
     goal = (
@@ -102,11 +106,11 @@ def get_learning_goal(
 @router.put("/goals/{goal_id}", response_model=LearningGoalResponse)
 def update_learning_goal(
     goal_id: int,
-    goal_update: LearningGoalCreate,
+    goal_update: LearningGoalUpdate,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
-    """Update a learning goal."""
+    """Update a learning goal. Fields left out are not changed."""
     goal = (
         db.query(LearningGoal)
         .filter(LearningGoal.id == goal_id, LearningGoal.user_id == current_user.id)
@@ -116,9 +120,13 @@ def update_learning_goal(
     if not goal:
         raise HTTPException(status_code=404, detail="Learning goal not found")
 
-    goal.title = goal_update.title
-    goal.description = goal_update.description
-    goal.target_date = goal_update.target_date
+    changes = goal_update.model_dump(exclude_unset=True)
+    # The columns behind these two are NOT NULL; null means "no change".
+    for required_field in ("title", "is_active"):
+        if changes.get(required_field, "") is None:
+            del changes[required_field]
+    for field_name, value in changes.items():
+        setattr(goal, field_name, value)
 
     db.commit()
     db.refresh(goal)
@@ -130,7 +138,7 @@ def update_learning_goal(
 def delete_learning_goal(
     goal_id: int,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Soft-delete a learning goal (sets is_active=False)."""
     goal = (
@@ -151,12 +159,16 @@ def delete_learning_goal(
 # === Learning Plans ===
 
 
-@router.post("/plans/generate", response_model=AgenticPlanResponse)
+@router.post(
+    "/plans/generate",
+    response_model=AgenticPlanResponse,
+    dependencies=[Depends(limit_ai_requests)],
+)
 def generate_learning_plan(
     request: LearningPlanGenerateRequest,
     current_user: User = Depends(get_current_user_required),
     planner: AgenticLearningPlanner = Depends(get_agentic_planner),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
     Generate a new learning plan using the agentic planner.
@@ -241,8 +253,8 @@ def generate_learning_plan(
 
         return response
 
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except LearningPlanError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("Learning plan generation failed")
         raise HTTPException(
@@ -254,7 +266,7 @@ def generate_learning_plan(
 def create_learning_plan(
     plan: LearningPlanCreate,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Create a basic learning plan (without AI generation)."""
     # Validate documents exist
@@ -303,14 +315,14 @@ def list_learning_plans(
     active_only: bool = Query(True, description="Only return active plans"),
     limit: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """List the authenticated user's learning plans."""
     query = db.query(LearningPlan).filter(LearningPlan.user_id == current_user.id)
     if active_only:
         query = query.filter(
-            LearningPlan.is_active == True,
-            LearningPlan.is_completed == False,
+            LearningPlan.is_active.is_(True),
+            LearningPlan.is_completed.is_(False),
         )
 
     plans = query.order_by(LearningPlan.created_at.desc()).limit(limit).all()
@@ -321,7 +333,7 @@ def list_learning_plans(
 def get_learning_plan(
     plan_id: int,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Get a specific learning plan with all its days."""
     plan = (
@@ -341,14 +353,14 @@ def get_plan_progress(
     plan_id: int,
     current_user: User = Depends(get_current_user_required),
     planner: AgenticLearningPlanner = Depends(get_agentic_planner),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Get detailed progress for a learning plan."""
     try:
         progress = planner.get_plan_progress(user_id=current_user.id, plan_id=plan_id)
         return progress
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    except LearningPlanError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @router.put("/plans/{plan_id}", response_model=LearningPlanResponse)
@@ -356,7 +368,7 @@ def update_learning_plan(
     plan_id: int,
     plan_update: LearningPlanUpdate,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Update a learning plan."""
     plan = (
@@ -383,13 +395,17 @@ def update_learning_plan(
     return plan
 
 
-@router.post("/plans/{plan_id}/adapt", response_model=LearningPlanResponse)
+@router.post(
+    "/plans/{plan_id}/adapt",
+    response_model=LearningPlanResponse,
+    dependencies=[Depends(limit_ai_requests)],
+)
 def adapt_learning_plan(
     plan_id: int,
     request: LearningPlanAdaptRequest,
     current_user: User = Depends(get_current_user_required),
     planner: AgenticLearningPlanner = Depends(get_agentic_planner),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
     Adapt an existing learning plan based on performance and feedback.
@@ -408,12 +424,12 @@ def adapt_learning_plan(
             new_constraints=request.new_constraints,
         )
 
-        logger.info(f"Plan {plan_id} adapted: {metadata.get('adaptation_reasons', [])}")
+        logger.info("Plan %s adapted: %s", plan_id, metadata.get("adaptation_reasons", []))
 
         return plan
 
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except LearningPlanError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("Learning plan adaptation failed")
         raise HTTPException(
@@ -425,7 +441,7 @@ def adapt_learning_plan(
 def delete_learning_plan(
     plan_id: int,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Soft-delete a learning plan (sets is_active=False)."""
     plan = (
@@ -451,7 +467,7 @@ def list_plan_days(
     plan_id: int,
     current_user: User = Depends(get_current_user_required),
     completed: Optional[bool] = None,
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """List days for a learning plan."""
     # Verify plan belongs to user
@@ -482,7 +498,7 @@ def get_plan_day(
     plan_id: int,
     day_number: int,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Get a specific day from a learning plan."""
     # Verify plan belongs to user
@@ -517,7 +533,7 @@ def complete_plan_day(
     current_user: User = Depends(get_current_user_required),
     time_spent: Optional[int] = Query(None, description="Time spent in minutes"),
     planner: AgenticLearningPlanner = Depends(get_agentic_planner),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Mark a plan day as completed."""
     try:
@@ -528,17 +544,17 @@ def complete_plan_day(
             time_spent=time_spent,
         )
         return day
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except LearningPlanError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
-@router.put("/plans/{plan_id}/days/{day_number}")
+@router.put("/plans/{plan_id}/days/{day_number}", response_model=LearningPlanDayResponse)
 def update_plan_day(
     plan_id: int,
     day_number: int,
-    user_notes: str,
+    notes: PlanDayNotesUpdate,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Update user notes for a plan day."""
     # Verify plan belongs to user
@@ -563,7 +579,7 @@ def update_plan_day(
     if not day:
         raise HTTPException(status_code=404, detail="Day not found")
 
-    day.user_notes = user_notes
+    day.user_notes = notes.user_notes
     db.commit()
     db.refresh(day)
 
@@ -577,12 +593,12 @@ def update_plan_day(
 def list_knowledge_gaps(
     current_user: User = Depends(get_current_user_required),
     unresolved_only: bool = Query(True, description="Only return unresolved gaps"),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """List the authenticated user's knowledge gaps."""
     query = db.query(KnowledgeGap).filter(KnowledgeGap.user_id == current_user.id)
     if unresolved_only:
-        query = query.filter(KnowledgeGap.is_resolved == False)
+        query = query.filter(KnowledgeGap.is_resolved.is_(False))
 
     gaps = query.order_by(KnowledgeGap.severity.desc(), KnowledgeGap.detected_at.desc()).all()
     return gaps
@@ -592,11 +608,9 @@ def list_knowledge_gaps(
 def resolve_knowledge_gap(
     gap_id: int,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Mark a knowledge gap as resolved."""
-    from datetime import datetime, timezone
-
     gap = (
         db.query(KnowledgeGap)
         .filter(KnowledgeGap.id == gap_id, KnowledgeGap.user_id == current_user.id)
@@ -621,15 +635,15 @@ def resolve_knowledge_gap(
 @router.get("/active-plan", response_model=Optional[LearningPlanResponse])
 def get_active_plan(
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Get the user's currently active learning plan."""
     plan = (
         db.query(LearningPlan)
         .filter(
             LearningPlan.user_id == current_user.id,
-            LearningPlan.is_active == True,
-            LearningPlan.is_completed == False,
+            LearningPlan.is_active.is_(True),
+            LearningPlan.is_completed.is_(False),
         )
         .order_by(LearningPlan.created_at.desc())
         .first()
@@ -641,11 +655,10 @@ def get_active_plan(
 @router.get("/active-plan/today", response_model=Optional[LearningPlanDayResponse])
 def get_todays_plan(
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Get today's scheduled learning activities."""
-    from datetime import date
-
+    # Same clock the planner uses when it assigns scheduled_date.
     today = date.today()
 
     # Find active plan
@@ -653,8 +666,8 @@ def get_todays_plan(
         db.query(LearningPlan)
         .filter(
             LearningPlan.user_id == current_user.id,
-            LearningPlan.is_active == True,
-            LearningPlan.is_completed == False,
+            LearningPlan.is_active.is_(True),
+            LearningPlan.is_completed.is_(False),
         )
         .order_by(LearningPlan.created_at.desc())
         .first()

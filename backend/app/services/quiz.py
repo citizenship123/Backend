@@ -12,17 +12,20 @@ Features:
 
 import hashlib
 import json
+import logging
 import random
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+import httpx
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import and_, desc, func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from ..ai import EmbeddingService, chat_completion, get_embedding_service
+from ..ai import AIClientError, EmbeddingService, chat_completion, get_embedding_service
 from ..config import settings
 from ..database import get_db
 from ..models.document import Document, DocumentChunk, DocumentStatus
@@ -38,6 +41,12 @@ from ..models.user import User
 from .access import readable_documents
 from .citations import Citation, CitationManager, citation_manager
 from .retrieval import RetrievalService, get_retrieval_service
+
+logger = logging.getLogger(__name__)
+
+# Everything a model call can raise for reasons outside our control: transport
+# failures, an unusable completion, or JSON that does not match the contract.
+AI_RESPONSE_ERRORS = (httpx.HTTPError, AIClientError, json.JSONDecodeError)
 
 
 @dataclass
@@ -136,6 +145,9 @@ class QuizService:
         """
         # Validate documents exist and are processed
         documents = self._validate_documents(user_id, document_ids)
+        # Everything below works from the validated ids, never the raw request,
+        # so an id the caller cannot read is neither retrieved from nor stored.
+        document_ids = [document.id for document in documents]
 
         # Default question types
         if question_types is None:
@@ -403,59 +415,66 @@ class QuizService:
         else:
             query = "Generate comprehensive quiz questions covering key concepts"
 
-        # Use retrieval service for semantic search
-        try:
-            results, _ = self.retrieval_service.retrieve(
-                query=query,
-                user_id=user_id,
-                k=num_chunks,
-                document_ids=document_ids,
-                languages=[language] if language else None,
-            )
-
-            # Convert to dictionary format
-            chunks = []
-            for result in results:
-                chunks.append(
-                    {
-                        "chunk_id": result.chunk_id,
-                        "document_id": result.document_id,
-                        "content": result.content,
-                        "score": result.score,
-                        "page_number": result.page_number,
-                        "section_title": result.section_title,
-                        "language": result.language,
-                        "metadata": result.metadata,
-                        "document_title": result.metadata.get("document_title", ""),
-                    }
-                )
-
-            return chunks
-
-        except Exception as e:
-            # Fallback to direct chunk retrieval
-            chunks = (
-                self.db.query(DocumentChunk)
-                .filter(DocumentChunk.document_id.in_(document_ids))
-                .order_by(DocumentChunk.chunk_index)
-                .limit(num_chunks * 2)
-                .all()
-            )
-
+        results, _ = self.retrieval_service.retrieve(
+            query=query,
+            user_id=user_id,
+            k=num_chunks,
+            document_ids=document_ids,
+            languages=[language] if language else None,
+        )
+        if results:
             return [
                 {
-                    "chunk_id": chunk.id,
-                    "document_id": chunk.document_id,
-                    "content": chunk.content,
-                    "score": 1.0,
-                    "page_number": chunk.page_number,
-                    "section_title": chunk.section_title,
-                    "language": "en",
-                    "metadata": {},
-                    "document_title": "",
+                    "chunk_id": result.chunk_id,
+                    "document_id": result.document_id,
+                    "content": result.content,
+                    "score": result.score,
+                    "page_number": result.page_number,
+                    "section_title": result.section_title,
+                    "language": result.language,
+                    "metadata": result.metadata,
+                    "document_title": result.metadata.get("document_title", ""),
                 }
-                for chunk in chunks
+                for result in results
             ]
+
+        if topic:
+            # Nothing matched the requested topic; unrelated text would produce
+            # an off-topic quiz, so the caller reports that nothing was found.
+            return []
+
+        # Semantic search returns nothing when embeddings are unavailable or the
+        # chunks were never embedded. A whole-document quiz does not need
+        # ranking, so read the documents in order instead.
+        logger.warning(
+            "Semantic retrieval returned no chunks for user=%s; using document order", user_id
+        )
+        ordered_chunks = (
+            self.db.query(DocumentChunk, Document.title, Document.language)
+            .join(Document, DocumentChunk.document_id == Document.id)
+            .filter(
+                DocumentChunk.document_id.in_(document_ids),
+                readable_documents(user_id),
+                Document.status == DocumentStatus.COMPLETED,
+            )
+            .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)
+            .limit(num_chunks)
+            .all()
+        )
+        return [
+            {
+                "chunk_id": chunk.id,
+                "document_id": chunk.document_id,
+                "content": chunk.content,
+                "score": 1.0,
+                "page_number": chunk.page_number,
+                "section_title": chunk.section_title,
+                "language": document_language or "en",
+                "metadata": {"document_title": document_title or ""},
+                "document_title": document_title or "",
+            }
+            for chunk, document_title, document_language in ordered_chunks
+        ]
 
     def _generate_quiz_title(self, documents: List[Document], topic: Optional[str]) -> str:
         """Generate a descriptive quiz title."""
@@ -506,7 +525,6 @@ class QuizService:
             adaptive=adaptive,
         )
 
-        # Call AI API
         try:
             response_content = chat_completion(
                 [
@@ -519,34 +537,45 @@ class QuizService:
                 timeout=25.0,
             )
             questions_data = json.loads(response_content)
-
-            # Process and validate questions
-            generated_questions = []
-            for q_data in questions_data.get("questions", []):
-                question = self._parse_generated_question(q_data, chunks, documents, context)
-                if question:
-                    # Check for duplicates
-                    if not self._is_duplicate_question(question, context):
-                        generated_questions.append(question)
-                        context.generated_questions.append(question)
-
-                # Stop if we have enough questions
-                if len(generated_questions) >= num_questions:
-                    break
-
-            # Apply difficulty scaling if adaptive
-            if adaptive:
-                generated_questions = self._apply_adaptive_difficulty(
-                    generated_questions, difficulty
-                )
-
-            return generated_questions[:num_questions]
-
-        except Exception as e:
+        except AI_RESPONSE_ERRORS as error:
+            # The provider's message stays in the log; callers get a stable one.
+            logger.exception("Quiz question generation failed")
             raise HTTPException(
-                status_code=500,
-                detail=f"Failed to generate quiz questions: {str(e)}",
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The AI model could not generate quiz questions.",
+            ) from error
+
+        raw_questions = (
+            questions_data.get("questions") if isinstance(questions_data, dict) else None
+        )
+        if not isinstance(raw_questions, list):
+            logger.error("Quiz generation response has no 'questions' list")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The AI model could not generate quiz questions.",
             )
+
+        generated_questions: List[GeneratedQuestion] = []
+        for raw_question in raw_questions:
+            question = self._parse_generated_question(raw_question, chunks, documents, context)
+            if question and not self._is_duplicate_question(question, context):
+                generated_questions.append(question)
+                context.generated_questions.append(question)
+
+            if len(generated_questions) >= num_questions:
+                break
+
+        if len(generated_questions) < min(num_questions, len(raw_questions)):
+            logger.warning(
+                "Kept %d of %d generated quiz questions after validation",
+                len(generated_questions),
+                len(raw_questions),
+            )
+
+        if adaptive:
+            generated_questions = self._apply_adaptive_difficulty(generated_questions, difficulty)
+
+        return generated_questions[:num_questions]
 
     def _get_system_prompt(self) -> str:
         """Get the system prompt for quiz generation."""
@@ -643,7 +672,10 @@ Return the questions as JSON in the exact shape defined in the system message.""
         documents: List[Document],
         context: QuizGenerationContext,
     ) -> Optional[GeneratedQuestion]:
-        """Parse and validate a generated question."""
+        """Parse and validate a generated question; None when it breaks the contract."""
+        if not isinstance(q_data, dict):
+            logger.warning("Discarding generated question that is not an object")
+            return None
         try:
             # Validate required fields
             required_fields = ["question_text", "question_type", "correct_answer"]
@@ -734,7 +766,10 @@ Return the questions as JSON in the exact shape defined in the system message.""
                 semantic_hash=semantic_hash,
             )
 
-        except Exception as e:
+        except (AttributeError, KeyError, TypeError, ValueError):
+            # Model output with the wrong field types. The question is dropped,
+            # but a prompt-contract regression must be visible in the logs.
+            logger.warning("Discarding malformed generated question", exc_info=True)
             return None
 
     def _generate_semantic_hash(self, text: str) -> str:
@@ -918,30 +953,33 @@ Return the questions as JSON in the exact shape defined in the system message.""
 
         return attempt
 
+    def _get_active_attempt(
+        self, user_id: int, attempt_id: int, *, lock: bool = False
+    ) -> QuizAttempt:
+        """The caller's in-progress attempt, or 404."""
+        query = self.db.query(QuizAttempt).filter(
+            QuizAttempt.id == attempt_id,
+            QuizAttempt.user_id == user_id,
+            QuizAttempt.status == "in_progress",
+        )
+        if lock:
+            query = query.with_for_update()
+        attempt = query.first()
+        if not attempt:
+            raise HTTPException(status_code=404, detail="Active attempt not found")
+        return attempt
+
     def submit_answer(
         self,
         user_id: int,
         attempt_id: int,
         question_id: int,
-        answer_data: Any,
+        answer_text: str,
     ) -> Dict[str, Any]:
-        """Submit an answer for a quiz question with detailed feedback."""
+        """Grade and record one answer, completing the attempt on the last one."""
+        already_answered = HTTPException(status_code=409, detail="Question already answered")
 
-        # Verify attempt belongs to user
-        attempt = (
-            self.db.query(QuizAttempt)
-            .filter(
-                QuizAttempt.id == attempt_id,
-                QuizAttempt.user_id == user_id,
-                QuizAttempt.status == "in_progress",
-            )
-            .with_for_update()
-            .first()
-        )
-        if not attempt:
-            raise HTTPException(status_code=404, detail="Active attempt not found")
-
-        # Get question
+        attempt = self._get_active_attempt(user_id, attempt_id)
         question = (
             self.db.query(QuizQuestion)
             .filter(
@@ -953,28 +991,27 @@ Return the questions as JSON in the exact shape defined in the system message.""
         if not question:
             raise HTTPException(status_code=404, detail="Question not found")
 
-        # Get answer text
-        answer_text = answer_data.answer if hasattr(answer_data, "answer") else str(answer_data)
-
-        # Check if already answered
-        existing_answer = (
-            self.db.query(QuizAnswer)
-            .filter(
-                QuizAnswer.attempt_id == attempt_id,
-                QuizAnswer.question_id == question_id,
-            )
+        # Cheap early exit so a repeated submission never pays for grading.
+        if (
+            self.db.query(QuizAnswer.id)
+            .filter(QuizAnswer.attempt_id == attempt_id, QuizAnswer.question_id == question_id)
             .first()
-        )
+        ):
+            raise already_answered
 
-        if existing_answer:
-            raise HTTPException(status_code=409, detail="Question already answered")
-
-        # Evaluate answer
+        # Grading a short answer is a model call lasting up to a minute. Detach
+        # the question and end the read transaction first, so the call holds
+        # neither a row lock nor a pooled connection.
+        self.db.expunge(question)
+        self.db.commit()
         is_correct, feedback, confidence = self._evaluate_answer(
             question=question,
             user_answer=answer_text,
         )
 
+        # Lock only for the write: it serializes the completion check below. The
+        # attempt may have been completed while the answer was being graded.
+        attempt = self._get_active_attempt(user_id, attempt_id, lock=True)
         answer = QuizAnswer(
             attempt_id=attempt_id,
             question_id=question_id,
@@ -985,12 +1022,17 @@ Return the questions as JSON in the exact shape defined in the system message.""
             points_earned=question.points if is_correct else 0,
         )
         self.db.add(answer)
+        try:
+            self.db.flush()
+        except IntegrityError as error:
+            # A concurrent submission for the same question won the unique
+            # constraint on (attempt_id, question_id).
+            self.db.rollback()
+            raise already_answered from error
 
+        attempt_completed = self._check_attempt_completion(attempt)
         self.db.commit()
         self.db.refresh(answer)
-
-        # Check if all questions answered
-        attempt_completed = self._check_attempt_completion(attempt)
 
         return {
             "answer": answer,
@@ -1064,17 +1106,38 @@ Respond with JSON only:
                 timeout=60.0,
             )
 
-            eval_result = json.loads(eval_content)
-            return (
-                eval_result.get("is_correct", False),
-                eval_result.get("feedback"),
-                eval_result.get("confidence", 0.5),
+            evaluation = json.loads(eval_content)
+            if not isinstance(evaluation, dict) or not isinstance(
+                evaluation.get("is_correct"), bool
+            ):
+                raise AIClientError("Grading response does not match the expected shape")
+        except AI_RESPONSE_ERRORS:
+            # Without the model only an exact match can be trusted. A substring
+            # test would mark fragments such as "a" or "the" as correct.
+            logger.exception("Short-answer grading failed for question %s", question.id)
+            is_correct = self._normalize_answer(user_answer) == self._normalize_answer(
+                question.correct_answer
             )
+            return is_correct, None, None
 
-        except Exception:
-            # Fallback to simple text matching
-            is_correct = user_answer.strip().lower() in question.correct_answer.strip().lower()
-            return is_correct, None, 0.7 if is_correct else 0.5
+        feedback = evaluation.get("feedback")
+        confidence = evaluation.get("confidence")
+        return (
+            evaluation["is_correct"],
+            feedback if isinstance(feedback, str) else None,
+            (
+                float(confidence)
+                if isinstance(confidence, (int, float))
+                and not isinstance(confidence, bool)
+                and 0.0 <= confidence <= 1.0
+                else None
+            ),
+        )
+
+    @staticmethod
+    def _normalize_answer(text: str) -> str:
+        """Case- and whitespace-insensitive form used for exact comparison."""
+        return " ".join(text.casefold().split())
 
     def _check_attempt_completion(self, attempt: QuizAttempt) -> bool:
         """Check if all questions have been answered and complete the attempt."""
@@ -1126,6 +1189,13 @@ Respond with JSON only:
         )
 
         total = self.db.query(QuizAttempt).filter(QuizAttempt.user_id == user_id).count()
+        total_questions_answered = (
+            self.db.query(func.count(QuizAnswer.id))
+            .join(QuizAttempt, QuizAnswer.attempt_id == QuizAttempt.id)
+            .filter(QuizAttempt.user_id == user_id)
+            .scalar()
+            or 0
+        )
 
         # Calculate statistics
         completed_attempts = [a for a in attempts if a.completed_at]
@@ -1150,6 +1220,12 @@ Respond with JSON only:
             "best_score": best_score,
             "average_score": average_score,
             "total_attempts": len(completed_attempts),
+            "total_questions_answered": total_questions_answered,
+            # Oldest first, so the scores read as a progression.
+            "performance_trend": [
+                {"attempt_id": a.id, "completed_at": a.completed_at, "score": a.score}
+                for a in sorted(completed_attempts, key=lambda a: a.completed_at)
+            ],
             "passed_attempts": len([a for a in completed_attempts if a.passed]),
             "quizzes_by_difficulty": difficulty_counts,
         }
@@ -1196,7 +1272,7 @@ Respond with JSON only:
                 self.db.query(QuizAnswer)
                 .filter(
                     QuizAnswer.question_id == q.id,
-                    QuizAnswer.is_correct == True,
+                    QuizAnswer.is_correct.is_(True),
                 )
                 .count()
             )
@@ -1359,7 +1435,7 @@ Respond with JSON only:
 
 
 def get_quiz_service(
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
     retrieval_service: RetrievalService = Depends(get_retrieval_service),
 ) -> QuizService:

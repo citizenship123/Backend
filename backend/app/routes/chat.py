@@ -26,6 +26,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, PositiveInt
+from sqlalchemy.orm import Session
 
 from ..ai import (
     SUPPORTED_AUDIO_TYPES,
@@ -39,6 +40,7 @@ from ..models.conversation import Conversation, Message
 from ..models.user import User
 from ..services.auth import get_current_user_required
 from ..services.rag import RAGService, get_rag_service
+from ..services.rate_limit import limit_ai_requests
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 logger = logging.getLogger(__name__)
@@ -74,12 +76,43 @@ class CreateConversationRequest(BaseModel):
     document_ids: Optional[List[PositiveInt]] = Field(default=None, max_length=50)
 
 
-@router.post("", response_model=ChatResponse)
+def _get_or_create_conversation(db: Session, request: ChatRequest, user: User) -> Conversation:
+    """Continue the caller's conversation, or start one titled after the query."""
+    if request.conversation_id:
+        conversation = (
+            db.query(Conversation)
+            .filter(
+                Conversation.id == request.conversation_id,
+                Conversation.user_id == user.id,
+            )
+            .first()
+        )
+        if not conversation:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found",
+            )
+        return conversation
+
+    conversation = Conversation(
+        user_id=user.id,
+        title=request.query[:50] + "..." if len(request.query) > 50 else request.query,
+        context_documents=(
+            json.dumps({"document_ids": request.document_ids}) if request.document_ids else None
+        ),
+    )
+    db.add(conversation)
+    db.commit()
+    db.refresh(conversation)
+    return conversation
+
+
+@router.post("", response_model=ChatResponse, dependencies=[Depends(limit_ai_requests)])
 async def chat(
     request: ChatRequest,
     current_user: User = Depends(get_current_user_required),
     rag_service: RAGService = Depends(get_rag_service),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
     Chat with your documents using RAG (Retrieval-Augmented Generation).
@@ -102,63 +135,14 @@ async def chat(
     - **message_id**: The message ID
     - **knowledge_gap**: Optional knowledge gap detection
     """
-    # Get or create conversation
-    conversation = None
-    if request.conversation_id:
-        conversation = (
-            db.query(Conversation)
-            .filter(
-                Conversation.id == request.conversation_id,
-                Conversation.user_id == current_user.id,
-            )
-            .first()
-        )
-        if not conversation:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Conversation not found",
-            )
-    else:
-        # Create new conversation
-        doc_ids_json = None
-        if request.document_ids:
-            import json
+    conversation = _get_or_create_conversation(db, request, current_user)
 
-            doc_ids_json = json.dumps({"document_ids": request.document_ids})
-        conversation = Conversation(
-            user_id=current_user.id,
-            title=request.query[:50] + "..." if len(request.query) > 50 else request.query,
-            context_documents=doc_ids_json,
-        )
-        db.add(conversation)
-        db.commit()
-        db.refresh(conversation)
-
-    # Get conversation history (for context)
-    conversation_history = []
-    if conversation:
-        messages = (
-            db.query(Message)
-            .filter(Message.conversation_id == conversation.id)
-            .order_by(Message.created_at.desc())
-            .limit(6)  # Last 3 exchanges (user + assistant)
-            .all()
-        )
-        # Build conversation history for AI context
-        for msg in reversed(messages):
-            conversation_history.append(
-                {
-                    "role": "user" if msg.role == "user" else "assistant",
-                    "content": msg.content,
-                }
-            )
-
-    # Generate answer using RAG
+    # The RAG service loads the conversation history itself.
     try:
         response = await rag_service.chat(
             user_id=current_user.id,
             query=request.query,
-            conversation_id=conversation.id if conversation else None,
+            conversation_id=conversation.id,
             document_ids=request.document_ids,
             language=request.language,
         )
@@ -177,15 +161,12 @@ async def chat(
     )
     db.add(user_message)
 
-    # Save assistant message
-    import json as json_lib
-
     assistant_message = Message(
         conversation_id=conversation.id,
         role="assistant",
         content=response["answer"],
-        sources=json_lib.dumps(response.get("sources", [])),
-        retrieved_chunks=json_lib.dumps(response.get("citations", [])),
+        sources=json.dumps(response.get("sources", [])),
+        retrieved_chunks=json.dumps(response.get("citations", [])),
         confidence_score=0.8 if response.get("confidence") == "high" else 0.5,
         model=response.get("model", ""),
         token_count=response.get("tokens_used", 0),
@@ -210,12 +191,12 @@ async def chat(
     )
 
 
-@router.post("/stream")
+@router.post("/stream", dependencies=[Depends(limit_ai_requests)])
 async def chat_stream(
     request: ChatRequest,
     current_user: User = Depends(get_current_user_required),
     rag_service: RAGService = Depends(get_rag_service),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
     Streaming version of /chat using Server-Sent Events (SSE).
@@ -227,34 +208,7 @@ async def chat_stream(
        "knowledge_gap": {...}?} — final metadata after the answer completes
     - {"type": "error", "detail": "..."} — if generation fails
     """
-    # Get or create conversation (same rules as the non-streaming endpoint)
-    conversation = None
-    if request.conversation_id:
-        conversation = (
-            db.query(Conversation)
-            .filter(
-                Conversation.id == request.conversation_id,
-                Conversation.user_id == current_user.id,
-            )
-            .first()
-        )
-        if not conversation:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Conversation not found",
-            )
-    else:
-        doc_ids_json = None
-        if request.document_ids:
-            doc_ids_json = json.dumps({"document_ids": request.document_ids})
-        conversation = Conversation(
-            user_id=current_user.id,
-            title=request.query[:50] + "..." if len(request.query) > 50 else request.query,
-            context_documents=doc_ids_json,
-        )
-        db.add(conversation)
-        db.commit()
-        db.refresh(conversation)
+    conversation = _get_or_create_conversation(db, request, current_user)
 
     async def event_generator():
         answer = ""
@@ -335,10 +289,13 @@ class TranscribeResponse(BaseModel):
     text: str
 
 
-@router.post("/transcribe", response_model=TranscribeResponse)
+@router.post(
+    "/transcribe", response_model=TranscribeResponse, dependencies=[Depends(limit_ai_requests)]
+)
 async def transcribe_voice_message(
     audio: UploadFile = File(..., description="Recorded voice message"),
-    language: str = Form("en", description="Expected language hint (en, uz, ru)"),
+    # A hint only: the transcriber handles languages it has no name for.
+    language: str = Form("en", max_length=10, description="Expected language hint (en, uz, ru)"),
     current_user: User = Depends(get_current_user_required),
     transcription_service: TranscriptionService = Depends(get_transcription_service),
 ):
@@ -379,7 +336,7 @@ async def transcribe_voice_message(
 async def list_conversations(
     limit: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
     List the authenticated user's conversations.
@@ -410,7 +367,7 @@ async def list_conversations(
 async def get_conversation(
     conversation_id: int,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
     Get a specific conversation with all messages.
@@ -464,7 +421,7 @@ async def get_conversation(
 async def delete_conversation(
     conversation_id: int,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
     Delete a conversation and all its messages.

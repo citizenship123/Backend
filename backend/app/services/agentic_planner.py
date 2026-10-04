@@ -29,6 +29,14 @@ from .access import readable_documents
 logger = logging.getLogger(__name__)
 
 
+class LearningPlanError(ValueError):
+    """A request the planner refuses, with a message that is safe to show.
+
+    Subclasses ValueError for existing callers; routes catch this type only, so
+    an unrelated ValueError is never echoed to the client.
+    """
+
+
 class WorkloadBalancer:
     """Manages workload distribution across learning plan days."""
 
@@ -267,11 +275,13 @@ class RetryManager:
                 return result, attempt, None
             except Exception as e:
                 last_error = str(e)
-                logger.warning(f"Attempt {attempt + 1}/{self.max_retries + 1} failed: {last_error}")
+                logger.warning(
+                    "Attempt %d/%d failed: %s", attempt + 1, self.max_retries + 1, last_error
+                )
 
                 if attempt < self.max_retries:
                     delay = self.calculate_delay(attempt)
-                    logger.info(f"Retrying in {delay:.1f} seconds...")
+                    logger.info("Retrying in %.1f seconds...", delay)
                     time.sleep(delay)
 
         return None, self.max_retries + 1, last_error
@@ -410,7 +420,7 @@ class AgenticLearningPlanner:
         # Validate user
         user = self.db.query(User).filter(User.id == user_id).first()
         if not user:
-            raise ValueError(f"User {user_id} not found")
+            raise LearningPlanError("User not found")
 
         # Calculate total_days from target_date if provided
         if target_date and not total_days:
@@ -552,8 +562,12 @@ class AgenticLearningPlanner:
                 document_context=document_context,
             )
             return plan_days, {"method": "ai_generation", "model": self.model}
-        except Exception as e:
-            logger.warning(f"AI generation failed: {e}. Falling back to template-based generation.")
+        except Exception:
+            # Deliberate boundary: any provider or parsing failure degrades to
+            # the deterministic template plan rather than failing the request.
+            logger.warning(
+                "AI plan generation failed; using template-based generation", exc_info=True
+            )
 
         # Fallback to template-based generation
         plan_days = self._generate_with_template(
@@ -605,7 +619,7 @@ class AgenticLearningPlanner:
             try:
                 batch = self._coerce_plan_days(result)
             except (json.JSONDecodeError, ValueError) as e:
-                raise ValueError(f"Failed to parse AI plan response: {e}")
+                raise ValueError(f"Failed to parse AI plan response: {e}") from e
             if len(batch) != batch_size:
                 raise ValueError(f"AI returned {len(batch)} of {batch_size} requested days")
             plan_days.extend(
@@ -1063,28 +1077,28 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
             .first()
         )
         if not plan:
-            raise ValueError(f"Plan {plan_id} not found for user {user_id}")
+            raise LearningPlanError("Plan not found")
 
         if plan.is_completed:
-            raise ValueError("Cannot adapt a completed plan")
+            raise LearningPlanError("Cannot adapt a completed plan")
 
         # Get current progress
         completed_days = (
             self.db.query(LearningPlanDay)
-            .filter(LearningPlanDay.plan_id == plan_id, LearningPlanDay.is_completed == True)
+            .filter(LearningPlanDay.plan_id == plan_id, LearningPlanDay.is_completed.is_(True))
             .count()
         )
 
         remaining_days = plan.total_days - completed_days
         if remaining_days <= 0:
-            raise ValueError("No remaining days to adapt")
+            raise LearningPlanError("No remaining days to adapt")
 
         # Get current day's plan days that are not completed
         future_days = (
             self.db.query(LearningPlanDay)
             .filter(
                 LearningPlanDay.plan_id == plan_id,
-                LearningPlanDay.is_completed == False,
+                LearningPlanDay.is_completed.is_(False),
             )
             .order_by(LearningPlanDay.day_number)
             .all()
@@ -1239,7 +1253,7 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
             self.db.query(KnowledgeGap)
             .filter(
                 KnowledgeGap.user_id == user_id,
-                KnowledgeGap.is_resolved == False,
+                KnowledgeGap.is_resolved.is_(False),
             )
             .order_by(
                 # severity is stored as text; rank it explicitly so "high"
@@ -1307,7 +1321,7 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
             .first()
         )
         if not plan:
-            raise ValueError("Plan not found")
+            raise LearningPlanError("Plan not found")
 
         plan_day = (
             self.db.query(LearningPlanDay)
@@ -1318,7 +1332,7 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
             .first()
         )
         if not plan_day:
-            raise ValueError("Day not found")
+            raise LearningPlanError("Day not found")
 
         previous_incomplete = (
             self.db.query(LearningPlanDay)
@@ -1330,7 +1344,7 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
             .first()
         )
         if previous_incomplete:
-            raise ValueError(f"Complete day {previous_incomplete.day_number} first")
+            raise LearningPlanError(f"Complete day {previous_incomplete.day_number} first")
 
         plan_day.is_completed = True
         plan_day.completed_at = datetime.now(timezone.utc)
@@ -1353,7 +1367,7 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
         total_days = plan.total_days
         completed_days = (
             self.db.query(LearningPlanDay)
-            .filter(LearningPlanDay.plan_id == plan.id, LearningPlanDay.is_completed == True)
+            .filter(LearningPlanDay.plan_id == plan.id, LearningPlanDay.is_completed.is_(True))
             .count()
         )
 
@@ -1373,11 +1387,11 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
             .first()
         )
         if not plan:
-            raise ValueError("Plan not found")
+            raise LearningPlanError("Plan not found")
 
         days_completed = (
             self.db.query(LearningPlanDay)
-            .filter(LearningPlanDay.plan_id == plan_id, LearningPlanDay.is_completed == True)
+            .filter(LearningPlanDay.plan_id == plan_id, LearningPlanDay.is_completed.is_(True))
             .count()
         )
 

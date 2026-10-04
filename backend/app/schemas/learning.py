@@ -155,6 +155,21 @@ class LearningGoalCreate(LearningGoalBase):
     pass
 
 
+class LearningGoalUpdate(BaseModel):
+    """Partial update of a learning goal; omitted fields are left unchanged."""
+
+    title: Optional[str] = Field(None, min_length=1, max_length=255, description="Goal title")
+    description: Optional[str] = Field(None, description="Goal description")
+    target_date: Optional[date] = Field(None, description="Target completion date")
+    is_active: Optional[bool] = Field(None, description="Whether the goal is still pursued")
+
+
+class PlanDayNotesUpdate(BaseModel):
+    """The learner's own notes for one plan day."""
+
+    user_notes: str = Field(..., max_length=10_000)
+
+
 class LearningGoalResponse(LearningGoalBase):
     """Schema for learning goal response."""
 
