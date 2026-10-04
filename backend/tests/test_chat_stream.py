@@ -11,6 +11,9 @@ import json
 
 import httpx
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
 from app.ai import client as ai_client
 from app.database import get_db
 from app.models.conversation import Conversation, Message
@@ -18,8 +21,6 @@ from app.routes.chat import ChatRequest
 from app.routes.chat import router as chat_router
 from app.services.auth import get_current_user_required
 from app.services.rag import RAGService, get_rag_service
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 # Captured at import time, before conftest's block_external_ai_calls patches it.
 # TestClient is built on httpx.Client, so SSE endpoint tests need the real send.

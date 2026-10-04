@@ -8,13 +8,14 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
 from app.config import settings
 from app.models.telegram import TelegramUser
 from app.routes.telegram import router as telegram_router
 from app.services import link_codes
 from app.services.telegram_bot import telegram_bot
-from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
 
 _REAL_CLIENT_SEND = httpx.Client.send
 

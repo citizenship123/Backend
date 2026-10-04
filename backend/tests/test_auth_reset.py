@@ -6,11 +6,12 @@ from email.parser import BytesParser
 
 import httpx
 import pytest
+from fastapi import HTTPException
+
 from app.config import settings
 from app.routes.auth import request_password_reset
 from app.schemas.auth import PasswordResetRequest, RefreshRequest, UserLogin
 from app.services.auth import AuthService
-from fastapi import HTTPException
 
 
 def test_reset_link_is_single_use_and_revokes_sessions(db_session, test_user):
@@ -32,8 +33,9 @@ def test_reset_link_is_single_use_and_revokes_sessions(db_session, test_user):
     with pytest.raises(HTTPException):
         service.reset_password(reset_token, "another-password")
 
-    from app.routes.auth import refresh_token
     from fastapi import Response
+
+    from app.routes.auth import refresh_token
 
     with pytest.raises(HTTPException) as exc:
         refresh_token(

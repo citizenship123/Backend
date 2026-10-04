@@ -10,6 +10,12 @@ import logging
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
+from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+
 from app.config import settings
 from app.database import Base, engine, get_db
 from app.routes import (
@@ -24,11 +30,6 @@ from app.routes import (
 )
 from app.services.document import validate_document_storage
 from app.services.telegram_bot import reminder_scheduler, telegram_bot
-from fastapi import FastAPI, Request, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
-from sqlalchemy import text
 
 logger = logging.getLogger(__name__)
 
