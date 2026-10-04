@@ -248,9 +248,12 @@ AWS_SECRET_ACCESS_KEY=your-neon-storage-secret-key
 # Optional integrations
 TELEGRAM_BOT_TOKEN=...
 GOOGLE_CLIENT_ID=...          # Google OAuth sign-in
-EMAIL_PROVIDER=brevo          # or gmail; both use HTTPS on Render Free
-BREVO_API_KEY=...             # Brevo password-reset delivery
-EMAIL_FROM="Ilm AI <login@your-verified-domain.com>"
+EMAIL_PROVIDER=gmail          # HTTPS delivery on Render Free
+EMAIL_FROM="Ilm AI <your-address@gmail.com>"
+GMAIL_SENDER_EMAIL=your-address@gmail.com
+GMAIL_OAUTH_CLIENT_ID=...     # separate from the public Google sign-in client
+GMAIL_OAUTH_CLIENT_SECRET=...
+GMAIL_OAUTH_REFRESH_TOKEN=... # gmail.send scope only
 FRONTEND_URL=https://ilm-ai-green.vercel.app
 SENTRY_DSN=...
 ```
