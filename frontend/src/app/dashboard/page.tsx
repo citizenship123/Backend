@@ -5,14 +5,20 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AppShell } from '@/components/app-shell';
 import {
+  ArrowUpRight,
+  CalendarCheck,
   CheckCircle2,
   Circle,
   FileText,
+  ListChecks,
   Loader2,
+  MessageCircle,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { StatusBadge } from '@/components/ui';
+import { AnimatedLogo } from '@/components/logo';
 import { useI18n } from '@/components/i18n-provider';
 
 interface User {
@@ -195,18 +201,50 @@ export default function DashboardPage() {
       cta: t('dashboard.createPlan'),
     },
   ];
+  const quickActions = [
+    { href: '/chat', title: t('nav.companion'), desc: t('chat.askHint'), Icon: MessageCircle, tone: 'bg-primary/10 text-primary' },
+    { href: '/documents/upload', title: t('dashboard.uploadDocument'), desc: t('dashboard.uploadHint'), Icon: UploadCloud, tone: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300' },
+    { href: '/quizzes/generate', title: t('dashboard.generateQuiz'), desc: t('dashboard.quizHint'), Icon: ListChecks, tone: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' },
+    { href: '/learning-plans/generate', title: t('dashboard.createPlan'), desc: t('dashboard.planHint'), Icon: CalendarCheck, tone: 'bg-teal-500/15 text-teal-700 dark:text-teal-300' },
+  ];
   const showOnboarding = !onboardingDismissed && !onboardingSteps.every((s) => s.done);
 
   return (
     <AppShell>
       <div className="mx-auto max-w-7xl space-y-6">
-        <div className="rounded-3xl border border-primary/15 bg-gradient-to-br from-primary/10 via-card to-card p-6 shadow-sm sm:p-8">
-          <p className="text-xs font-bold uppercase tracking-[0.12em] text-primary">{t('dashboard.workspace')}</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
-            {greeting}, {firstName}
-          </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{t('dashboard.resume')}</p>
+        <div className="relative overflow-hidden rounded-3xl border border-primary/15 bg-gradient-to-br from-primary/10 via-card to-accent/60 p-6 shadow-sm sm:p-8">
+          <div className="relative z-10 max-w-xl">
+            <p className="text-xs font-bold uppercase tracking-[0.12em] text-primary">{t('dashboard.workspace')}</p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+              {greeting}, {firstName}
+            </h1>
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">{t('dashboard.resume')}</p>
+          </div>
+          <div className="pointer-events-none absolute right-8 top-1/2 hidden -translate-y-1/2 sm:block" aria-hidden="true">
+            <AnimatedLogo size={112} />
+          </div>
         </div>
+
+        <nav aria-label={t('nav.study')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {quickActions.map(({ href, title, desc, Icon, tone }) => (
+            <Link
+              key={href}
+              href={href}
+              className="group flex flex-col gap-3 rounded-2xl border bg-card p-3.5 sm:p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+            >
+              <div className="flex items-center justify-between">
+                <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${tone}`}>
+                  <Icon className="h-5 w-5" aria-hidden />
+                </span>
+                <ArrowUpRight className="h-4 w-4 text-muted-foreground/50 transition group-hover:text-primary" aria-hidden />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-foreground">{title}</p>
+                <p className="mt-1 hidden line-clamp-2 text-xs leading-5 text-muted-foreground sm:block">{desc}</p>
+              </div>
+            </Link>
+          ))}
+        </nav>
 
         {/* First-run guide — an ordered path through the core loop for new users */}
         {showOnboarding && (
