@@ -18,6 +18,8 @@ export interface User {
   is_verified: boolean;
   role: string;
   preferred_language: string;
+  /** False for Google-only accounts, which have no password to change. */
+  has_password: boolean;
 }
 
 export interface AuthResponse {
@@ -66,12 +68,38 @@ export type PostKind = 'topic' | 'question' | 'project' | 'update';
 export interface WorkspacePost {
   id: number;
   author_name: string;
-  kind: PostKind | 'ai_thread' | 'ai' | 'ai_error';
+  kind: PostKind | 'ai' | 'ai_error';
   body: string;
   parent_id: number | null;
   resolved: boolean;
   created_at: string;
   can_manage: boolean;
+  /** True when this message was sent to Ilm AI. */
+  asks_ai: boolean;
+  /** Set on an AI reply: the message it answers, with enough to quote it. */
+  reply_to_id: number | null;
+  reply_to_author: string | null;
+  reply_to_excerpt: string | null;
+  /** The file attached to the message, while it is still shared in the group. */
+  attachment: PostAttachment | null;
+}
+
+export interface PostAttachment {
+  id: number;
+  title: string | null;
+  original_filename: string;
+  file_type: string;
+  status: string;
+}
+
+/** One question to Ilm AI and its answer, as shown in the group's AI panel. */
+export interface WorkspaceAiExchange {
+  question: WorkspacePost;
+  /** null while the answer is still being generated. */
+  answer: WorkspacePost | null;
+  /** The mini-group it was asked in; null when asked from the AI panel. */
+  topic_id: number | null;
+  topic_name: string | null;
 }
 
 export type WorkspaceRole = 'owner' | 'admin' | 'member';
@@ -478,6 +506,22 @@ class ApiClient {
     return this.request<User>('/auth/me');
   }
 
+  /** Change profile fields; fields left out are not changed. */
+  async updateProfile(data: {
+    full_name?: string;
+    preferred_language?: 'en' | 'uz' | 'ru';
+  }): Promise<User> {
+    return this.request<User>('/auth/me', { method: 'PUT', body: JSON.stringify(data) });
+  }
+
+  /** Changes the password. Every session, including this one, is signed out. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.request('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+  }
+
   // Quiz endpoints
   async getQuizzes(params?: { page?: number; page_size?: number; difficulty?: string }) {
     const searchParams = new URLSearchParams();
@@ -775,48 +819,40 @@ class ApiClient {
   }
 
   // Document upload (uses FormData, handled separately from JSON requests)
+  /** POST multipart form data, refreshing the session once if it has expired. */
+  private async postForm(endpoint: string, formData: FormData): Promise<unknown> {
+    const send = () =>
+      fetch(`${API_URL}${endpoint}`, {
+        method: 'POST',
+        // No Content-Type: the browser sets the multipart boundary itself.
+        headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+        body: formData,
+      });
+
+    let response = await send();
+    if (response.status === 401 && (await this.tryRefreshToken())) {
+      response = await send();
+    }
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: 'Upload failed' }));
+      throw new Error(error.detail || 'Upload failed');
+    }
+    return response.json();
+  }
+
   async uploadDocument(
     file: File,
     title?: string,
     description?: string,
     topic?: string
   ): Promise<UploadedDocument> {
-    const url = `${API_URL}/documents/upload`;
     const formData = new FormData();
     formData.append('file', file);
     if (title) formData.append('title', title);
     if (description) formData.append('description', description);
     if (topic) formData.append('topic', topic);
 
-    const headers: Record<string, string> = {};
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
-    }
-
-    let response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
-
-    if (response.status === 401) {
-      const refreshed = await this.tryRefreshToken();
-      if (refreshed) {
-        headers['Authorization'] = `Bearer ${this.token}`;
-        response = await fetch(url, {
-          method: 'POST',
-          headers,
-          body: formData,
-        });
-      }
-    }
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Upload failed' }));
-      throw new Error(error.detail || 'Upload failed');
-    }
-
-    const payload: unknown = await response.json();
+    const payload = await this.postForm('/documents/upload', formData);
     if (!isRecord(payload) || typeof payload.id !== 'number' ||
         typeof payload.original_filename !== 'string' ||
         typeof payload.total_chunks !== 'number' || typeof payload.status !== 'string') {
@@ -926,7 +962,7 @@ class ApiClient {
     });
   }
 
-  async listWorkspacePosts(workspaceId: number, parentId?: number, before?: number, kind?: PostKind | 'ai_thread'): Promise<WorkspacePost[]> {
+  async listWorkspacePosts(workspaceId: number, parentId?: number, before?: number, kind?: PostKind): Promise<WorkspacePost[]> {
     const q = new URLSearchParams();
     if (parentId !== undefined) q.set('parent_id', String(parentId));
     if (before !== undefined) q.set('before', String(before));
@@ -934,8 +970,42 @@ class ApiClient {
     return this.request(`/workspaces/${workspaceId}/posts?${q}`);
   }
 
-  async createWorkspacePost(workspaceId: number, data: { body: string; kind: PostKind; parent_id?: number }): Promise<WorkspacePost> {
+  async createWorkspacePost(
+    workspaceId: number,
+    data: { body: string; kind: PostKind; parent_id?: number; ask_ai?: boolean }
+  ): Promise<WorkspacePost> {
     return this.request(`/workspaces/${workspaceId}/posts`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  /** Post a file into a mini-group; it is also shared with the whole group. */
+  async uploadWorkspacePostFile(
+    workspaceId: number,
+    miniGroupId: number,
+    file: File,
+    body?: string
+  ): Promise<WorkspacePost> {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (body) formData.append('body', body);
+    const payload = await this.postForm(
+      `/workspaces/${workspaceId}/posts/${miniGroupId}/files`,
+      formData
+    );
+    return payload as WorkspacePost;
+  }
+
+  /** Upload a file from this device straight into the group's shared documents. */
+  async uploadWorkspaceDocument(workspaceId: number, file: File): Promise<SharedDocument> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const payload = await this.postForm(`/workspaces/${workspaceId}/documents/upload`, formData);
+    return payload as SharedDocument;
+  }
+
+  async listWorkspaceAiChat(workspaceId: number, before?: number): Promise<WorkspaceAiExchange[]> {
+    const q = new URLSearchParams();
+    if (before !== undefined) q.set('before', String(before));
+    return this.request(`/workspaces/${workspaceId}/ai-chat?${q}`);
   }
 
   async resolveWorkspacePost(workspaceId: number, postId: number, resolved: boolean): Promise<WorkspacePost> {

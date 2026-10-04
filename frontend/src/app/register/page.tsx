@@ -72,7 +72,7 @@ export default function RegisterPage() {
           <Link href="/" className="flex items-center gap-2.5">
             <BrandMark />
             <span className="text-lg font-bold tracking-[-0.035em] text-white">
-              Ilm <span className="text-violet-300">AI</span>
+              Ilm <span className="text-cyan-300">AI</span>
             </span>
           </Link>
 

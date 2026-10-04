@@ -13,6 +13,7 @@ import {
   MessageSquareText,
   Pencil,
   Send,
+  Settings,
   Sparkles,
   Tags,
   Target,
@@ -422,13 +423,22 @@ export default function ProfilePage() {
                   {t('profile.accountHint')}
                 </p>
 
-                <Link
-                  href="/settings/telegram"
-                  className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-semibold transition hover:bg-accent"
-                >
-                  <Send className="h-4 w-4" aria-hidden />
-                  Telegram
-                </Link>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href="/settings"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-semibold transition hover:bg-accent"
+                  >
+                    <Settings className="h-4 w-4" aria-hidden />
+                    {t('nav.settings')}
+                  </Link>
+                  <Link
+                    href="/settings/telegram"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-semibold transition hover:bg-accent"
+                  >
+                    <Send className="h-4 w-4" aria-hidden />
+                    Telegram
+                  </Link>
+                </div>
 
                 {memberSince && (
                   <p className="flex items-center gap-1.5 border-t pt-4 text-xs text-muted-foreground">

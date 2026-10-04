@@ -1,19 +1,28 @@
 'use client';
 
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import {
   Check,
-  Hash,
+  CornerDownRight,
+  FileText,
   MessageSquare,
+  Paperclip,
   Plus,
   RefreshCw,
   Send,
   Sparkles,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { api, PostKind, WorkspacePost } from '@/lib/api';
 import { useI18n } from '@/components/i18n-provider';
 import { errorMessage } from '@/lib/utils';
+import { UPLOAD_ACCEPT } from '@/lib/uploads';
+import {
+  aiAnswerState,
+  POLL_INTERVAL_MS,
+  POLL_INTERVAL_WAITING_MS,
+} from '@/lib/workspace-ai';
 
 const PAGE_SIZE = 20;
 const ILMAI_MENTION = /(?<![\w#])#ilmai\b/i;
@@ -24,15 +33,15 @@ export function WorkspaceDiscussion({
   kind,
   openPost,
   onSelectPost,
-  onAiThread,
   onNewDiscussion,
 }: {
   workspaceId: number;
   channel?: string;
   kind?: PostKind;
+  /** The mini-group whose messages are shown; without it, the mini-group list. */
   openPost?: WorkspacePost | null;
   onSelectPost?: (post: WorkspacePost) => void;
-  onAiThread?: (post: WorkspacePost) => void;
+  /** Present only for members who may create mini-groups. */
   onNewDiscussion?: () => void;
 }) {
   if (openPost) {
@@ -43,8 +52,6 @@ export function WorkspaceDiscussion({
           workspaceId={workspaceId}
           channel={channel}
           parent={openPost}
-          onThread={onSelectPost}
-          onAiThread={onAiThread}
         />
       </div>
     );
@@ -69,7 +76,6 @@ function ChatTimeline({
   kind,
   parent,
   onThread,
-  onAiThread,
   onNewDiscussion,
 }: {
   workspaceId: number;
@@ -77,7 +83,6 @@ function ChatTimeline({
   kind?: PostKind;
   parent?: WorkspacePost;
   onThread?: (post: WorkspacePost) => void;
-  onAiThread?: (post: WorkspacePost) => void;
   onNewDiscussion?: () => void;
 }) {
   const { t, formatDate, language } = useI18n();
@@ -85,9 +90,11 @@ function ChatTimeline({
   const [body, setBody] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const [error, setError] = useState('');
   const [hasMore, setHasMore] = useState(false);
   const feed = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const stickToBottom = useRef(true);
   const mounted = useRef(true);
@@ -96,6 +103,11 @@ function ChatTimeline({
   const firstLoad = useRef(true);
   const revision = useRef(0);
   const parentId = parent?.id;
+  // Which messages Ilm AI has answered, so unanswered questions can show progress.
+  const answeredIds = new Set(posts.map((post) => post.reply_to_id));
+  const waitingForAi = posts.some(
+    (post) => aiAnswerState(post, answeredIds.has(post.id)) === 'waiting',
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -127,25 +139,27 @@ function ChatTimeline({
         setError('');
       } catch (err) {
         if (mounted.current)
-          setError(
-            errorMessage(err, 'Could not load messages.'),
-          );
+          setError(errorMessage(err, t('discussion.loadFailed')));
       } finally {
         fetching.current = false;
         if (mounted.current) setLoading(false);
       }
     };
     void refresh();
-    const timer = window.setInterval(refresh, 10000);
+    // Check more often while an AI answer is due, so it appears soon after it is written.
+    const timer = window.setInterval(
+      refresh,
+      waitingForAi ? POLL_INTERVAL_WAITING_MS : POLL_INTERVAL_MS,
+    );
     document.addEventListener('visibilitychange', refresh);
     return () => {
       mounted.current = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-    // Each channel/thread remounts this component; polling must not restart on each message.
+    // Each mini-group remounts this component; polling must not restart on each message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, parentId, kind]);
+  }, [workspaceId, parentId, kind, waitingForAi]);
 
   useEffect(() => {
     if (stickToBottom.current && feed.current)
@@ -188,31 +202,58 @@ function ChatTimeline({
         ...items.filter((item) => item.id !== post.id),
       ]);
       setBody('');
-      if (post.kind === 'ai_thread') {
-        onAiThread?.(post);
-        onThread?.(post);
-      } else if (parent?.kind === 'ai_thread') {
-        const replies = await api.listWorkspacePosts(workspaceId, parentId);
-        if (mounted.current) setPosts(replies);
-      }
     });
   }
 
+  // Post a file into this mini-group; whatever is typed goes along as its message.
+  function attachFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = ''; // let the same file be chosen again after a failure
+    if (!file || parentId === undefined || busy) return;
+    setUploadingFile(true);
+    void run(async () => {
+      const post = await api.uploadWorkspacePostFile(
+        workspaceId,
+        parentId,
+        file,
+        body.trim() || undefined,
+      );
+      if (!mounted.current) return;
+      stickToBottom.current = true;
+      setPosts((items) => [post, ...items.filter((item) => item.id !== post.id)]);
+      setBody('');
+    }).finally(() => {
+      if (mounted.current) setUploadingFile(false);
+    });
+  }
+
+  async function openAttachment(documentId: number) {
+    try {
+      const url = URL.createObjectURL(await api.getDocumentFile(documentId));
+      window.open(url, '_blank', 'noopener');
+      // Give the new tab time to load the blob before revoking.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      if (mounted.current) setError(errorMessage(err, t('docs.openFailed')));
+    }
+  }
+
   const chronological = [...posts].reverse();
-  const message = (post: WorkspacePost, original = false) => (
+  const message = (post: WorkspacePost, original = false) => {
+    const fromAi = post.kind === 'ai' || post.kind === 'ai_error';
+    const aiState = aiAnswerState(post, answeredIds.has(post.id));
+    return (
     <article
       key={post.id}
       className={`chat-message ${post.kind === 'ai_error' ? 'message-failed' : ''}`}
     >
-      <span
-        className={`chat-avatar ${post.kind === 'ai' || post.kind === 'ai_error' ? 'bot-avatar' : ''}`}
-      >
-        {post.kind === 'ai' || post.kind === 'ai_error' ? 'IL' : post.author_name[0]?.toUpperCase()}
+      <span className={`chat-avatar ${fromAi ? 'bot-avatar' : ''}`}>
+        {fromAi ? 'IL' : post.author_name[0]?.toUpperCase()}
       </span>
       <div className="message-content">
         <div className="message-byline">
           <strong>{post.author_name}</strong>
-          {(post.kind === 'ai' || post.kind === 'ai_error') && <span className="bot-tag">APP</span>}
+          {fromAi && <span className="bot-tag">APP</span>}
           <time dateTime={post.created_at} title={formatDate(post.created_at)}>
             {new Date(post.created_at).toLocaleTimeString(language, {
               hour: '2-digit',
@@ -226,6 +267,15 @@ function ChatTimeline({
             </span>
           )}
         </div>
+        {fromAi && post.reply_to_author && (
+          <p className="reply-quote">
+            <CornerDownRight size={13} aria-hidden="true" />
+            <span>
+              <strong>{t('community.aiReplyingTo', { name: post.reply_to_author })}</strong>
+              {post.reply_to_excerpt ? ` · ${post.reply_to_excerpt}` : ''}
+            </span>
+          </p>
+        )}
         <p className="message-text">
           {post.kind === 'ai_error'
             ? t('discussion.aiFailed')
@@ -235,12 +285,30 @@ function ChatTimeline({
                   /^#ilmai$/i.test(part) ? <mark key={i}>{part}</mark> : part,
                 )}
         </p>
+        {post.attachment && (
+          <button
+            type="button"
+            className="message-attachment"
+            title={t('wsd.material.open')}
+            onClick={() => void openAttachment(post.attachment!.id)}
+          >
+            <FileText size={16} aria-hidden="true" />
+            <span>{post.attachment.original_filename}</span>
+          </button>
+        )}
+        {aiState === 'waiting' && (
+          <p className="ai-pending" role="status">
+            <Sparkles size={13} aria-hidden="true" />
+            {t('discussion.aiThinking')}
+          </p>
+        )}
+        {aiState === 'missing' && <p className="ai-pending">{t('discussion.aiNoAnswer')}</p>}
         {!original && (
           <div className="message-actions">
-            {(!parentId || post.kind === 'ai_thread') && (
+            {!parentId && post.kind === 'topic' && (
               <button onClick={() => onThread?.(post)} className="thread-link">
                 <MessageSquare size={14} />
-                {t(post.kind === 'ai_thread' ? 'community.openAiThread' : 'community.openThread')}
+                {t('community.openThread')}
               </button>
             )}
             {post.can_manage && (
@@ -300,7 +368,8 @@ function ChatTimeline({
         )}
       </div>
     </article>
-  );
+    );
+  };
 
   return (
     <div className="chat-timeline">
@@ -347,15 +416,17 @@ function ChatTimeline({
         ) : (
           <div className="channel-welcome">
             <span className="welcome-hash">
-              <Hash size={34} />
+              <Users size={34} />
             </span>
             <h2>{t('community.welcome', { channel })}</h2>
             <p>{t('community.chooseDiscussion')}</p>
-            {onNewDiscussion && (
+            {onNewDiscussion ? (
               <button className="welcome-action" onClick={onNewDiscussion}>
                 <Plus size={18} />
                 {t('community.newDiscussion')}
               </button>
+            ) : (
+              <p className="welcome-note">{t('community.adminsCreate')}</p>
             )}
           </div>
         )}
@@ -414,7 +485,7 @@ function ChatTimeline({
           <p className="chat-status">{t('discussion.noReplies')}</p>
         )}
       </div>
-      {parent && (parent.kind === 'topic' || parent.kind === 'ai_thread') && <div className="composer-area">
+      {parent && parent.kind === 'topic' && <div className="composer-area">
         {error && (
           <p role="alert" className="chat-error">
             {error}
@@ -422,27 +493,38 @@ function ChatTimeline({
         )}
         {busy && (
           <p role="status" className="chat-status">
-            {t(
-              parent.kind === 'ai_thread' || ILMAI_MENTION.test(body)
-                ? 'discussion.aiThinking'
-                : 'discussion.saving',
-            )}
+            {t(uploadingFile ? 'community.uploadingFile' : 'discussion.saving')}
           </p>
         )}
-        {parent.kind === 'topic' && (
+        <button
+          type="button"
+          className="ask-ai"
+          onClick={() => {
+            setBody((value) => ILMAI_MENTION.test(value) ? value : `#ilmai ${value}`);
+            requestAnimationFrame(() => composer.current?.focus());
+          }}
+        >
+          <Sparkles size={15} />
+          {t('wsd.askAI')}
+        </button>
+        <form className="chat-composer" onSubmit={submit}>
+          <input
+            ref={fileInput}
+            type="file"
+            accept={UPLOAD_ACCEPT}
+            hidden
+            onChange={attachFile}
+          />
           <button
             type="button"
-            className="ask-ai"
-            onClick={() => {
-              setBody((value) => ILMAI_MENTION.test(value) ? value : `#ilmai ${value}`);
-              requestAnimationFrame(() => composer.current?.focus());
-            }}
+            className="attach-file"
+            disabled={busy || loading}
+            title={t('community.attach')}
+            aria-label={t('community.attach')}
+            onClick={() => fileInput.current?.click()}
           >
-            <Sparkles size={15} />
-            {t('wsd.askAI')}
+            <Paperclip size={18} />
           </button>
-        )}
-        <form className="chat-composer" onSubmit={submit}>
           <textarea
             ref={composer}
             aria-label={
@@ -483,15 +565,16 @@ function ChatTimeline({
           </button>
         </form>
         <p className="composer-hint">
-          {t(parent.kind === 'ai_thread' ? 'community.aiConversationHint' : 'community.composerHint')}{' '}
+          {t('community.composerHint')}{' '}
           <span>{t('community.keyboardHint')}</span>
         </p>
         <details className="ai-context-note">
           <summary>{t('community.aiPrivacy')}</summary>
           <p>{t('discussion.aiHint')}</p>
+          <p>{t('community.fileHint')}</p>
         </details>
       </div>}
-      {parent && parent.kind !== 'topic' && parent.kind !== 'ai_thread' && (
+      {parent && parent.kind !== 'topic' && (
         <p className="chat-status">{t('community.archivedDiscussion')}</p>
       )}
     </div>
