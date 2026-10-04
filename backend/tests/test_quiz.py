@@ -6,7 +6,6 @@ Tests cover:
 - Question validation and duplicate detection
 - Answer evaluation (MCQ, True/False, Short Answer)
 - Quiz attempts and completion
-- Adaptive difficulty
 - Statistics and history
 """
 
@@ -15,10 +14,6 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
 from app.config import settings
 from app.database import Base, get_db
 from app.models.document import Document, DocumentChunk, DocumentStatus
@@ -31,12 +26,11 @@ from app.models.quiz import (
     QuizQuestion,
 )
 from app.models.user import User
-from app.schemas.quiz import (
-    AdaptiveQuizConfig,
-    AdaptiveQuizState,
-    QuizGenerateRequest,
-)
+from app.schemas.quiz import QuizGenerateRequest
 from app.services.quiz import GeneratedQuestion, QuizGenerationContext, QuizService
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 # === Test Fixtures ===
 
@@ -662,64 +656,6 @@ class TestQuizAttempts:
 
 
 # === Adaptive Difficulty Tests ===
-
-
-class TestAdaptiveDifficulty:
-    """Tests for adaptive difficulty functionality."""
-
-    def test_adjust_difficulty_increase(self, quiz_service):
-        """Test difficulty increase based on performance."""
-        config = AdaptiveQuizConfig(
-            performance_threshold_high=0.8,
-            performance_threshold_low=0.5,
-        )
-
-        state = AdaptiveQuizState(
-            current_difficulty=QuizDifficulty.EASY,
-            questions_answered=4,
-            correct_answers=4,
-            consecutive_correct=4,
-            consecutive_incorrect=0,
-        )
-
-        new_difficulty = quiz_service._adjust_difficulty(state, config)
-        assert new_difficulty == QuizDifficulty.MEDIUM
-
-    def test_adjust_difficulty_decrease(self, quiz_service):
-        """Test difficulty decrease based on performance."""
-        config = AdaptiveQuizConfig(
-            performance_threshold_high=0.8,
-            performance_threshold_low=0.5,
-        )
-
-        state = AdaptiveQuizState(
-            current_difficulty=QuizDifficulty.HARD,
-            questions_answered=4,
-            correct_answers=1,
-            consecutive_correct=0,
-            consecutive_incorrect=4,
-        )
-
-        new_difficulty = quiz_service._adjust_difficulty(state, config)
-        assert new_difficulty == QuizDifficulty.MEDIUM
-
-    def test_adjust_difficulty_maintain(self, quiz_service):
-        """Test difficulty maintained when performance is moderate."""
-        config = AdaptiveQuizConfig(
-            performance_threshold_high=0.8,
-            performance_threshold_low=0.5,
-        )
-
-        state = AdaptiveQuizState(
-            current_difficulty=QuizDifficulty.MEDIUM,
-            questions_answered=4,
-            correct_answers=2,
-            consecutive_correct=1,
-            consecutive_incorrect=1,
-        )
-
-        new_difficulty = quiz_service._adjust_difficulty(state, config)
-        assert new_difficulty == QuizDifficulty.MEDIUM
 
 
 # === Statistics Tests ===

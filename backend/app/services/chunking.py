@@ -4,6 +4,7 @@ Document chunking service with adaptive strategies for optimal RAG retrieval.
 
 import hashlib
 import re
+import zipfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
@@ -292,6 +293,7 @@ class SemanticChunker(BaseChunker):
         current_chunk = []
         current_tokens = 0
         chunk_index = 0
+        current_chunk_start = 0
 
         for boundary in boundaries:
             section_text = text[boundary["start"] : boundary["end"]]
@@ -315,6 +317,8 @@ class SemanticChunker(BaseChunker):
                 current_tokens = section_tokens
                 current_chunk_start = boundary["start"]
             else:
+                if not current_chunk:
+                    current_chunk_start = boundary["start"]
                 current_chunk.append(section_text)
                 current_tokens += section_tokens
 
@@ -367,6 +371,11 @@ class SemanticChunker(BaseChunker):
 class ChunkingService:
     """Main service for document chunking."""
 
+    MAX_EXTRACTED_CHARS = 2_000_000
+    MAX_PDF_PAGES = 300
+    MAX_DOCX_ARCHIVE_BYTES = 20 * 1024 * 1024
+    MAX_DOCX_ENTRIES = 2_000
+
     def __init__(self):
         self.chunkers = {
             ChunkingStrategyType.FIXED: FixedSizeChunker,
@@ -408,10 +417,16 @@ class ChunkingService:
             from pypdf import PdfReader
 
             reader = PdfReader(file_path)
+            if len(reader.pages) > self.MAX_PDF_PAGES:
+                raise ValueError("PDF has too many pages")
             text_parts = []
+            text_length = 0
             for page in reader.pages:
                 page_text = page.extract_text()
                 if page_text:
+                    text_length += len(page_text)
+                    if text_length > self.MAX_EXTRACTED_CHARS:
+                        raise ValueError("Extracted text is too large")
                     text_parts.append(page_text)
             return "\n\n".join(text_parts)
         except ImportError:
@@ -424,10 +439,22 @@ class ChunkingService:
         try:
             from docx import Document as DocxDocument
 
+            with zipfile.ZipFile(file_path) as archive:
+                entries = archive.infolist()
+                if (
+                    len(entries) > self.MAX_DOCX_ENTRIES
+                    or sum(entry.file_size for entry in entries) > self.MAX_DOCX_ARCHIVE_BYTES
+                ):
+                    raise ValueError("DOCX archive is too large")
+
             doc = DocxDocument(file_path)
             text_parts = []
+            text_length = 0
             for para in doc.paragraphs:
                 if para.text.strip():
+                    text_length += len(para.text)
+                    if text_length > self.MAX_EXTRACTED_CHARS:
+                        raise ValueError("Extracted text is too large")
                     text_parts.append(para.text)
             return "\n\n".join(text_parts)
         except ImportError:
@@ -438,7 +465,10 @@ class ChunkingService:
     def _extract_plain_text(self, file_path: str) -> str:
         """Extract text from plain text file."""
         with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-            return f.read()
+            text = f.read(self.MAX_EXTRACTED_CHARS + 1)
+        if len(text) > self.MAX_EXTRACTED_CHARS:
+            raise ValueError("Extracted text is too large")
+        return text
 
     def chunk_text(
         self,

@@ -1,57 +1,75 @@
-# Deploying Ilm AI (free, no credit card)
+# Deploying Ilm AI
 
-Stack: **Neon** (Postgres) + **Render** (backend API) + **Vercel** (frontend).
-Total time ~15 minutes. Everything below is free tier.
+The production stack uses Neon PostgreSQL, private Neon Object Storage
+for document originals, a Render API, and a Vercel frontend. Render and Vercel track the
+`production` branch. External service charges may apply.
 
-> Note on the free tier: the Render backend **sleeps after ~15 min of inactivity**,
-> so the first request after idle takes ~30–50s to wake. Uploaded *files* live on
-> Render's ephemeral disk (lost on redeploy), but all chat/quiz data — chunks and
-> embeddings — is stored in Neon and persists. For always-on + persistent file
-> storage later, upgrade the Render plan and move uploads to S3/Supabase.
+## 1. Database and storage
 
----
+Keep the production Neon PostgreSQL connection string as `DATABASE_URL`.
+Create a private Object Storage bucket on the same production Neon branch.
+Use its S3-compatible branch endpoint and a scoped storage credential with
+object read, write, and delete access. Do not commit the credentials. Neon's
+[Free plan includes 5 GB of Object Storage](https://neon.com/blog/neon-free-plan-1-gb-per-project);
+check project usage before relying on the free allowance.
 
-## 1. Database — Neon (2 min)
+The API checks bucket access at startup. Configure these Render variables
+before releasing the storage-enabled backend:
 
-1. Go to https://neon.tech → sign up (GitHub login) → **Create project** (name it `ilm-ai`).
-2. On the project dashboard, copy the **connection string**. It looks like:
-   `postgresql://user:password@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require`
-3. Keep it — this is your `DATABASE_URL`.
+```text
+STORAGE_TYPE=s3
+S3_ENDPOINT_URL=<Neon S3-compatible branch endpoint>
+AWS_S3_BUCKET_NAME=<private bucket>
+AWS_REGION=<Neon storage region>
+AWS_ACCESS_KEY_ID=<scoped storage access key>
+AWS_SECRET_ACCESS_KEY=<scoped storage secret key>
+```
 
-## 2. Backend — Render (5 min)
+Existing database records that point to local files are not moved
+automatically. Copy available originals from the old instance or a backup
+before replacing that instance. An original already lost from ephemeral
+storage cannot be reconstructed from extracted chunks.
 
-1. Go to https://render.com → sign up (GitHub login).
-2. **New → Blueprint** → connect and pick the `ssamadjon3106/ilm-ai` repo.
-   Render reads `render.yaml` and proposes the `ilm-ai-api` web service.
-3. Click **Apply**. When prompted, set the two secret env vars:
-   - `DATABASE_URL` = the Neon string from step 1
-   - `GEMINI_API_KEY` = your Google Gemini API key
-   (`JWT_SECRET_KEY` is generated automatically; the rest are preset.)
-4. Wait for the first deploy to go green. Copy the service URL, e.g.
-   `https://ilm-ai-api.onrender.com`.
-5. Verify it's alive: open `https://ilm-ai-api.onrender.com/health` → should return ok.
+## 2. Backend on Render
 
-## 3. Frontend — Vercel (5 min)
+Apply `render.yaml` to the `ssamadjon3106/ilm-ai` repository. Set
+`DATABASE_URL`, `GEMINI_API_KEY`, and the storage variables above; Render
+generates `SECRET_KEY` and `JWT_SECRET_KEY`. Set `FRONTEND_URL` to the exact
+Vercel origin and add any additional allowed origins to `CORS_ORIGINS`.
 
-1. Go to https://vercel.com → sign up (GitHub login) → **Add New… → Project** →
-   import `ssamadjon3106/ilm-ai`.
-2. **Root Directory:** click *Edit* and set it to `frontend`.
-3. **Environment Variables** — add:
-   - `NEXT_PUBLIC_API_URL` = `https://ilm-ai-api.onrender.com/api/v1`
-     (your Render URL from step 2, with `/api/v1` on the end)
-4. Click **Deploy**. When it finishes you get a public URL like
-   `https://ilm-ai.vercel.app` — that's your live app. Share it with anyone.
+Password reset needs one HTTPS sender. For Brevo, set `EMAIL_PROVIDER=brevo`,
+`BREVO_API_KEY`, and a verified `EMAIL_FROM`. Its [free plan includes 300 daily
+email sends](https://help.brevo.com/hc/en-us/articles/208589409-About-Brevo-s-pricing-plans).
+Brevo requires a real organization postal address in outgoing mail. To keep
+your own visible From address, authenticate a domain you control; Brevo
+[rewrites free Gmail/Yahoo senders](https://help.brevo.com/hc/en-us/articles/14925263522578-Comply-with-Gmail-Yahoo-and-Microsoft-s-requirements-for-email-senders).
 
-Set `FRONTEND_URL` on Render to the exact Vercel URL. Add any other trusted
-frontend origins to `CORS_ORIGINS` as a comma-separated list.
+For a personal Gmail sender, set `EMAIL_PROVIDER=gmail`, `EMAIL_FROM` to the
+same mailbox, `GMAIL_SENDER_EMAIL`, `GMAIL_OAUTH_CLIENT_ID`,
+`GMAIL_OAUTH_CLIENT_SECRET`, and `GMAIL_OAUTH_REFRESH_TOKEN` on Render. The
+mailbox owner must grant the OAuth client only the `gmail.send` scope. Use a
+separate OAuth client from public Google sign-in. A Gmail OAuth app left in
+Testing mode may issue refresh tokens that expire after seven days; verify its
+consent-screen publication status before relying on it in production.
 
-## 4. Optional — Google sign-in
+Both providers use HTTPS because Render's Free web service [blocks outbound
+SMTP ports](https://render.com/docs/free). Until the chosen provider is fully
+configured, the reset request endpoint returns 503. Verify readiness at
+`/health/ready`; it checks the database. A green health response does not prove
+email or AI delivery.
 
-Email/password works out of the box. To enable "Sign in with Google":
-- In Google Cloud Console → Credentials → your OAuth client → add your Vercel URL to
-  **Authorized JavaScript origins**, and set `NEXT_PUBLIC_GOOGLE_CLIENT_ID` on Vercel.
+## 3. Frontend on Vercel
 
----
+Import the repository with `frontend` as its root directory. Set
+`NEXT_PUBLIC_API_URL` to the Render URL plus `/api/v1`. If using a different
+Google OAuth web client, set `NEXT_PUBLIC_GOOGLE_CLIENT_ID` and authorize the
+Vercel origin in that client's configuration.
 
-## Updating later
-Both Render and Vercel auto-redeploy on every `git push` to `main`. Just push.
+## 4. Release
+
+Push and validate `development`, then open a pull request from `development`
+to `production`. Check backend tests and migrations, lint, frontend build,
+mobile bundle, and the preview before merging. After the production deploy,
+verify `/health/ready`, sign-in, password reset delivery if configured, and
+an authenticated document upload and download. Keep a rollback commit and
+avoid downgrading a live database schema without a separate migration plan.

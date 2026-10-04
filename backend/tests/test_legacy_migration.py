@@ -7,7 +7,6 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 

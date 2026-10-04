@@ -11,7 +11,17 @@ from app.models.quiz import (
     QuizDifficulty,
     QuizQuestion,
 )
+from app.routes.learning import router as learning_router
 from app.services.gap_detection import analyze_completed_attempt
+
+
+def test_resolve_gap_requires_post():
+    route = next(
+        route
+        for route in learning_router.routes
+        if route.path == "/learning/knowledge-gaps/{gap_id}/resolve"
+    )
+    assert route.methods == {"POST"}
 
 
 def _now():

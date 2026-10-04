@@ -200,17 +200,17 @@ export default function DashboardPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-7xl space-y-6">
-        <div>
-          <p className="text-sm font-medium text-primary">{t('dashboard.workspace')}</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">
+        <div className="rounded-3xl border border-primary/15 bg-gradient-to-br from-primary/10 via-card to-card p-6 shadow-sm sm:p-8">
+          <p className="text-xs font-bold uppercase tracking-[0.12em] text-primary">{t('dashboard.workspace')}</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
             {greeting}, {firstName}
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">{t('dashboard.resume')}</p>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{t('dashboard.resume')}</p>
         </div>
 
         {/* First-run guide — an ordered path through the core loop for new users */}
         {showOnboarding && (
-          <section className="rounded-xl border border-primary/20 bg-primary/5 p-5 shadow-sm">
+          <section className="rounded-2xl border border-primary/20 bg-card p-5 shadow-sm sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold">
@@ -280,7 +280,7 @@ export default function DashboardPage() {
         )}
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <section className="rounded-xl border bg-card p-5 shadow-sm">
+          <section className="rounded-2xl border bg-card p-5 shadow-sm sm:p-6">
             <SectionHeader title={t('dashboard.today')} href={learningPlan ? '/learning-plans' : undefined} linkLabel={t('dashboard.openPlan')} />
               {learningPlan ? (
                 <div className="mt-4">
@@ -325,7 +325,7 @@ export default function DashboardPage() {
               )}
           </section>
 
-          <section className="rounded-xl border bg-card p-5 shadow-sm">
+          <section className="rounded-2xl border bg-card p-5 shadow-sm sm:p-6">
             <SectionHeader title={t('dashboard.recentDocuments')} href="/documents" linkLabel={t('dashboard.viewAll')} />
             <div className="mt-4">
               <DocumentList documents={documents.slice(0, 3)} formatDate={formatDate} emptyTitle={t('dashboard.noDocuments')} uploadLabel={t('dashboard.uploadDocument')} />

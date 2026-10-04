@@ -10,7 +10,6 @@ Revises: a1c2e3f4d5b6
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-
 from alembic import op
 
 # revision identifiers, used by Alembic.

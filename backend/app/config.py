@@ -6,9 +6,9 @@ Loads environment variables and provides typed configuration access.
 import hashlib
 import hmac
 from functools import lru_cache
-from typing import List, Optional
+from typing import List, Literal, Optional
 
-from pydantic import Field, model_validator
+from pydantic import EmailStr, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,7 +28,6 @@ class Settings(BaseSettings):
     app_debug: bool = Field(default=False, description="Debug mode")
     secret_key: str = Field(..., description="Application secret key")
     frontend_url: str = Field(default="http://localhost:3000")
-    backend_url: str = Field(default="http://localhost:8000")
     api_v1_prefix: str = "/api/v1"
 
     # Database
@@ -40,7 +39,6 @@ class Settings(BaseSettings):
     # Optional. Unset means link codes live in-process, which is fine for a
     # single API instance. Set it only when running more than one replica.
     redis_url: Optional[str] = None
-    redis_cache_ttl: int = Field(default=3600, ge=60)
 
     # AI Provider (gemini or openai) — both speak the
     # OpenAI-compatible chat/completions + embeddings API.
@@ -60,8 +58,6 @@ class Settings(BaseSettings):
 
     # Vector Database (pgvector)
     vector_dimension: int = Field(default=768, description="Embedding dimension")
-    vector_index_type: str = Field(default="ivfflat")
-    vector_lists: int = Field(default=100)
 
     # Authentication
     jwt_secret_key: str = Field(..., description="JWT signing key")
@@ -74,14 +70,13 @@ class Settings(BaseSettings):
     )
     google_client_secret: Optional[str] = None
 
-    # Storage (S3/Supabase)
-    storage_type: str = Field(default="s3", description="Storage provider: s3 or supabase")
+    # Local disk is development-only; production uses a private S3-compatible bucket.
+    storage_type: Literal["local", "s3"] = "local"
+    s3_endpoint_url: Optional[str] = None
     aws_access_key_id: Optional[str] = None
     aws_secret_access_key: Optional[str] = None
     aws_s3_bucket_name: Optional[str] = None
     aws_region: str = Field(default="us-east-1")
-    supabase_url: Optional[str] = None
-    supabase_key: Optional[str] = None
 
     # Telegram Bot
     telegram_bot_token: Optional[str] = None
@@ -93,16 +88,16 @@ class Settings(BaseSettings):
     sentry_traces_sample_rate: float = Field(default=0.1, ge=0.0, le=1.0)
 
     # Email
-    smtp_host: Optional[str] = None
-    smtp_port: int = Field(default=587)
-    smtp_user: Optional[str] = None
-    smtp_password: Optional[str] = None
-    resend_api_key: Optional[str] = None
+    email_provider: Literal["brevo", "gmail"] = "brevo"
+    brevo_api_key: Optional[str] = None
     email_from: Optional[str] = None
+    gmail_sender_email: Optional[EmailStr] = None
+    gmail_oauth_client_id: Optional[str] = None
+    gmail_oauth_client_secret: Optional[str] = None
+    gmail_oauth_refresh_token: Optional[str] = None
 
     # Rate Limiting
     rate_limit_per_minute: int = Field(default=60, ge=1)
-    rate_limit_burst: int = Field(default=100, ge=1)
 
     # CORS
     cors_origins: str = Field(default="")
@@ -119,14 +114,7 @@ class Settings(BaseSettings):
     )
 
     # Quiz System
-    quiz_default_difficulty: str = Field(default="medium")
-    quiz_questions_per_session: int = Field(default=5, ge=1, le=20)
     quiz_time_limit_minutes: int = Field(default=30, ge=5, le=120)
-
-    # Learning Plan
-    learning_plan_default_days: int = Field(default=30, ge=7, le=365)
-    learning_plan_min_hours_per_day: float = Field(default=1.0, ge=0.5)
-    learning_plan_max_hours_per_day: float = Field(default=4.0, le=12.0)
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":

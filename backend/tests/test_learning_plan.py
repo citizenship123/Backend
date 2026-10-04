@@ -8,8 +8,6 @@ from datetime import date, datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
-from sqlalchemy.orm import Session
-
 from app.models.learning import (
     KnowledgeGap,
     LearningGoal,
@@ -29,6 +27,7 @@ from app.services.agentic_planner import (
     RetryManager,
     WorkloadBalancer,
 )
+from sqlalchemy.orm import Session
 
 # === Fixtures ===
 
