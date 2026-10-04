@@ -3,18 +3,11 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { api, Quiz } from '@/lib/api';
+import { api, DocumentSummary, Quiz } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { useI18n } from '@/components/i18n-provider';
 import { Card, PrimaryButton } from '@/components/ui';
 import { BookOpenCheck, FileText, Loader2, UploadCloud } from 'lucide-react';
-
-interface DocumentSummary {
-  id: number;
-  title: string | null;
-  original_filename: string;
-  status: string;
-}
 
 const DIFFICULTIES = [
   { value: 'easy', labelKey: 'quiz.easy', hintKey: 'quiz.easyHint' },
@@ -54,8 +47,7 @@ export default function GenerateQuizPage() {
 
     api
       .listDocuments({ limit: 100 })
-      .then((docs: any) => {
-        const all = docs as DocumentSummary[];
+      .then((all) => {
         const completed = all.filter((d) => d.status === 'completed');
         setDocuments(completed);
         setProcessingCount(
@@ -80,14 +72,14 @@ export default function GenerateQuizPage() {
     const timer = setTimeout(() => {
       api
         .listDocuments({ limit: 100 })
-        .then((docs: any) => {
-          const all = docs as DocumentSummary[];
+        .then((all) => {
           setDocuments(all.filter((d) => d.status === 'completed'));
           setProcessingCount(
             all.filter((d) => d.status === 'pending' || d.status === 'processing').length
           );
         })
-        .catch(() => {});
+        // A failed poll is retried by the next timer; the list already shown stays valid.
+        .catch(() => undefined);
     }, 4000);
     return () => clearTimeout(timer);
   }, [processingCount]);

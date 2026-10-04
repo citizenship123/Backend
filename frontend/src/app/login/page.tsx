@@ -17,9 +17,25 @@ const GOOGLE_CLIENT_ID =
 let googleInitialized = false;
 let handleGoogleCredential: ((response: { credential: string }) => void) | null = null;
 
+/** The part of Google Identity Services this page calls. */
+interface GoogleIdentity {
+  accounts: {
+    id: {
+      initialize(options: {
+        client_id: string;
+        callback: (response: { credential: string }) => void;
+      }): void;
+      renderButton(
+        parent: HTMLElement,
+        options: { theme: string; size: string; width: number; text: string }
+      ): void;
+    };
+  };
+}
+
 declare global {
   interface Window {
-    google?: any;
+    google?: GoogleIdentity;
   }
 }
 

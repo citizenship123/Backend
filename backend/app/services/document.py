@@ -52,33 +52,32 @@ def _s3_client():
     )
 
 
-def validate_document_storage() -> None:
+def _require_production_storage_config() -> None:
     """Refuse ephemeral local storage or incomplete object credentials in production."""
+    if not settings.is_production:
+        return
+    if settings.storage_type != "s3" or not all(
+        (
+            settings.s3_endpoint_url,
+            settings.aws_s3_bucket_name,
+            settings.aws_access_key_id,
+            settings.aws_secret_access_key,
+        )
+    ):
+        raise RuntimeError("Production document storage requires private S3 configuration")
+    if not settings.s3_endpoint_url.startswith("https://"):
+        raise RuntimeError("Production S3 endpoint must use HTTPS")
+
+
+def validate_document_storage() -> None:
+    """Startup check: the configuration is complete and the bucket is reachable."""
+    _require_production_storage_config()
     if settings.is_production:
-        if settings.storage_type != "s3" or not all(
-            (
-                settings.s3_endpoint_url,
-                settings.aws_s3_bucket_name,
-                settings.aws_access_key_id,
-                settings.aws_secret_access_key,
-            )
-        ):
-            raise RuntimeError("Production document storage requires private S3 configuration")
-        if not settings.s3_endpoint_url.startswith("https://"):
-            raise RuntimeError("Production S3 endpoint must use HTTPS")
         _s3_client().head_bucket(Bucket=settings.aws_s3_bucket_name)
 
 
 def _uses_s3() -> bool:
-    if settings.is_production and (
-        settings.storage_type != "s3"
-        or not settings.s3_endpoint_url
-        or not settings.aws_s3_bucket_name
-        or not settings.aws_access_key_id
-        or not settings.aws_secret_access_key
-        or not settings.s3_endpoint_url.startswith("https://")
-    ):
-        raise RuntimeError("Production document storage requires private S3 configuration")
+    _require_production_storage_config()
     return settings.storage_type == "s3" and bool(settings.aws_s3_bucket_name)
 
 
@@ -118,7 +117,7 @@ class DocumentService:
         self.db = db
         self.embedding_service = embedding_service
         self.chunking_service = chunking_service
-        self.upload_dir = settings.upload_dir if hasattr(settings, "upload_dir") else "./uploads"
+        self.upload_dir = settings.upload_dir
 
     def upload_document(
         self,
@@ -439,7 +438,7 @@ class DocumentService:
 
 
 def get_document_service(
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
     chunking_service: ChunkingService = Depends(get_chunking_service),
 ) -> DocumentService:
