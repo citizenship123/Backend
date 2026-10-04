@@ -16,7 +16,7 @@ import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from fastapi import HTTPException
 from telegram import (
@@ -34,6 +34,7 @@ from telegram.ext import (
     MessageHandler,
     filters,
 )
+from telegram.helpers import escape_markdown
 
 from ..ai import EmbeddingService
 from ..config import settings
@@ -50,6 +51,19 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
+
+# Telegram users who have not linked an Ilm AI account are backed by a stub
+# User row whose address lives under this reserved domain.
+PLACEHOLDER_EMAIL_DOMAIN = "placeholder.ilm-ai.com"
+
+# After a stall, catch up on at most this many missed reminder minutes rather
+# than sending a long backlog at once.
+MAX_REMINDER_CATCH_UP_MINUTES = 15
+
+
+def is_placeholder_account(user: User) -> bool:
+    """True for the stub account created for an unlinked Telegram user."""
+    return user.email.lower().endswith(f"@{PLACEHOLDER_EMAIL_DOMAIN}")
 
 
 # ============================================================================
@@ -207,7 +221,7 @@ class TelegramBotService:
         await self.application.bot.set_webhook(
             url=webhook_url, secret_token=settings.telegram_webhook_secret
         )
-        logger.info(f"Telegram webhook set to: {webhook_url}")
+        logger.info("Telegram webhook set to: %s", webhook_url)
 
     async def stop_webhook(self) -> None:
         """Stop the bot and delete the webhook."""
@@ -292,7 +306,7 @@ class TelegramBotService:
                 # Create a placeholder user if no linked account exists
                 # The user will need to link their account
                 placeholder_user = User(
-                    email=f"telegram_{telegram_id}@placeholder.ilm-ai.com",
+                    email=f"telegram_{telegram_id}@{PLACEHOLDER_EMAIL_DOMAIN}",
                     full_name=f"{first_name or ''} {last_name or ''}".strip() or "Telegram User",
                 )
                 db.add(placeholder_user)
@@ -326,9 +340,9 @@ class TelegramBotService:
             db.commit()
             db.refresh(user)
             return user
-        except Exception as e:
+        except Exception:
             db.rollback()
-            logger.error(f"Error creating TelegramUser: {e}")
+            logger.exception("Creating or updating Telegram user %s failed", telegram_id)
             raise
         finally:
             if close_db:
@@ -414,9 +428,9 @@ class TelegramBotService:
             db.commit()
             db.refresh(streak)
             return streak
-        except Exception as e:
+        except Exception:
             db.rollback()
-            logger.error(f"Error recording activity: {e}")
+            logger.exception("Recording activity failed for Telegram user %s", telegram_user.id)
             raise
         finally:
             if close_db:
@@ -445,7 +459,7 @@ class TelegramBotService:
             telegram_user.language_code = user.preferred_language
         db.commit()
         db.refresh(telegram_user)
-        logger.info(f"Linked Telegram {telegram_user.telegram_id} to user {user.email}")
+        logger.info("Linked Telegram %s to user id=%s", telegram_user.telegram_id, user.id)
         return True
 
     async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -485,12 +499,13 @@ class TelegramBotService:
                 )
                 return
 
-            name = telegram_user.telegram_first_name or "learner"
+            # Names are user-controlled; unescaped "_" or "*" breaks Markdown parsing.
+            name = escape_markdown(telegram_user.telegram_first_name or "learner")
             text = get_text(telegram_user.language_code, "welcome", name=name)
 
             # If not linked to a real account, show auth button
             keyboard = []
-            if not telegram_user.user.is_verified or "placeholder" in telegram_user.user.email:
+            if not telegram_user.user.is_verified or is_placeholder_account(telegram_user.user):
                 keyboard.append(
                     [
                         InlineKeyboardButton(
@@ -770,7 +785,7 @@ class TelegramBotService:
                 keyboard.append(row)
 
             await update.message.reply_text(
-                "⏰ Select your daily reminder time:",
+                "⏰ Select your daily reminder time (UTC):",
                 reply_markup=InlineKeyboardMarkup(keyboard),
             )
         finally:
@@ -904,11 +919,19 @@ class TelegramBotService:
                         get_text(telegram_user.language_code, "reminder_disabled")
                     )
                 else:
+                    # Callback data comes from the client; accept only HH:MM.
+                    try:
+                        datetime.strptime(time_val, "%H:%M")
+                    except ValueError:
+                        logger.warning("Ignoring malformed reminder time from callback data")
+                        return
                     telegram_user.notifications_enabled = True
                     telegram_user.reminder_time = time_val
                     db.commit()
                     await query.message.reply_text(
-                        get_text(telegram_user.language_code, "reminder_set", time=time_val)
+                        get_text(
+                            telegram_user.language_code, "reminder_set", time=f"{time_val} UTC"
+                        )
                     )
 
         finally:
@@ -980,8 +1003,12 @@ class TelegramBotService:
     # Daily Reminders
     # -------------------------------------------------------------------------
 
-    async def send_daily_reminders(self) -> int:
-        """Send daily reminders to all users who have them enabled.
+    async def send_daily_reminders(self, reminder_times: Optional[List[str]] = None) -> int:
+        """Send daily reminders to users whose reminder time is due.
+
+        Args:
+            reminder_times: "HH:MM" values (UTC) to send for. Defaults to the
+                current UTC minute.
 
         Returns:
             Number of reminders sent.
@@ -993,24 +1020,23 @@ class TelegramBotService:
         sent_count = 0
 
         try:
-            # Get current time and find users who should receive reminders
             now = datetime.now(timezone.utc)
-            current_time = now.strftime("%H:%M")
+            if reminder_times is None:
+                reminder_times = [now.strftime("%H:%M")]
 
-            # Get all active Telegram users with reminders enabled
             users = (
                 db.query(TelegramUser)
                 .filter(
-                    TelegramUser.is_active == True,
-                    TelegramUser.notifications_enabled == True,
-                    TelegramUser.reminder_time == current_time,
+                    TelegramUser.is_active.is_(True),
+                    TelegramUser.notifications_enabled.is_(True),
+                    TelegramUser.reminder_time.in_(reminder_times),
                 )
                 .all()
             )
 
             for telegram_user in users:
                 try:
-                    name = telegram_user.telegram_first_name or "learner"
+                    name = escape_markdown(telegram_user.telegram_first_name or "learner")
 
                     # Get streak
                     streak = self.get_streak(telegram_user, db=db)
@@ -1046,7 +1072,9 @@ class TelegramBotService:
                     sent_count += 1
 
                 except Exception as e:
-                    logger.error(f"Error sending reminder to {telegram_user.telegram_id}: {e}")
+                    # One unreachable chat (blocked bot, deleted account) must
+                    # not stop the reminders for everyone after it.
+                    logger.exception("Sending reminder to %s failed", telegram_user.telegram_id)
 
                     # Record failed reminder
                     reminder = TelegramReminder(
@@ -1063,9 +1091,9 @@ class TelegramBotService:
             db.commit()
             return sent_count
 
-        except Exception as e:
+        except Exception:
             db.rollback()
-            logger.error(f"Error in send_daily_reminders: {e}")
+            logger.exception("Sending daily reminders failed")
             raise
         finally:
             db.close()
@@ -1080,14 +1108,41 @@ telegram_bot = TelegramBotService()
 # ============================================================================
 
 
-async def reminder_scheduler():
-    """Background task that sends daily reminders every minute."""
+def due_reminder_times(last_sent_minute: datetime, now: datetime) -> List[str]:
+    """ "HH:MM" for every minute after `last_sent_minute` up to and including `now`.
+
+    The scheduler wakes roughly once a minute, but sleeping plus the work itself
+    drifts, so matching only the current minute would skip some minutes
+    entirely. Covering the whole elapsed span sends each minute exactly once.
+    """
+    current_minute = now.replace(second=0, microsecond=0)
+    earliest = current_minute - timedelta(minutes=MAX_REMINDER_CATCH_UP_MINUTES - 1)
+    minute = max(last_sent_minute + timedelta(minutes=1), earliest)
+    due = []
+    while minute <= current_minute:
+        due.append(minute.strftime("%H:%M"))
+        minute += timedelta(minutes=1)
+    return due
+
+
+async def reminder_scheduler() -> None:
+    """Background task that sends each minute's daily reminders exactly once."""
+    last_sent_minute = datetime.now(timezone.utc).replace(second=0, microsecond=0)
     while True:
+        await asyncio.sleep(60)
+        if not telegram_bot.application:
+            continue
+        now = datetime.now(timezone.utc)
+        reminder_times = due_reminder_times(last_sent_minute, now)
+        if not reminder_times:
+            continue
         try:
-            await asyncio.sleep(60)  # Check every minute
-            if telegram_bot.application:
-                sent = await telegram_bot.send_daily_reminders()
-                if sent > 0:
-                    logger.info(f"Sent {sent} daily reminders")
-        except Exception as e:
-            logger.error(f"Error in reminder scheduler: {e}")
+            sent = await telegram_bot.send_daily_reminders(reminder_times)
+        except Exception:
+            # Keep the scheduler alive; these minutes are retried on the next
+            # tick because last_sent_minute has not advanced.
+            logger.exception("Reminder scheduler tick failed")
+            continue
+        last_sent_minute = now.replace(second=0, microsecond=0)
+        if sent > 0:
+            logger.info("Sent %d daily reminders", sent)

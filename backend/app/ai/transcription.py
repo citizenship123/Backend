@@ -146,10 +146,10 @@ class TranscriptionService:
                 response.raise_for_status()
                 data = response.json()
         except httpx.HTTPStatusError as e:
-            logger.error(f"Gemini transcription failed: {e.response.status_code}")
+            logger.error("Gemini transcription failed: HTTP %s", e.response.status_code)
             raise _upstream_error_to_http(e)
         except httpx.HTTPError as e:
-            logger.error(f"Gemini transcription request error: {e}")
+            logger.exception("Gemini transcription request error")
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Transcription failed: could not reach AI provider",
@@ -187,10 +187,10 @@ class TranscriptionService:
                 response.raise_for_status()
                 data = response.json()
         except httpx.HTTPStatusError as e:
-            logger.error(f"Whisper transcription failed: {e.response.status_code}")
+            logger.error("Whisper transcription failed: HTTP %s", e.response.status_code)
             raise _upstream_error_to_http(e)
         except httpx.HTTPError as e:
-            logger.error(f"Whisper transcription request error: {e}")
+            logger.exception("Whisper transcription request error")
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Transcription failed: could not reach AI provider",

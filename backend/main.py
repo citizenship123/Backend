@@ -31,6 +31,12 @@ from app.routes import (
 from app.services.document import validate_document_storage
 from app.services.telegram_bot import reminder_scheduler, telegram_bot
 
+# Application loggers have no handler of their own; without this, INFO records
+# are dropped and only the interpreter's last-resort stderr handler is used.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
 logger = logging.getLogger(__name__)
 
 
@@ -91,8 +97,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                     SqlalchemyIntegration(),
                 ],
             )
-        except Exception as e:
-            print(f"⚠️ Sentry initialization failed: {e}")
+        except Exception:
+            # Error reporting is optional; the API must still start without it.
+            logger.exception("Sentry initialization failed; error reporting is disabled")
 
     # Initialize Telegram bot and set webhook if configured
     if settings.telegram_bot_token:
@@ -102,19 +109,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             if settings.is_production and settings.telegram_webhook_url:
                 # Production: Telegram pushes updates to our public webhook
                 await telegram_bot.start_webhook(settings.telegram_webhook_url)
-                print(f"🤖 Telegram webhook set to: {settings.telegram_webhook_url}")
+                logger.info("Telegram webhook registered")
             elif settings.is_development:
                 # Development: poll for updates (Telegram cannot reach localhost)
                 await telegram_bot.start_polling()
-                print("🤖 Telegram bot polling for updates (dev mode)")
+                logger.info("Telegram bot polling for updates (development)")
 
             reminder_task = asyncio.create_task(reminder_scheduler())
+        except Exception:
+            # The bot is optional; the API must still start when Telegram is down.
+            logger.exception("Telegram bot initialization failed; the bot is disabled")
 
-            print("🤖 Telegram bot initialized")
-        except Exception as e:
-            print(f"⚠️ Telegram bot initialization failed: {e}")
-
-    print(f"🚀 {settings.app_name} started in {settings.app_env} mode")
+    logger.info("%s started in %s mode", settings.app_name, settings.app_env)
 
     yield
 
@@ -132,9 +138,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             else:
                 await telegram_bot.stop_webhook()
         except Exception:
-            pass
+            logger.exception("Telegram bot shutdown failed")
 
-    print(f"👋 {settings.app_name} shutting down")
+    logger.info("%s shutting down", settings.app_name)
 
 
 # Create FastAPI application
@@ -168,9 +174,10 @@ A comprehensive RAG-based educational platform featuring:
 - Source citations
     """,
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
+    # The interactive schema is a development aid, not a public surface.
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
     lifespan=lifespan,
 )
 
@@ -267,15 +274,16 @@ async def health_check():
 @app.get("/", tags=["Root"])
 async def root():
     """Root endpoint with API information."""
-    return {
+    api_info = {
         "name": settings.app_name,
         "description": "Intelligent Learning Management System",
         "version": "1.0.0",
-        "docs": "/docs",
-        "redoc": "/redoc",
         "health": "/health",
         "api_v1": settings.api_v1_prefix,
     }
+    if not settings.is_production:
+        api_info.update({"docs": "/docs", "redoc": "/redoc"})
+    return api_info
 
 
 # === Error Handlers ===

@@ -8,7 +8,7 @@ import hmac
 from functools import lru_cache
 from typing import List, Literal, Optional
 
-from pydantic import EmailStr, Field, model_validator
+from pydantic import EmailStr, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,7 +24,9 @@ class Settings(BaseSettings):
 
     # Application
     app_name: str = Field(default="Ilm AI", description="Application name")
-    app_env: str = Field(default="development", description="Application environment")
+    app_env: Literal["development", "test", "staging", "production"] = Field(
+        default="development", description="Application environment"
+    )
     app_debug: bool = Field(default=False, description="Debug mode")
     secret_key: str = Field(..., description="Application secret key")
     frontend_url: str = Field(default="http://localhost:3000")
@@ -116,6 +118,13 @@ class Settings(BaseSettings):
     # Quiz System
     quiz_time_limit_minutes: int = Field(default=30, ge=5, le=120)
 
+    @field_validator("app_env", mode="before")
+    @classmethod
+    def normalize_app_env(cls, value: object) -> object:
+        # A misspelt environment must stop startup instead of silently running
+        # without the production safeguards keyed on this value.
+        return value.strip().lower() if isinstance(value, str) else value
+
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
         if self.is_production:
@@ -173,12 +182,12 @@ class Settings(BaseSettings):
     @property
     def is_development(self) -> bool:
         """Check if running in development mode."""
-        return self.app_env.lower() == "development"
+        return self.app_env == "development"
 
     @property
     def is_production(self) -> bool:
         """Check if running in production mode."""
-        return self.app_env.lower() == "production"
+        return self.app_env == "production"
 
     @property
     def telegram_webhook_secret(self) -> Optional[str]:

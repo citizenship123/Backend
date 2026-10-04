@@ -62,7 +62,6 @@ def upload_document(
 
     Supported file types: PDF, DOCX, TXT, MD
     Maximum file size: 50MB (configurable)
-    Free tier: up to 5 documents.
 
     The document will be processed automatically:
     1. Text extraction

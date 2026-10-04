@@ -11,7 +11,7 @@ from sqlalchemy import (
     DateTime,
 )
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
@@ -220,6 +220,11 @@ class QuizAnswer(Base):
     """User's answer to a quiz question."""
 
     __tablename__ = "quiz_answers"
+    # One answer per question per attempt. Grading runs outside any row lock,
+    # so this is what stops two concurrent submissions from both being stored.
+    __table_args__ = (
+        UniqueConstraint("attempt_id", "question_id", name="uq_quiz_answers_attempt_question"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     attempt_id: Mapped[int] = mapped_column(

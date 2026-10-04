@@ -2,6 +2,7 @@
 RAG (Retrieval-Augmented Generation) service for document-based Q&A.
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -925,7 +926,9 @@ and do not say the materials don't cover it."""
                 return
 
         try:
-            retrieved_chunks = self.retrieve_relevant_chunks(
+            # Embedding the query is a blocking HTTP call; keep it off the loop.
+            retrieved_chunks = await asyncio.to_thread(
+                self.retrieve_relevant_chunks,
                 query=query,
                 user_id=user_id,
                 document_ids=document_ids,
@@ -1126,14 +1129,20 @@ How to answer:
             Complete response with answer and metadata
         """
         # Greetings / small talk get a friendly reply, not a retrieval dump.
+        # Model and embedding calls use a synchronous HTTP client and take up to
+        # a minute, so each runs in a worker thread instead of blocking the loop.
         if self._is_smalltalk(query):
-            return self._generate_conversational(
-                query, self._load_history(conversation_id, user_id), language
+            return await asyncio.to_thread(
+                self._generate_conversational,
+                query,
+                self._load_history(conversation_id, user_id),
+                language,
             )
 
         # Retrieve relevant chunks
         try:
-            retrieved_chunks = self.retrieve_relevant_chunks(
+            retrieved_chunks = await asyncio.to_thread(
+                self.retrieve_relevant_chunks,
                 query=query,
                 user_id=user_id,
                 document_ids=document_ids,
@@ -1147,28 +1156,7 @@ How to answer:
         # knowledge (ChatGPT-style). An attached document is always used.
         retrieved_chunks = self._select_grounding_chunks(retrieved_chunks, document_ids)
 
-        # Get conversation history if provided
-        conversation_history = None
-        if conversation_id:
-            conversation = (
-                self.db.query(Conversation)
-                .filter(
-                    Conversation.id == conversation_id,
-                    Conversation.user_id == user_id,
-                )
-                .first()
-            )
-            if conversation:
-                recent_messages = (
-                    self.db.query(Message)
-                    .filter(Message.conversation_id == conversation.id)
-                    .order_by(Message.created_at.desc())
-                    .limit(6)
-                    .all()
-                )
-                conversation_history = [
-                    {"role": m.role.value, "content": m.content} for m in reversed(recent_messages)
-                ]
+        conversation_history = self._load_history(conversation_id, user_id)
 
         # Detect knowledge gaps — only when there's relevant material that's thin,
         # never on a general-knowledge question (which has no grounding chunks).
@@ -1180,7 +1168,8 @@ How to answer:
 
         # Generate answer
         try:
-            response = self.generate_answer(
+            response = await asyncio.to_thread(
+                self.generate_answer,
                 query=query,
                 retrieved_chunks=retrieved_chunks,
                 conversation_history=conversation_history,
@@ -1209,7 +1198,7 @@ How to answer:
 
 
 def get_rag_service(
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ) -> RAGService:
     """Dependency for getting RAGService."""

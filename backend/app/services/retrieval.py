@@ -3,7 +3,6 @@ Advanced retrieval service with multi-stage filtering and optimization.
 """
 
 import heapq
-import json
 import math
 import time
 from dataclasses import dataclass, field
@@ -245,17 +244,7 @@ class RetrievalService:
         candidates: List[RetrievalResult],
         k: int,
     ) -> List[RetrievalResult]:
-        """
-        Re-rank candidates using cross-encoder or semantic similarity.
-
-        For production, you would use a cross-encoder model like:
-        - cross-encoder/ms-marco-MiniLM-L-6-v2
-        - cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 (multilingual)
-        """
-        # Placeholder for cross-encoder reranking
-        # In production, implement actual cross-encoder scoring
-
-        # For now, use Maximal Marginal Relevance (MMR) for diversity
+        """Re-rank candidates with Maximal Marginal Relevance for diversity."""
         return self._mmr_rerank(query, candidates, k)
 
     def _mmr_rerank(
@@ -338,39 +327,9 @@ class RetrievalService:
 
         return dot_product / (magnitude1 * magnitude2)
 
-    def retrieve_with_cache(
-        self,
-        query: str,
-        user_id: int,
-        cache_service: Any,  # Redis cache service
-        **kwargs,
-    ) -> Tuple[List[RetrievalResult], RetrievalMetrics]:
-        """Retrieve with caching support."""
-        # Generate cache key
-        cache_key = f"retrieval:{hash(query)}:{user_id}:{hash(str(kwargs))}"
-
-        # Try cache first
-        cached = cache_service.get(cache_key)
-        if cached:
-            results = [RetrievalResult(**r) for r in json.loads(cached)]
-            metrics = RetrievalMetrics()  # Empty metrics for cache hit
-            return results, metrics
-
-        # Perform retrieval
-        results, metrics = self.retrieve(query, user_id, **kwargs)
-
-        # Cache results (1 hour TTL)
-        cache_service.setex(
-            cache_key,
-            3600,
-            json.dumps([r.to_dict() for r in results]),
-        )
-
-        return results, metrics
-
 
 def get_retrieval_service(
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ) -> RetrievalService:
     """Get retrieval service instance."""

@@ -11,12 +11,12 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { Badge, Card, EmptyState, PrimaryButton, Skeleton } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, LearningPlanSummary } from '@/lib/api';
 import { useI18n } from '@/components/i18n-provider';
 
 export default function LearningPlansPage() {
   const { t, formatDate } = useI18n();
-  const [plans, setPlans] = useState<any[]>([]);
+  const [plans, setPlans] = useState<LearningPlanSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,8 +24,8 @@ export default function LearningPlansPage() {
     let cancelled = false;
     (async () => {
       try {
-        const data = (await api.getLearningPlans(false)) as any[];
-        if (!cancelled) setPlans(Array.isArray(data) ? data : []);
+        const data = await api.getLearningPlans(false);
+        if (!cancelled) setPlans(data);
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : t('plans.loadFailed'));

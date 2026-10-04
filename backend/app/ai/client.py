@@ -8,6 +8,7 @@ hand-rolling httpx requests.
 
 import json
 import logging
+import logging.handlers
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,7 +28,15 @@ if not _llm_log.handlers:
     try:
         log_dir = Path("logs")
         log_dir.mkdir(exist_ok=True)
-        _llm_log.addHandler(logging.FileHandler(log_dir / "llm_calls.jsonl", encoding="utf-8"))
+        # Rotated so call metadata cannot fill the disk: 5 MB live plus 3 archives.
+        _llm_log.addHandler(
+            logging.handlers.RotatingFileHandler(
+                log_dir / "llm_calls.jsonl",
+                maxBytes=5 * 1024 * 1024,
+                backupCount=3,
+                encoding="utf-8",
+            )
+        )
     except OSError:  # read-only filesystem — fall back to app logger only
         _llm_log.addHandler(logging.NullHandler())
 
@@ -76,7 +85,7 @@ def _build_headers() -> Dict[str, str]:
     }
 
 
-def chat_completion(
+def chat_completion_with_usage(
     messages: List[Dict[str, str]],
     *,
     temperature: float = 0.7,
@@ -84,11 +93,12 @@ def chat_completion(
     response_format: Optional[Dict[str, Any]] = None,
     timeout: float = 60.0,
     model: Optional[str] = None,
-) -> str:
-    """Run a chat completion and return the assistant message content.
+) -> Tuple[str, int]:
+    """Run a chat completion; return the assistant content and total token count.
 
     Raises AIClientError when no API key is configured or the provider
-    returns no usable content — callers decide their own fallback.
+    returns no usable content, and httpx.HTTPError on transport or status
+    failures — callers decide their own fallback.
     """
     if not settings.ai_api_key:
         raise AIClientError(f"No API key configured for provider '{settings.ai_provider}'")
@@ -116,71 +126,50 @@ def chat_completion(
     except httpx.HTTPError as e:
         _log_call(payload, round((time.perf_counter() - started) * 1000), error=type(e).__name__)
         raise
+    except ValueError as e:
+        # A 2xx response whose body is not JSON.
+        _log_call(payload, round((time.perf_counter() - started) * 1000), error="MalformedResponse")
+        raise AIClientError("AI response was not valid JSON") from e
     latency_ms = round((time.perf_counter() - started) * 1000)
 
+    usage = (data.get("usage") if isinstance(data, dict) else None) or {}
     try:
         content = data["choices"][0]["message"].get("content")
-    except (KeyError, IndexError) as e:
-        _log_call(payload, latency_ms, usage=data.get("usage"), error="MalformedResponse")
-        raise AIClientError(f"Malformed AI response: {e}") from e
+    except (KeyError, IndexError, TypeError, AttributeError) as e:
+        _log_call(payload, latency_ms, usage=usage, error="MalformedResponse")
+        raise AIClientError(f"Malformed AI response: {type(e).__name__}") from e
 
-    _log_call(payload, latency_ms, usage=data.get("usage"))
+    _log_call(payload, latency_ms, usage=usage)
 
     if not content:
         # Thinking models can burn the whole token budget on reasoning
         raise AIClientError("AI returned empty content (token budget may be too small)")
 
-    return content
+    return content, usage.get("total_tokens", 0)
 
 
-def chat_completion_with_usage(
+def chat_completion(
     messages: List[Dict[str, str]],
     *,
     temperature: float = 0.7,
     max_tokens: int = 4000,
+    response_format: Optional[Dict[str, Any]] = None,
     timeout: float = 60.0,
     model: Optional[str] = None,
-) -> Tuple[str, int]:
-    """Like chat_completion, but also returns the total token count."""
-    if not settings.ai_api_key:
-        raise AIClientError(f"No API key configured for provider '{settings.ai_provider}'")
+) -> str:
+    """Run a chat completion and return the assistant message content.
 
-    payload: Dict[str, Any] = {
-        "model": model or settings.ai_chat_model,
-        "messages": messages,
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-    }
-
-    started = time.perf_counter()
-    try:
-        with httpx.Client() as client:
-            response = client.post(
-                f"{settings.ai_api_base}/chat/completions",
-                headers=_build_headers(),
-                json=payload,
-                timeout=timeout,
-            )
-            response.raise_for_status()
-            data = response.json()
-    except httpx.HTTPError as e:
-        _log_call(payload, round((time.perf_counter() - started) * 1000), error=type(e).__name__)
-        raise
-    latency_ms = round((time.perf_counter() - started) * 1000)
-
-    usage = data.get("usage") or {}
-    try:
-        content = data["choices"][0]["message"].get("content")
-    except (KeyError, IndexError) as e:
-        _log_call(payload, latency_ms, usage=usage, error="MalformedResponse")
-        raise AIClientError(f"Malformed AI response: {e}") from e
-
-    _log_call(payload, latency_ms, usage=usage)
-
-    if not content:
-        raise AIClientError("AI returned empty content (token budget may be too small)")
-
-    return content, usage.get("total_tokens", 0)
+    Same contract and errors as chat_completion_with_usage.
+    """
+    content, _total_tokens = chat_completion_with_usage(
+        messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        response_format=response_format,
+        timeout=timeout,
+        model=model,
+    )
+    return content
 
 
 async def stream_chat_completion(

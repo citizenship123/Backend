@@ -158,7 +158,7 @@ def mock_retrieval_service(test_db, test_document):
                         "score": 0.9 - i * 0.1,
                         "page_number": chunk.page_number,
                         "section_title": chunk.section_title,
-                        "language": chunk.language,
+                        "language": "en",
                         "metadata": {},
                     },
                 )
@@ -581,12 +581,11 @@ class TestQuizAttempts:
         attempt = quiz_service.start_attempt(test_user.id, quiz.id)
 
         # Submit answer
-        answer_data = type("obj", (object,), {"answer": "A"})()
         result = quiz_service.submit_answer(
             user_id=test_user.id,
             attempt_id=attempt.id,
             question_id=question.id,
-            answer_data=answer_data,
+            answer_text="A",
         )
 
         assert result["is_correct"] is True
@@ -630,12 +629,11 @@ class TestQuizAttempts:
 
         # Submit answers
         for q in questions:
-            answer_data = type("obj", (object,), {"answer": "A"})()
             quiz_service.submit_answer(
                 user_id=test_user.id,
                 attempt_id=attempt.id,
                 question_id=q.id,
-                answer_data=answer_data,
+                answer_text="A",
             )
             if q is questions[0]:
                 with pytest.raises(HTTPException) as exc:
@@ -643,7 +641,7 @@ class TestQuizAttempts:
                         user_id=test_user.id,
                         attempt_id=attempt.id,
                         question_id=q.id,
-                        answer_data=type("obj", (object,), {"answer": "B"})(),
+                        answer_text="B",
                     )
                 assert exc.value.status_code == 409
 

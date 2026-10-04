@@ -3,18 +3,11 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { api } from '@/lib/api';
+import { api, DocumentSummary } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { Card, PrimaryButton } from '@/components/ui';
 import { CalendarDays, FileText, Loader2, UploadCloud } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
-
-interface DocumentSummary {
-  id: number;
-  title: string | null;
-  original_filename: string;
-  status: string;
-}
 
 export default function GenerateLearningPlanPage() {
   const router = useRouter();
@@ -36,13 +29,13 @@ export default function GenerateLearningPlanPage() {
 
     api
       .listDocuments({ limit: 100 })
-      .then((docs: any) => {
-        const completed = (docs as DocumentSummary[]).filter((d) => d.status === 'completed');
+      .then((docs) => {
+        const completed = docs.filter((d) => d.status === 'completed');
         setDocuments(completed);
         if (completed.length === 1) setSelectedDocIds([completed[0].id]);
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => setError(t('docs.loadFailed')));
+  }, [t]);
 
   const toggleDoc = (id: number) => {
     setSelectedDocIds((prev) =>
