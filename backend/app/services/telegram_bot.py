@@ -18,6 +18,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Optional
 
+from fastapi import HTTPException
 from telegram import (
     Bot,
     InlineKeyboardButton,
@@ -465,7 +466,16 @@ class TelegramBotService:
 
             # Deep link: t.me/<bot>?start=<link_code>
             if context.args:
-                if self.try_link_with_code(telegram_user, context.args[0], db):
+                try:
+                    linked = self.try_link_with_code(telegram_user, context.args[0], db)
+                except HTTPException as exc:
+                    if exc.status_code != 503:
+                        raise
+                    await update.message.reply_text(
+                        "⚠️ Account linking is temporarily unavailable. Please try again later."
+                    )
+                    return
+                if linked:
                     await update.message.reply_text(
                         get_text(telegram_user.language_code, "auth_linked")
                     )
@@ -932,7 +942,16 @@ class TelegramBotService:
                     language_code=update.effective_user.language_code,
                     db=db,
                 )
-                if self.try_link_with_code(telegram_user, text, db):
+                try:
+                    linked = self.try_link_with_code(telegram_user, text, db)
+                except HTTPException as exc:
+                    if exc.status_code != 503:
+                        raise
+                    await update.message.reply_text(
+                        "⚠️ Account linking is temporarily unavailable. Please try again later."
+                    )
+                    return
+                if linked:
                     await update.message.reply_text(
                         get_text(telegram_user.language_code, "auth_linked")
                     )

@@ -99,17 +99,17 @@ export default function WorkspacesPage() {
           <Link href="/workspaces/discover">
             <SecondaryButton>
               <Compass className="h-4 w-4" />
-              <span className="hidden sm:inline">{t('ws.discover')}</span>
+              <span>{t('ws.discover')}</span>
             </SecondaryButton>
           </Link>
           <PrimaryButton onClick={() => setShowCreate((v) => !v)}>
             <Plus className="h-4 w-4" />
-            <span className="hidden sm:inline">{t('ws.new')}</span>
+            <span>{t('ws.new')}</span>
           </PrimaryButton>
         </div>
       }
     >
-      <div className="space-y-6">
+      <div className="mx-auto max-w-7xl space-y-6">
         <p className="max-w-2xl text-sm text-muted-foreground">{t('ws.intro')}</p>
 
         {showCreate && (

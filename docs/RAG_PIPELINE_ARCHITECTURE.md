@@ -1,5 +1,9 @@
 # Ilm AI - Production RAG Pipeline Architecture
 
+> Historical target architecture. The active `DocumentChunk.embedding` column
+> stores JSON vectors. Retrieval currently ranks eligible vectors in application
+> code; the pgvector indexes and latency targets below are not deployed.
+
 ## Overview
 
 The Retrieval-Augmented Generation (RAG) pipeline is the core AI system that powers Ilm AI's document-based Q&A capabilities. It's designed for production scale with multilingual support, citation accuracy, and optimal performance.

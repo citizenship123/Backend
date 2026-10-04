@@ -163,8 +163,128 @@ export interface LearningGoal {
   created_at: string;
 }
 
+export interface LearningPlanDetail {
+  id: number;
+  title: string;
+  description: string | null;
+  total_days: number;
+  hours_per_day: number;
+  completion_percentage: number;
+  ai_model: string | null;
+  is_active: boolean;
+}
+
+export interface LearningPlanDay {
+  id: number;
+  day_number: number;
+  title: string;
+  scheduled_date: string | null;
+  estimated_minutes: number;
+  is_completed: boolean;
+  activities: Array<{ type: string; duration: number; description: string }> | null;
+  document_sections: unknown;
+}
+
+export interface ChatCitation {
+  index: number;
+  document_id: number;
+  document_title: string;
+  page_number?: number;
+  section_title?: string | null;
+  content: string;
+}
+
+export interface UploadedDocument {
+  id: number;
+  title: string | null;
+  original_filename: string;
+  total_chunks: number;
+  status: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseLearningPlan(value: unknown): LearningPlanDetail {
+  if (!isRecord(value) || typeof value.id !== 'number' || typeof value.title !== 'string' ||
+      typeof value.total_days !== 'number' || typeof value.hours_per_day !== 'number' ||
+      typeof value.completion_percentage !== 'number' || typeof value.is_active !== 'boolean') {
+    throw new Error('Invalid learning plan response');
+  }
+  return {
+    id: value.id,
+    title: value.title,
+    description: typeof value.description === 'string' ? value.description : null,
+    total_days: value.total_days,
+    hours_per_day: value.hours_per_day,
+    completion_percentage: value.completion_percentage,
+    ai_model: typeof value.ai_model === 'string' ? value.ai_model : null,
+    is_active: value.is_active,
+  };
+}
+
+function parseLearningPlanDays(value: unknown): LearningPlanDay[] {
+  if (!Array.isArray(value)) throw new Error('Invalid learning plan days response');
+  return value.map((day: unknown) => {
+    if (!isRecord(day) || typeof day.id !== 'number' || typeof day.day_number !== 'number' ||
+        typeof day.title !== 'string' || typeof day.is_completed !== 'boolean' ||
+        typeof day.estimated_minutes !== 'number') {
+      throw new Error('Invalid learning plan day response');
+    }
+    return {
+      id: day.id,
+      day_number: day.day_number,
+      title: day.title,
+      scheduled_date: typeof day.scheduled_date === 'string' ? day.scheduled_date : null,
+      estimated_minutes: day.estimated_minutes,
+      is_completed: day.is_completed,
+      activities: Array.isArray(day.activities) ? day.activities.flatMap((activity: unknown) => {
+        if (!isRecord(activity) || typeof activity.type !== 'string' ||
+            typeof activity.duration !== 'number' || typeof activity.description !== 'string') return [];
+        return [{ type: activity.type, duration: activity.duration, description: activity.description }];
+      }) : null,
+      document_sections: day.document_sections,
+    };
+  });
+}
+
+function parseCitations(value: unknown): ChatCitation[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): ChatCitation[] => {
+    if (!isRecord(entry) || typeof entry.document_id !== 'number' ||
+        typeof entry.index !== 'number' || typeof entry.content !== 'string') return [];
+    return [{
+      index: entry.index,
+      document_id: entry.document_id,
+      document_title: typeof entry.document_title === 'string' ? entry.document_title : 'Document',
+      page_number: typeof entry.page_number === 'number' ? entry.page_number : undefined,
+      section_title: typeof entry.section_title === 'string' ? entry.section_title : null,
+      content: entry.content,
+    }];
+  });
+}
+
+function parseStreamDone(value: Record<string, unknown>) {
+  if (typeof value.conversation_id !== 'number' || typeof value.message_id !== 'number' ||
+      typeof value.confidence !== 'string' || typeof value.model !== 'string' ||
+      typeof value.tokens_used !== 'number') {
+    throw new Error('Invalid chat stream response');
+  }
+  return {
+    citations: parseCitations(value.citations),
+    confidence: value.confidence,
+    model: value.model,
+    tokens_used: value.tokens_used,
+    conversation_id: value.conversation_id,
+    message_id: value.message_id,
+    knowledge_gap: isRecord(value.knowledge_gap) ? value.knowledge_gap : null,
+  };
+}
+
 class ApiClient {
   private token: string | null = null;
+  private sessionVersion = 0;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -176,6 +296,7 @@ class ApiClient {
   }
 
   setToken(token: string | null) {
+    this.sessionVersion += 1;
     this.token = token;
     if (typeof window !== 'undefined') {
       if (token) {
@@ -194,16 +315,16 @@ class ApiClient {
     return !!this.token || this.tryRefreshToken();
   }
 
-  private isRefreshing = false;
-  private refreshPromise: Promise<boolean> | null = null;
+  private refreshOperation: { version: number; promise: Promise<boolean> } | null = null;
 
   private async tryRefreshToken(): Promise<boolean> {
-    if (this.isRefreshing && this.refreshPromise) {
-      return this.refreshPromise;
+    const version = this.sessionVersion;
+    if (this.refreshOperation?.version === version) {
+      return this.refreshOperation.promise;
     }
 
-    this.isRefreshing = true;
-    this.refreshPromise = (async () => {
+    const operation = { version, promise: Promise.resolve(false) };
+    operation.promise = (async () => {
       try {
         const response = await fetch(`${API_URL}/auth/refresh`, {
           method: 'POST',
@@ -212,24 +333,29 @@ class ApiClient {
           body: '{}',
         });
 
+        if (version !== this.sessionVersion) return false;
         if (!response.ok) {
           this.setToken(null);
           return false;
         }
 
-        const data: AuthResponse = await response.json();
+        const data: unknown = await response.json();
+        if (version !== this.sessionVersion) return false;
+        if (!isRecord(data) || typeof data.access_token !== 'string' || !data.access_token) {
+          throw new Error('Invalid refresh response');
+        }
         this.setToken(data.access_token);
         return true;
       } catch {
-        this.setToken(null);
+        if (version === this.sessionVersion) this.setToken(null);
         return false;
       } finally {
-        this.isRefreshing = false;
-        this.refreshPromise = null;
+        if (this.refreshOperation === operation) this.refreshOperation = null;
       }
     })();
 
-    return this.refreshPromise;
+    this.refreshOperation = operation;
+    return operation.promise;
   }
 
   private async request<T>(
@@ -312,6 +438,8 @@ class ApiClient {
   }
 
   async logout() {
+    // Invalidate refreshes started before logout, including responses that arrive later.
+    this.sessionVersion += 1;
     await this.request('/auth/logout', { method: 'POST' });
     this.setToken(null);
     if (typeof window !== 'undefined') {
@@ -452,19 +580,36 @@ class ApiClient {
     language?: string;
   }): Promise<{
     answer: string;
-    sources: any[];
-    citations: any[];
+    sources: unknown[];
+    citations: ChatCitation[];
     confidence: string;
     model: string;
     tokens_used: number;
     conversation_id: number;
     message_id: number;
-    knowledge_gap?: any;
+    knowledge_gap?: Record<string, unknown> | null;
   }> {
-    return this.request('/chat', {
+    const response = await this.request<unknown>('/chat', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    if (!isRecord(response) || typeof response.answer !== 'string' ||
+        typeof response.confidence !== 'string' || typeof response.model !== 'string' ||
+        typeof response.tokens_used !== 'number' ||
+        typeof response.conversation_id !== 'number' || typeof response.message_id !== 'number') {
+      throw new Error('Invalid chat response');
+    }
+    return {
+      answer: response.answer,
+      sources: Array.isArray(response.sources) ? response.sources : [],
+      citations: parseCitations(response.citations),
+      confidence: response.confidence,
+      model: response.model,
+      tokens_used: response.tokens_used,
+      conversation_id: response.conversation_id,
+      message_id: response.message_id,
+      knowledge_gap: isRecord(response.knowledge_gap) ? response.knowledge_gap : null,
+    };
   }
 
   // Streaming chat via Server-Sent Events
@@ -477,15 +622,7 @@ class ApiClient {
     },
     handlers: {
       onDelta: (text: string) => void;
-      onDone: (meta: {
-        citations: any[];
-        confidence: string;
-        model: string;
-        tokens_used: number;
-        conversation_id: number;
-        message_id: number;
-        knowledge_gap?: any;
-      }) => void;
+      onDone: (meta: ReturnType<typeof parseStreamDone>) => void;
       // Lets the caller cancel an in-flight stream (the "Stop generating" button).
       signal?: AbortSignal;
     }
@@ -533,18 +670,19 @@ class ApiClient {
         for (const rawEvent of events) {
           for (const line of rawEvent.split('\n')) {
             if (!line.startsWith('data: ')) continue;
-            let event: any;
+            let event: unknown;
             try {
               event = JSON.parse(line.slice(6));
             } catch {
               continue;
             }
-            if (event.type === 'delta') {
+            if (!isRecord(event)) continue;
+            if (event.type === 'delta' && typeof event.text === 'string') {
               handlers.onDelta(event.text);
             } else if (event.type === 'done') {
-              handlers.onDone(event);
+              handlers.onDone(parseStreamDone(event));
             } else if (event.type === 'error') {
-              throw new Error(event.detail || 'Streaming failed');
+              throw new Error(typeof event.detail === 'string' ? event.detail : 'Streaming failed');
             }
           }
         }
@@ -613,7 +751,7 @@ class ApiClient {
     title?: string,
     description?: string,
     topic?: string
-  ): Promise<any> {
+  ): Promise<UploadedDocument> {
     const url = `${API_URL}/documents/upload`;
     const formData = new FormData();
     formData.append('file', file);
@@ -649,7 +787,19 @@ class ApiClient {
       throw new Error(error.detail || 'Upload failed');
     }
 
-    return response.json();
+    const payload: unknown = await response.json();
+    if (!isRecord(payload) || typeof payload.id !== 'number' ||
+        typeof payload.original_filename !== 'string' ||
+        typeof payload.total_chunks !== 'number' || typeof payload.status !== 'string') {
+      throw new Error('Invalid document upload response');
+    }
+    return {
+      id: payload.id,
+      title: typeof payload.title === 'string' ? payload.title : null,
+      original_filename: payload.original_filename,
+      total_chunks: payload.total_chunks,
+      status: payload.status,
+    };
   }
 
   // === Telegram ===
@@ -723,12 +873,12 @@ class ApiClient {
 
   // === Learning plan detail ===
 
-  async getLearningPlan(planId: number): Promise<any> {
-    return this.request(`/learning/plans/${planId}`);
+  async getLearningPlan(planId: number): Promise<LearningPlanDetail> {
+    return parseLearningPlan(await this.request<unknown>(`/learning/plans/${planId}`));
   }
 
-  async getLearningPlanDays(planId: number): Promise<any[]> {
-    return this.request(`/learning/plans/${planId}/days`);
+  async getLearningPlanDays(planId: number): Promise<LearningPlanDay[]> {
+    return parseLearningPlanDays(await this.request<unknown>(`/learning/plans/${planId}/days`));
   }
 
   // === Documents: collections/topics ===
@@ -740,7 +890,7 @@ class ApiClient {
   async updateDocument(
     documentId: number,
     data: { title?: string; description?: string; topic?: string }
-  ): Promise<any> {
+  ): Promise<Record<string, unknown>> {
     return this.request(`/documents/${documentId}`, {
       method: 'PATCH',
       body: JSON.stringify(data),

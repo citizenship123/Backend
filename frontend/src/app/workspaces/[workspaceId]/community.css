@@ -160,11 +160,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
+  padding: 0 8px;
   height: 32px;
   flex: none;
   border-radius: 8px;
   color: #b5bac1;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 650;
 }
 .new-discussion:hover { background: #181b2b; color: #f2f3f5; }
 .discussion-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -408,6 +411,22 @@
   color: #b5bac1;
   font-size: 14px;
 }
+.welcome-action,
+.ask-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 8px;
+  background: #6d5dfc;
+  color: white;
+  font-weight: 650;
+}
+.welcome-action {
+  margin-top: 18px;
+  padding: 10px 14px;
+}
+.welcome-action:hover,
+.ask-ai:hover { background: #7d70ff; }
 .message-date {
   display: flex;
   align-items: center;
@@ -503,6 +522,11 @@
 .composer-area {
   padding: 8px 20px 13px;
   flex: none;
+}
+.ask-ai {
+  margin-bottom: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
 }
 .chat-composer {
   display: flex;

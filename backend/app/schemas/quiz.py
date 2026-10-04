@@ -330,34 +330,6 @@ class UserQuizHistoryResponse(BaseModel):
     performance_trend: List[Dict[str, Any]]
 
 
-# === Adaptive Quiz Schemas ===
-
-
-class AdaptiveQuizConfig(BaseModel):
-    """Configuration for adaptive quiz generation."""
-
-    initial_difficulty: QuizDifficulty = Field(default=QuizDifficulty.MEDIUM)
-    min_difficulty: QuizDifficulty = Field(default=QuizDifficulty.EASY)
-    max_difficulty: QuizDifficulty = Field(default=QuizDifficulty.HARD)
-    difficulty_step: float = Field(default=0.5, ge=0.1, le=1.0)
-    performance_threshold_high: float = Field(default=0.8, ge=0.6, le=1.0)
-    performance_threshold_low: float = Field(default=0.5, ge=0.0, le=0.7)
-    max_consecutive_same_difficulty: int = Field(default=3, ge=1, le=10)
-
-
-class AdaptiveQuizState(BaseModel):
-    """State tracking for adaptive quiz."""
-
-    current_difficulty: QuizDifficulty
-    questions_answered: int = 0
-    correct_answers: int = 0
-    consecutive_correct: int = 0
-    consecutive_incorrect: int = 0
-    difficulty_changes: int = 0
-    question_difficulty_history: List[QuizDifficulty] = []
-    question_results: List[bool] = []
-
-
 # Update forward references
 QuizGenerateResponse.model_rebuild()
 QuizAttemptDetailResponse.model_rebuild()

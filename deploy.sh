@@ -24,7 +24,14 @@ if [ ! -f .env ]; then
 fi
 
 # Verify required production secrets before building images.
-REQUIRED_VARS=("SECRET_KEY" "JWT_SECRET_KEY" "POSTGRES_PASSWORD")
+REQUIRED_VARS=("SECRET_KEY" "JWT_SECRET_KEY" "POSTGRES_PASSWORD" "S3_ENDPOINT_URL" "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" "AWS_S3_BUCKET_NAME" "AWS_REGION" "EMAIL_FROM")
+EMAIL_PROVIDER=$(sed -n 's/^EMAIL_PROVIDER=//p' .env | head -n 1)
+EMAIL_PROVIDER=${EMAIL_PROVIDER:-brevo}
+case "$EMAIL_PROVIDER" in
+    brevo) REQUIRED_VARS+=("BREVO_API_KEY") ;;
+    gmail) REQUIRED_VARS+=("GMAIL_SENDER_EMAIL" "GMAIL_OAUTH_CLIENT_ID" "GMAIL_OAUTH_CLIENT_SECRET" "GMAIL_OAUTH_REFRESH_TOKEN") ;;
+    *) echo -e "${RED}Error: EMAIL_PROVIDER must be brevo or gmail.${NC}"; exit 1 ;;
+esac
 for var in "${REQUIRED_VARS[@]}"; do
     value=$(sed -n "s/^${var}=//p" .env | head -n 1)
     if [ -z "$value" ]; then
@@ -36,11 +43,26 @@ for var in "${REQUIRED_VARS[@]}"; do
             echo -e "${RED}Error: POSTGRES_PASSWORD must be unique and URL-safe (letters, digits, . _ ~ -).${NC}"
             exit 1
         fi
+    elif [[ "$var" == AWS_* || "$var" == "S3_ENDPOINT_URL" || "$var" == "BREVO_API_KEY" || "$var" == "EMAIL_FROM" || "$var" == GMAIL_* ]]; then
+        if [[ "$value" == your-* || "$value" == \<* || "$value" == *your-verified-domain.com* ]]; then
+            echo -e "${RED}Error: ${var} must be set to a real value.${NC}"
+            exit 1
+        fi
     elif [ "${#value}" -lt 32 ] || [[ "$value" == your-* ]]; then
         echo -e "${RED}Error: ${var} must be a unique secret of at least 32 characters.${NC}"
         exit 1
     fi
 done
+
+if ! grep -qx 'STORAGE_TYPE=s3' .env; then
+    echo -e "${RED}Error: production STORAGE_TYPE must be s3.${NC}"
+    exit 1
+fi
+
+if [[ "$(sed -n 's/^S3_ENDPOINT_URL=//p' .env | head -n 1)" != https://* ]]; then
+    echo -e "${RED}Error: S3_ENDPOINT_URL must be an HTTPS Neon Object Storage endpoint.${NC}"
+    exit 1
+fi
 
 echo -e "${GREEN}[1/5] Pulling latest images...${NC}"
 docker compose pull
@@ -75,7 +97,7 @@ if [ "$RUNNING" -ge 3 ]; then
     echo "Access your application at:"
     echo "  → Web app:    http://localhost:${NGINX_PORT:-80}"
     echo "  → API docs:   http://localhost:${NGINX_PORT:-80}/docs"
-    echo "  → Health:     http://localhost:${NGINX_PORT:-80}/health"
+    echo "  → Readiness:  http://localhost:${NGINX_PORT:-80}/health/ready"
     echo ""
     echo "Useful commands:"
     echo "  docker compose logs -f [service]    # View logs"

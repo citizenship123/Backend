@@ -588,7 +588,7 @@ def list_knowledge_gaps(
     return gaps
 
 
-@router.get("/knowledge-gaps/{gap_id}/resolve", response_model=KnowledgeGapResponse)
+@router.post("/knowledge-gaps/{gap_id}/resolve", response_model=KnowledgeGapResponse)
 def resolve_knowledge_gap(
     gap_id: int,
     current_user: User = Depends(get_current_user_required),

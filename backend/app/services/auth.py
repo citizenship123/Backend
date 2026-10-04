@@ -2,6 +2,8 @@
 Authentication service for user registration, login, and token management.
 """
 
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -10,12 +12,12 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
-from ..models.user import User
+from ..models.user import RefreshSession, User
 from ..schemas.auth import TokenData, UserCreate, UserLogin
 
 # OAuth2 scheme
@@ -66,10 +68,104 @@ class AuthService:
         )
         return encoded_jwt
 
-    def create_refresh_token(self, data: dict) -> str:
-        """Create a JWT refresh token."""
+    def create_refresh_token(self, data: dict, *, commit: bool = True) -> str:
+        """Create and persist a one-use JWT refresh token."""
         expires_delta = timedelta(days=settings.jwt_refresh_token_expire_days)
-        return self.create_access_token(data, expires_delta, token_type="refresh")
+        token = self.create_access_token(
+            {**data, "jti": secrets.token_urlsafe(32)},
+            expires_delta,
+            token_type="refresh",
+        )
+        now = datetime.now(timezone.utc)
+        self.db.query(RefreshSession).filter(RefreshSession.expires_at <= now).delete(
+            synchronize_session=False
+        )
+        self.db.add(
+            RefreshSession(
+                token_hash=self._refresh_hash(token),
+                user_uuid=data["sub"],
+                expires_at=now + expires_delta,
+            )
+        )
+        if commit:
+            self.db.commit()
+        return token
+
+    @staticmethod
+    def _refresh_hash(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def rotate_refresh_token(self, token: str) -> tuple[User, str, str]:
+        """Consume exactly one stored refresh token and issue its replacement."""
+        token_data = self.decode_token(token, expected_type="refresh")
+        if token_data is None:
+            raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
+
+        user = self.db.query(User).filter(User.uuid == token_data.user_id).with_for_update().first()
+        if not user or not user.is_active or user.auth_version != token_data.version:
+            raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
+
+        now = datetime.now(timezone.utc)
+        result = self.db.execute(
+            update(RefreshSession)
+            .where(
+                RefreshSession.token_hash == self._refresh_hash(token),
+                RefreshSession.user_uuid == user.uuid,
+                RefreshSession.consumed_at.is_(None),
+                RefreshSession.expires_at > now,
+            )
+            .values(consumed_at=now)
+        )
+        if result.rowcount != 1:
+            raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
+
+        access = self.create_access_token({"sub": user.uuid, "v": user.auth_version})
+        replacement = self.create_refresh_token(
+            {"sub": user.uuid, "v": user.auth_version}, commit=False
+        )
+        self.db.commit()
+        return user, access, replacement
+
+    def get_user_for_refresh_token(self, token: str) -> Optional[User]:
+        """Authenticate a persisted refresh token without rotating it."""
+        token_data = self.decode_token(token, expected_type="refresh")
+        if token_data is None:
+            return None
+        active_session = (
+            self.db.query(RefreshSession)
+            .filter(
+                RefreshSession.token_hash == self._refresh_hash(token),
+                RefreshSession.user_uuid == token_data.user_id,
+                RefreshSession.consumed_at.is_(None),
+                RefreshSession.expires_at > datetime.now(timezone.utc),
+            )
+            .first()
+        )
+        if active_session is None:
+            return None
+        user = self.db.query(User).filter(User.uuid == token_data.user_id).first()
+        return user if user and user.is_active and user.auth_version == token_data.version else None
+
+    def revoke_all_sessions(self, user: User) -> None:
+        """Sign out every device by invalidating access and refresh versions."""
+        locked_user = self.db.query(User).filter(User.id == user.id).with_for_update().one()
+        locked_user.auth_version += 1
+        self.db.query(RefreshSession).filter(RefreshSession.user_uuid == locked_user.uuid).delete(
+            synchronize_session=False
+        )
+        self.db.commit()
+
+    def clear_password_reset_throttle(self, email: str) -> None:
+        """Allow an immediate retry after the email provider rejects delivery."""
+        user = (
+            self.db.query(User)
+            .filter(func.lower(User.email) == email.lower())
+            .with_for_update()
+            .first()
+        )
+        if user:
+            user.password_reset_sent_at = None
+            self.db.commit()
 
     def decode_token(self, token: str, expected_type: str = "access") -> Optional[TokenData]:
         """Decode and validate a JWT token."""

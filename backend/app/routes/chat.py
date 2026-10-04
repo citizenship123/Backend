@@ -12,8 +12,7 @@ Endpoints:
 
 import json
 import logging
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import (
     APIRouter,
@@ -26,8 +25,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field, PositiveInt
 
 from ..ai import (
     SUPPORTED_AUDIO_TYPES,
@@ -49,10 +47,10 @@ logger = logging.getLogger(__name__)
 class ChatRequest(BaseModel):
     """Request body for chat endpoint."""
 
-    query: str
-    document_ids: Optional[List[int]] = None
-    conversation_id: Optional[int] = None
-    language: str = "en"
+    query: str = Field(min_length=1, max_length=8000)
+    document_ids: Optional[List[PositiveInt]] = Field(default=None, max_length=50)
+    conversation_id: Optional[PositiveInt] = None
+    language: Literal["en", "uz", "ru"] = "en"
 
 
 class ChatResponse(BaseModel):
@@ -72,8 +70,8 @@ class ChatResponse(BaseModel):
 class CreateConversationRequest(BaseModel):
     """Request to create a new conversation."""
 
-    title: Optional[str] = None
-    document_ids: Optional[List[int]] = None
+    title: Optional[str] = Field(default=None, max_length=255)
+    document_ids: Optional[List[PositiveInt]] = Field(default=None, max_length=50)
 
 
 @router.post("", response_model=ChatResponse)
@@ -89,7 +87,7 @@ async def chat(
     Ask questions about your uploaded documents and get answers with citations.
 
     - **query**: Your question
-    - **document_ids**: Optional list of document IDs to search (if not provided, searches all user documents)
+    - **document_ids**: Optional IDs to search; otherwise searches all user documents
     - **conversation_id**: Optional conversation ID to continue a conversation
     - **language**: Response language (en, uz, ru)
 
@@ -311,9 +309,14 @@ async def chat_stream(
             if meta.get("knowledge_gap"):
                 done_payload["knowledge_gap"] = meta["knowledge_gap"]
             yield f"data: {json.dumps(done_payload)}\n\n"
-        except Exception as e:
+        except Exception:
             db.rollback()
-            yield f"data: {json.dumps({'type': 'error', 'detail': str(e)[:300]})}\n\n"
+            logger.exception("Chat stream failed")
+            error_payload = {
+                "type": "error",
+                "detail": "Chat could not be completed. Please try again.",
+            }
+            yield f"data: {json.dumps(error_payload)}\n\n"
 
     return StreamingResponse(
         event_generator(),

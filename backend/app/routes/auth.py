@@ -14,15 +14,19 @@ Endpoints:
 - POST /auth/logout - Invalidate token
 """
 
+import base64
 import logging
 import time
 from collections import OrderedDict, deque
+from email.message import EmailMessage
+from email.utils import formataddr, getaddresses
 from math import ceil
 from threading import Lock
 from typing import Optional
 from urllib.parse import quote
 
 import httpx
+from email_validator import EmailNotValidError, validate_email
 from fastapi import (
     APIRouter,
     Body,
@@ -39,8 +43,11 @@ from ..database import get_db
 from ..models.user import User
 from ..schemas.auth import (
     ChangePassword,
+    MobileRefreshRequest,
+    MobileTokenResponse,
     PasswordResetConfirm,
     PasswordResetRequest,
+    RefreshRequest,
     TokenResponse,
     UserCreate,
     UserLogin,
@@ -50,6 +57,7 @@ from ..services.auth import (
     AuthService,
     get_auth_service,
     get_current_user_required,
+    get_optional_current_user,
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -61,9 +69,9 @@ _auth_attempts_lock = Lock()
 
 def limit_auth_requests(request: Request) -> None:
     """Bound credential and email endpoint attempts per client and route."""
+    # The ASGI server must normalize trusted proxy headers. Never trust a
+    # forwarding header supplied directly by the caller.
     client_ip = request.client.host if request.client else "unknown"
-    if settings.is_production:
-        client_ip = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip() or client_ip
     key = (client_ip, request.url.path)
     now = time.monotonic()
     limit = min(settings.rate_limit_per_minute, 20)
@@ -96,6 +104,84 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
         max_age=settings.jwt_refresh_token_expire_days * 24 * 60 * 60,
         path=f"{settings.api_v1_prefix}/auth",
     )
+
+
+def _email_sender() -> Optional[dict[str, str]]:
+    """Validate the configured sender before creating a reset token."""
+    if not settings.email_from or any(char in settings.email_from for char in "\r\n"):
+        return None
+    addresses = getaddresses([settings.email_from])
+    if len(addresses) != 1:
+        return None
+    try:
+        email = validate_email(addresses[0][1], check_deliverability=False).normalized
+    except EmailNotValidError:
+        return None
+    sender = {"email": email}
+    if addresses[0][0]:
+        sender["name"] = addresses[0][0]
+    return sender
+
+
+def _reset_email_text(link: str) -> str:
+    return (
+        f"Use this link to set a new Ilm AI password:\n\n{link}\n\n"
+        "This link expires in 30 minutes. "
+        "If you did not request it, ignore this email."
+    )
+
+
+def _send_brevo_email(recipient: str, link: str, sender: dict[str, str], api_key: str) -> None:
+    response = httpx.post(
+        "https://api.brevo.com/v3/smtp/email",
+        headers={"api-key": api_key, "Content-Type": "application/json"},
+        json={
+            "sender": sender,
+            "to": [{"email": recipient}],
+            "subject": "Reset your Ilm AI password",
+            "textContent": _reset_email_text(link),
+        },
+        timeout=10.0,
+    )
+    response.raise_for_status()
+
+
+def _send_gmail_email(recipient: str, link: str, sender: dict[str, str]) -> None:
+    client_id = settings.gmail_oauth_client_id
+    client_secret = settings.gmail_oauth_client_secret
+    refresh_token = settings.gmail_oauth_refresh_token
+    if not client_id or not client_secret or not refresh_token:
+        raise ValueError("Gmail OAuth credentials are incomplete")
+
+    token_response = httpx.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token",
+        },
+        timeout=10.0,
+    )
+    token_response.raise_for_status()
+    token_data = token_response.json()
+    access_token = token_data.get("access_token") if isinstance(token_data, dict) else None
+    if not isinstance(access_token, str) or not access_token:
+        raise ValueError("Gmail OAuth response did not contain an access token")
+
+    message = EmailMessage()
+    message["From"] = formataddr((sender.get("name", ""), sender["email"]))
+    message["To"] = recipient
+    message["Subject"] = "Reset your Ilm AI password"
+    message.set_content(_reset_email_text(link))
+    raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+    response = httpx.post(
+        "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"raw": raw},
+        timeout=10.0,
+    )
+    response.raise_for_status()
 
 
 @router.post(
@@ -146,6 +232,56 @@ def login(
     result = auth_service.login_user(login_data)
     _set_refresh_cookie(response, result["refresh_token"])
     return result
+
+
+def _reject_browser_origin(request: Request) -> None:
+    # Browser-origin guard only; absence of Origin does not attest a native app.
+    # Refresh tokens remain bearer credentials protected by rotation and revocation.
+    if request.headers.get("origin"):
+        raise HTTPException(status_code=403, detail="Browser origin is not allowed")
+
+
+@router.post(
+    "/mobile/register",
+    dependencies=[Depends(limit_auth_requests), Depends(_reject_browser_origin)],
+    response_model=MobileTokenResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def mobile_register(
+    user_data: UserCreate,
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    return auth_service.register_user(user_data)
+
+
+@router.post(
+    "/mobile/login",
+    dependencies=[Depends(limit_auth_requests), Depends(_reject_browser_origin)],
+    response_model=MobileTokenResponse,
+)
+def mobile_login(
+    login_data: UserLogin,
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    return auth_service.login_user(login_data)
+
+
+@router.post(
+    "/mobile/refresh",
+    dependencies=[Depends(limit_auth_requests), Depends(_reject_browser_origin)],
+    response_model=MobileTokenResponse,
+)
+def mobile_refresh(
+    data: MobileRefreshRequest,
+    response: Response,
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    return refresh_token(
+        response,
+        RefreshRequest(refresh_token=data.refresh_token),
+        None,
+        auth_service,
+    )
 
 
 @router.post(
@@ -228,9 +364,21 @@ def request_password_reset(
     auth_service: AuthService = Depends(get_auth_service),
 ):
     """Send a short-lived link without revealing whether the address has an account."""
+    sender = _email_sender()
+    gmail_ready = (
+        settings.gmail_sender_email
+        and settings.gmail_oauth_client_id
+        and settings.gmail_oauth_client_secret
+        and settings.gmail_oauth_refresh_token
+        and sender
+        and sender["email"].casefold() == str(settings.gmail_sender_email).casefold()
+    )
+    provider_ready = (
+        bool(settings.brevo_api_key) if settings.email_provider == "brevo" else bool(gmail_ready)
+    )
     if (
-        not settings.resend_api_key
-        or not settings.email_from
+        not provider_ready
+        or sender is None
         or (settings.is_production and not settings.frontend_url.startswith("https://"))
     ):
         raise HTTPException(status_code=503, detail="Password reset email is not configured.")
@@ -239,23 +387,16 @@ def request_password_reset(
     if token:
         link = f"{settings.frontend_url.rstrip('/')}/reset-password?token={quote(token, safe='')}"
         try:
-            response = httpx.post(
-                "https://api.resend.com/emails",
-                headers={"Authorization": f"Bearer {settings.resend_api_key}"},
-                json={
-                    "from": settings.email_from,
-                    "to": [str(data.email)],
-                    "subject": "Reset your Ilm AI password",
-                    "text": (
-                        f"Use this link to set a new Ilm AI password:\n\n{link}\n\n"
-                        "This link expires in 30 minutes. If you did not request it, ignore this email."
-                    ),
-                },
-                timeout=10.0,
-            )
-            response.raise_for_status()
-        except httpx.HTTPError:
-            logger.exception("Password reset email delivery failed")
+            if settings.email_provider == "gmail":
+                _send_gmail_email(str(data.email), link, sender)
+            else:
+                api_key = settings.brevo_api_key
+                if not api_key:
+                    raise ValueError("Brevo API key is unavailable")
+                _send_brevo_email(str(data.email), link, sender, api_key)
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.error("Password reset email delivery failed: %s", type(exc).__name__)
+            auth_service.clear_password_reset_throttle(str(data.email))
 
     return {"message": "If an account exists for this email, a reset link has been sent."}
 
@@ -276,7 +417,7 @@ def confirm_password_reset(
 )
 def refresh_token(
     response: Response,
-    req: Optional[dict] = Body(default=None),
+    req: Optional[RefreshRequest] = Body(default=None),
     refresh_cookie: Optional[str] = Cookie(default=None, alias="refresh_token"),
     auth_service: AuthService = Depends(get_auth_service),
 ):
@@ -287,28 +428,13 @@ def refresh_token(
 
     Returns a new access/refresh token pair.
     """
-    refresh_token = (req or {}).get("refresh_token") or refresh_cookie
+    refresh_token = (req.refresh_token if req else None) or refresh_cookie
     if not refresh_token:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="refresh_token is required",
         )
-    token_data = auth_service.decode_token(refresh_token, expected_type="refresh")
-    if token_data is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired refresh token",
-        )
-
-    user = auth_service.db.query(User).filter(User.uuid == token_data.user_id).first()
-    if not user or not user.is_active or user.auth_version != token_data.version:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found or inactive",
-        )
-
-    new_access = auth_service.create_access_token(data={"sub": user.uuid, "v": user.auth_version})
-    new_refresh = auth_service.create_refresh_token(data={"sub": user.uuid, "v": user.auth_version})
+    user, new_access, new_refresh = auth_service.rotate_refresh_token(refresh_token)
 
     result = {
         "access_token": new_access,
@@ -410,14 +536,22 @@ def change_password(
 )
 def logout(
     response: Response,
-    current_user: User = Depends(get_current_user_required),
+    req: Optional[RefreshRequest] = Body(default=None),
+    refresh_cookie: Optional[str] = Cookie(default=None, alias="refresh_token"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    auth_service: AuthService = Depends(get_auth_service),
 ):
     """
     Logout the current user.
 
-    In a JWT-based system, token invalidation is handled client-side
-    by discarding the tokens. Future improvements could include
-    a token blacklist in Redis.
+    Revokes all sessions, including access tokens already issued on other devices.
     """
-    response.delete_cookie(key="refresh_token", path="/api/v1/auth")
+    user = current_user
+    if user is None:
+        token = (req.refresh_token if req else None) or refresh_cookie
+        user = auth_service.get_user_for_refresh_token(token) if token else None
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    auth_service.revoke_all_sessions(user)
+    response.delete_cookie(key="refresh_token", path=f"{settings.api_v1_prefix}/auth")
     return {"message": "Logged out successfully."}

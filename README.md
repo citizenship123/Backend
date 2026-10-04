@@ -15,8 +15,9 @@ A shared home for students and researchers: find study groups, ask questions, fi
 - **📈 Learning Plan Generator** - Agentic day-by-day plans mapped to your documents, goal, and target date; adapts as you complete sessions
 - **👤 Profile & Progress** - Sessions completed, knowledge score trend, topics covered, streaks, and learning goal with target date
 - **📱 Telegram Bot** - Daily reminders at your chosen time, on-demand 5-question quizzes, streak celebrations
-- **🆓 Free for everyone** - No paywall, no quotas: unlimited documents, quizzes, and learning plans
-- **🔭 Observability** - Every LLM call logged (prompt, response, latency, tokens), Sentry error tracking, human evaluation harness
+- **📱 Android and iPhone app** - Expo/React Native client for groups, discussions, AI chat, documents, and study tools
+- **🆓 Free for everyone** - No paywall; document uploads are limited by the configured storage plan
+- **🔭 Observability** - LLM call metadata (latency, token counts, error type), Sentry error tracking, human evaluation harness
 
 ## Architecture
 
@@ -28,8 +29,8 @@ graph LR
     end
     subgraph Server
         NG[Nginx] --> API[FastAPI]
-        API --> PG[(PostgreSQL)]
-            API --> FS[(File storage)]
+        API --> PG[(Neon PostgreSQL: metadata and chunks)]
+        API --> FS[(Neon private Object Storage: originals)]
     end
     subgraph AI
         LLM[Gemini / OpenAI<br/>chat completions]
@@ -49,7 +50,7 @@ graph LR
 
 ### Backend
 - **FastAPI** (Python 3.11)
-- **PostgreSQL** with **pgvector** for vector storage
+- **PostgreSQL** with JSON-stored embeddings and application-side similarity ranking
 - **SQLAlchemy** ORM with Alembic migrations
 - **Gemini or OpenAI** (OpenAI-compatible API) for chat + embeddings
 
@@ -66,12 +67,16 @@ graph LR
 
 ## Quick Start
 
+### Mobile app
+
+See [mobile/README.md](mobile/README.md) for Android/iPhone development and build instructions. The mobile authentication routes must be deployed to the backend before signing in with the app.
+
 ### Prerequisites
 
 - Python 3.11+
 - Node.js 18+
 - Docker & Docker Compose
-- PostgreSQL 15+ (with pgvector extension)
+- PostgreSQL 15+
 
 ### Using Docker Compose (Recommended)
 
@@ -83,8 +88,9 @@ cd ilm-ai
 # Copy environment files
 cp .env.example .env
 cp frontend/.env.example frontend/.env
-# Set SECRET_KEY and JWT_SECRET_KEY (32+ characters) and POSTGRES_PASSWORD
-# (a unique URL-safe value) in .env before starting services.
+# Set SECRET_KEY and JWT_SECRET_KEY (32+ characters), POSTGRES_PASSWORD
+# (a unique URL-safe value), and the private Neon Object Storage bucket and
+# scoped S3-compatible credentials in .env.
 
 # Start all services
 docker compose up -d
@@ -208,8 +214,8 @@ partial localization. No public deployment or global adoption is implied by loca
 
 The human evaluation harness (rubric + collection + rating + report tooling for the
 required 50 rated companion responses) lives in [`backend/evaluation/`](backend/evaluation/) —
-see [docs/EVALUATION.md](docs/EVALUATION.md). LLM calls are logged to `backend/logs/llm_calls.jsonl`
-with prompt, response, latency, and token counts.
+see [docs/EVALUATION.md](docs/EVALUATION.md). LLM call metadata is logged to
+`backend/logs/llm_calls.jsonl`; prompts and answers are excluded.
 
 ## Environment Variables
 
@@ -231,11 +237,23 @@ GEMINI_API_KEY=your-gemini-key
 # JWT
 JWT_SECRET_KEY=your-jwt-secret
 
+# Durable document originals in production (Neon Object Storage)
+STORAGE_TYPE=s3
+S3_ENDPOINT_URL=https://your-neon-branch-storage-endpoint
+AWS_S3_BUCKET_NAME=ilm-ai-documents
+AWS_REGION=your-neon-storage-region
+AWS_ACCESS_KEY_ID=your-neon-storage-access-key
+AWS_SECRET_ACCESS_KEY=your-neon-storage-secret-key
+
 # Optional integrations
 TELEGRAM_BOT_TOKEN=...
 GOOGLE_CLIENT_ID=...          # Google OAuth sign-in
-RESEND_API_KEY=...            # HTTPS email delivery for password reset
-EMAIL_FROM="Ilm AI <login@your-verified-domain.com>"
+EMAIL_PROVIDER=gmail          # HTTPS delivery on Render Free
+EMAIL_FROM="Ilm AI <your-address@gmail.com>"
+GMAIL_SENDER_EMAIL=your-address@gmail.com
+GMAIL_OAUTH_CLIENT_ID=...     # separate from the public Google sign-in client
+GMAIL_OAUTH_CLIENT_SECRET=...
+GMAIL_OAUTH_REFRESH_TOKEN=... # gmail.send scope only
 FRONTEND_URL=https://ilm-ai-green.vercel.app
 SENTRY_DSN=...
 ```
@@ -249,13 +267,20 @@ NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=...   # same client ID as the backend, enables the Google button
 ```
 
+Production startup checks access to the configured private Neon Object Storage
+bucket. Create it on the production Neon branch and configure a credential with
+access to that bucket. Set the S3-compatible endpoint and credentials on Render
+before merging a release. Existing local-file database records are not moved;
+recover their originals from a surviving instance or backup before it is replaced.
+
 The existing Ilm AI Google OAuth Web client already authorizes
 `https://ilm-ai-green.vercel.app`. Its public client ID is the default in both
 apps; set `GOOGLE_CLIENT_ID` on Render and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` on
-Vercel only to use a different client. For password recovery, verify a sending
-domain in Resend and set `RESEND_API_KEY`
-and `EMAIL_FROM` on Render. Password reset links expire after 30 minutes and
-can be used once. The API returns 503 if email delivery is not configured.
+Vercel only to use a different client. Password recovery supports Brevo and
+Gmail HTTPS APIs. Configure one provider and its sender credentials on Render
+as described in [DEPLOY.md](DEPLOY.md). Password reset links expire after 30
+minutes and can be used once. The API returns 503 if email delivery is not
+configured.
 
 ## Development
 
@@ -303,7 +328,7 @@ cp .env.example .env      # fill in real secrets — never commit .env
 ```
 
 `deploy.sh` runs `docker compose -f docker-compose.yml -f docker-compose.prod.yml`
-which brings up PostgreSQL (pgvector), the API (with Alembic migrations),
+which brings up PostgreSQL, the API (with Alembic migrations),
 the Next.js frontend, and Nginx (rate limiting, security headers, SSE streaming
 support) on port 80. Point your domain at the server and terminate TLS with
 your provider of choice (e.g. Cloudflare, Caddy, or certbot in front of Nginx).
@@ -329,7 +354,9 @@ Bring emergency fixes back into `development` immediately.
 Branches alone do not isolate data. Development must use local/test databases
 and credentials. A Vercel preview configured against the live API still accesses
 production data; use a separate staging API/database before testing real writes.
-Render free-plan upload storage remains ephemeral across deployments.
+New production uploads use Neon Object Storage. Existing originals stored on Render's local
+disk remain at risk until copied to durable storage; database chunks alone
+cannot restore an original file.
 
 GitHub branch protection is not currently available on this private repository's
 plan. Until it is enabled, PRs and successful checks are a required team convention,

@@ -33,9 +33,7 @@ from .learning import (
     LearningPlanDayResponse,
     LearningPlanResponse,
 )
-from .quiz import (  # Generation; Quiz; Questions; Attempts; Answers; Statistics; Adaptive; Enums
-    AdaptiveQuizConfig,
-    AdaptiveQuizState,
+from .quiz import (  # Generation; Quiz; Questions; Attempts; Answers; Statistics; Enums
     QuestionType,
     QuizAnswerCreate,
     QuizAnswerDetailResponse,
@@ -105,8 +103,6 @@ __all__ = [
     "QuizAnswerDetailResponse",
     "QuizStatisticsResponse",
     "UserQuizHistoryResponse",
-    "AdaptiveQuizConfig",
-    "AdaptiveQuizState",
     "QuizDifficulty",
     "QuestionType",
     # Learning
