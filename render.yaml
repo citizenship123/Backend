@@ -56,13 +56,11 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_ID
         value: 755238738058-r4aa6o6oaq491f1gl8tpiuncp0kte7hg.apps.googleusercontent.com
-      - key: BREVO_API_KEY
-        sync: false
       - key: EMAIL_PROVIDER
-        value: brevo
+        value: gmail
       - key: EMAIL_FROM
         sync: false
-      # Set only when EMAIL_PROVIDER=gmail; keep these as Render secrets.
+      # Keep the dedicated sender's OAuth credentials as Render secrets.
       - key: GMAIL_SENDER_EMAIL
         sync: false
       - key: GMAIL_OAUTH_CLIENT_ID

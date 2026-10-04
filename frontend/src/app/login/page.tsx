@@ -238,7 +238,9 @@ export default function LoginPage() {
 
               <div className="mt-7 flex items-center justify-center gap-2 border-t pt-5 text-xs text-muted-foreground">
                 <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                {t('auth.privacy')}
+                <Link href="/privacy" className="hover:underline">
+                  {t('auth.privacy')}
+                </Link>
               </div>
             </div>
           </div>
