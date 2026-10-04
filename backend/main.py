@@ -37,6 +37,11 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
+# HTTPX includes complete request URLs in its INFO messages. Several provider
+# URLs embed credentials, so keep transport-level request logging out of the
+# shared production log stream.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 
