@@ -1,25 +1,30 @@
 """Exercise the discussion HTTP boundary against a real isolated SQLite database."""
 
-import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import event
+from sqlalchemy.orm import Session
 
+from app.ai import EmbeddingService
+from app.config import settings
+from app.models.document import Document
 from app.models.user import User
-from app.models.workspace import WorkspaceVisibility
-from app.routes.workspaces import _service, router
+from app.models.workspace import WorkspacePost, WorkspaceRole, WorkspaceVisibility
+from app.routes.workspaces import _ai_session_factory, _service, answer_question, router
+from app.services.access import get_readable_document
 from app.services.auth import get_current_user_required
+from app.services.chunking import chunking_service
+from app.services.document import DocumentService, get_document_service
 from app.services.workspace import WorkspaceService
-
-# conftest blocks outgoing HTTP; these clients use only the in-process ASGI transport.
-_httpx_send = httpx.Client.send
 
 
 @pytest.fixture
-def hub(db_session, test_user, monkeypatch):
-    monkeypatch.setattr(httpx.Client, "send", _httpx_send)
+def hub(db_session, test_user, tmp_path, monkeypatch):
     service = WorkspaceService(db_session)
+    # Uploads are written under the test's own directory and use the test session.
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
+    documents = DocumentService(db_session, EmbeddingService(), chunking_service)
     member = User(email="member@example.com", hashed_password="x", full_name="Student")
     outsider = User(email="outsider@example.com", hashed_password="x")
     db_session.add_all([member, outsider])
@@ -30,6 +35,12 @@ def hub(db_session, test_user, monkeypatch):
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[_service] = lambda: service
+    app.dependency_overrides[get_document_service] = lambda: documents
+    # AI replies are written by a background task with a session of its own.
+    # Give it one on the test's connection so it sees the same data.
+    app.dependency_overrides[_ai_session_factory] = lambda: (
+        lambda: Session(bind=db_session.connection())
+    )
     clients = []
 
     def client(user):
@@ -54,9 +65,8 @@ def test_discussion_lifecycle_and_privacy(hub, test_user):
     assert question["created_at"].endswith("Z")
     assert "email" not in question and "author_id" not in question
     peer = client(member)
-    peer_topic = peer.post(path, json={"body": "Student topic", "kind": "topic"})
-    assert peer_topic.status_code == 201
-    assert peer_topic.json()["can_manage"]
+    # Only the owner and admins may create mini-groups.
+    assert peer.post(path, json={"body": "Student topic", "kind": "topic"}).status_code == 403
     reply = peer.post(path, json={"body": "Use a held-out sample.", "parent_id": question["id"]})
     assert reply.status_code == 201
     assert (
@@ -65,7 +75,14 @@ def test_discussion_lifecycle_and_privacy(hub, test_user):
     )
     assert peer.patch(f'{path}/{question["id"]}', json={"resolved": True}).status_code == 403
     assert peer.delete(f'{path}/{question["id"]}').status_code == 403
-    assert peer.delete(f'{path}/{peer_topic.json()["id"]}').status_code == 204
+    assert peer.delete(f'{path}/{reply.json()["id"]}').status_code == 204
+    reply = peer.post(path, json={"body": "Use a held-out sample.", "parent_id": question["id"]})
+    service.set_member_role(ws.id, member.id, WorkspaceRole.ADMIN)
+    promoted_topic = client(member).post(path, json={"body": "Admin topic", "kind": "topic"})
+    assert promoted_topic.status_code == 201
+    service.set_member_role(ws.id, member.id, WorkspaceRole.MEMBER)
+    owner = client(test_user)
+    assert owner.delete(f'{path}/{promoted_topic.json()["id"]}').status_code == 204
     stranger = client(outsider)
     assert stranger.get(path).status_code == 404
     assert stranger.post(path, json={"body": "Intrusion"}).status_code == 404
@@ -116,8 +133,6 @@ def test_validation_cross_workspace_and_nested_replies(hub, test_user):
 
 
 def test_older_member_posts_remain_readable_but_are_not_topics(hub, test_user):
-    from app.models.workspace import WorkspacePost
-
     client, ws, _, member, _, service = hub
     old = WorkspacePost(workspace_id=ws.id, author_id=member.id, kind="update", body="Old note")
     service.db.add(old)
@@ -153,8 +168,6 @@ def test_cursor_pagination_and_revoked_membership(hub, test_user):
     owner = client(test_user)
     assert owner.delete(f"{path}/{ids[0]}").status_code == 204
     assert owner.delete(f"/workspaces/{ws.id}").status_code == 204
-    from app.models.workspace import WorkspacePost
-
     assert service.db.query(WorkspacePost).filter_by(workspace_id=ws.id).count() == 0
 
 
@@ -248,88 +261,269 @@ def test_billing_retirement_preserves_existing_records():
     engine.dispose()
 
 
-def test_ai_mentions_thread_context_failure_and_limits(hub, test_user, monkeypatch):
-    from app.ai.client import AIClientError
-
-    client, ws, other, member, outsider, service = hub
-    owner = client(test_user)
-    path = f"/workspaces/{ws.id}/posts"
-    calls = []
+def _ai(monkeypatch, reply="A process has its own address space. #ilmai"):
+    """Replace the model with a recorder; returns the list of prompts it received."""
+    prompts = []
 
     def complete(messages, **kwargs):
-        calls.append(messages)
+        prompts.append(messages)
         assert kwargs["timeout"] == 60.0 and kwargs["max_tokens"] == 1500
-        return "A process has its own address space. #ilmai"
+        return reply
 
     monkeypatch.setattr("app.routes.workspaces.chat_completion", complete)
+    return prompts
+
+
+def test_ilmai_mention_is_answered_inline_in_the_same_mini_group(hub, test_user, monkeypatch):
+    client, ws, other, member, outsider, service = hub
+    prompts = _ai(monkeypatch)
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
     owner.post(
         f"/workspaces/{other.id}/posts", json={"body": "SECRET OTHER WORKSPACE", "kind": "topic"}
     )
-    root = owner.post(path, json={"body": "Operating systems", "kind": "topic"}).json()
-    peer = client(member)
-    started = peer.post(path, json={"body": "#ILMAI, explain processes.", "parent_id": root["id"]})
-    assert started.status_code == 201
-    thread = started.json()
-    assert thread["kind"] == "ai_thread" and thread["parent_id"] == root["id"]
-    assert [item["id"] for item in owner.get(path, params={"kind": "ai_thread"}).json()] == [
-        thread["id"]
-    ]
-    replies = owner.get(path, params={"parent_id": thread["id"]}).json()
-    assert len(replies) == 1 and replies[0]["kind"] == "ai"
-    assert replies[0]["author_name"] == "Ilm AI"
-    assert len(calls) == 1  # generated hashtags never recursively call the provider
-    assert not peer.get(path, params={"kind": "topic"}).json()[0]["can_manage"]
-    assert peer.get(path, params={"parent_id": root["id"]}).json()[0]["can_manage"]
-    followup = peer.post(path, json={"body": "How about threads?", "parent_id": thread["id"]})
-    assert followup.status_code == 201
-    assert calls[-1][-1]["content"] == "How about threads?"
-    assert calls[-1][1]["content"] == f'Discussion: {root["body"]}'
-    assert calls[-1][2]["content"] == thread["body"]
-    assert any(message["role"] == "assistant" for message in calls[-1])
-    assert "SECRET" not in str(calls)
-    assert owner.get(path, params={"parent_id": thread["id"]}).json()[0]["kind"] == "ai"
-    assert (
-        peer.post(path, json={"body": "Nested", "parent_id": replies[0]["id"]}).status_code == 400
-    )
-    for body in ("#ilmaix", "word#ilmai", "##ilmai", "ordinary message"):
-        assert peer.post(path, json={"body": body, "parent_id": root["id"]}).status_code == 201
-    assert len(calls) == 2
-    owner = client(test_user)
-    assert (
-        owner.post(path, json={"body": "And memory?", "parent_id": thread["id"]}).status_code == 201
-    )
-    assert calls[-1][-1]["content"] == "And memory?"
-    assert "ordinary message" not in str(calls[-1])
-    peer = client(member)
-    assert (
-        peer.post(path, json={"body": "#ilmai too many", "parent_id": root["id"]}).status_code
-        == 429
-    )
-    assert peer.post(path, json={"body": "Spoof", "kind": "ai"}).status_code == 422
-    stranger = client(outsider)
-    assert stranger.get(path, params={"kind": "ai_thread"}).status_code == 404
-    assert (
-        stranger.post(path, json={"body": "#ilmai", "parent_id": thread["id"]}).status_code == 404
-    )
-    assert len(calls) == 3
+    group = owner.post(path, json={"body": "Operating systems", "kind": "topic"}).json()
+    owner.post(path, json={"body": "Welcome everyone", "parent_id": group["id"]})
 
-    def fail(*args, **kwargs):
+    peer = client(member)
+    asked = peer.post(path, json={"body": "#ILMAI, explain processes.", "parent_id": group["id"]})
+    assert asked.status_code == 201
+    question = asked.json()
+    # The message stays an ordinary message in the mini-group: no AI thread.
+    assert question["kind"] == "update" and question["parent_id"] == group["id"]
+    assert question["asks_ai"] is True
+
+    newest_first = owner.get(path, params={"parent_id": group["id"]}).json()
+    answer = newest_first[0]
+    assert answer["kind"] == "ai" and answer["author_name"] == "Ilm AI"
+    assert answer["parent_id"] == group["id"]
+    assert answer["reply_to_id"] == question["id"]
+    assert answer["reply_to_author"] == "Student"
+    assert answer["reply_to_excerpt"] == "#ILMAI, explain processes."
+    assert [post["id"] for post in newest_first[1:]] == [question["id"], question["id"] - 1]
+
+    # The prompt names who said what and ends with the question being answered.
+    assert len(prompts) == 1  # the #ilmai in the generated answer did not call the model again
+    assert "from Student" in prompts[0][0]["content"]
+    assert prompts[0][1]["content"] == "Mini-group: Operating systems"
+    assert prompts[0][2]["content"] == "Test User: Welcome everyone"
+    assert prompts[0][-1] == {"role": "user", "content": "Student: #ILMAI, explain processes."}
+    assert "SECRET" not in str(prompts)
+
+    # Mini-groups cannot be nested, AI rows cannot be forged, AI threads are gone.
+    assert peer.post(path, json={"body": "Nested", "parent_id": answer["id"]}).status_code == 400
+    assert peer.post(path, json={"body": "Spoof", "kind": "ai"}).status_code == 422
+    assert owner.get(path, params={"kind": "ai_thread"}).status_code == 422
+    for body in ("#ilmaix", "word#ilmai", "##ilmai", "ordinary message"):
+        assert peer.post(path, json={"body": body, "parent_id": group["id"]}).status_code == 201
+    assert len(prompts) == 1
+    assert (
+        client(outsider).post(path, json={"body": "#ilmai", "parent_id": group["id"]}).status_code
+        == 404
+    )
+
+    # Deleting the question removes its answer; deleting the mini-group removes the rest.
+    assert client(member).delete(f'{path}/{question["id"]}').status_code == 204
+    remaining = client(test_user).get(path, params={"parent_id": group["id"]}).json()
+    assert all(post["kind"] != "ai" for post in remaining)
+    assert client(test_user).delete(f'{path}/{group["id"]}').status_code == 204
+    assert service.db.query(WorkspacePost).filter_by(workspace_id=ws.id).count() == 0
+
+
+def test_simultaneous_questions_each_get_their_own_context_and_answer(hub, test_user, monkeypatch):
+    client, ws, _, member, _, service = hub
+    db = service.db
+    group = WorkspacePost(workspace_id=ws.id, author_id=test_user.id, kind="topic", body="Biology")
+    db.add(group)
+    db.commit()
+    # Two members ask before either answer exists.
+    first = WorkspacePost(
+        workspace_id=ws.id,
+        author_id=test_user.id,
+        parent_id=group.id,
+        kind="update",
+        body="#ilmai what is mitosis?",
+        asks_ai=True,
+    )
+    second = WorkspacePost(
+        workspace_id=ws.id,
+        author_id=member.id,
+        parent_id=group.id,
+        kind="update",
+        body="#ilmai what is osmosis?",
+        asks_ai=True,
+    )
+    db.add_all([first, second])
+    db.commit()
+    first_id, second_id = first.id, second.id
+
+    prompts = []
+
+    def complete(messages, **_kwargs):
+        prompts.append(messages)
+        return f"Answer for: {messages[-1]['content']}"
+
+    monkeypatch.setattr("app.routes.workspaces.chat_completion", complete)
+    # The answers arrive in the opposite order to the questions.
+    answer_question(db, second_id)
+    answer_question(db, first_id)
+    answer_question(db, first_id)  # a repeated task must not answer twice
+
+    assert len(prompts) == 2
+    second_prompt, first_prompt = prompts
+    # Each prompt is the conversation up to its own question, nothing later.
+    assert first_prompt[-1]["content"] == "Test User: #ilmai what is mitosis?"
+    assert "osmosis" not in str(first_prompt)
+    assert second_prompt[-1]["content"] == "Student: #ilmai what is osmosis?"
+    assert "from Student" in second_prompt[0]["content"]
+
+    answers = {
+        post.reply_to_id: post.body for post in db.query(WorkspacePost).filter_by(kind="ai").all()
+    }
+    assert answers == {
+        first_id: "Answer for: Test User: #ilmai what is mitosis?",
+        second_id: "Answer for: Student: #ilmai what is osmosis?",
+    }
+
+
+def test_ai_panel_shows_every_ai_exchange_in_the_group(hub, test_user, monkeypatch):
+    client, ws, _, member, outsider, service = hub
+    prompts = _ai(monkeypatch, reply="Here is the answer.")
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
+    feed = f"/workspaces/{ws.id}/ai-chat"
+    group = owner.post(path, json={"body": "Chemistry", "kind": "topic"}).json()
+    inline = owner.post(path, json={"body": "#ilmai what is pH?", "parent_id": group["id"]}).json()
+
+    peer = client(member)
+    # Asked from the AI panel: no mini-group and no #ilmai needed.
+    direct = peer.post(path, json={"body": "What is a mole?", "ask_ai": True})
+    assert direct.status_code == 201
+    assert direct.json()["parent_id"] is None and direct.json()["asks_ai"] is True
+    # A plain message still has to go inside a mini-group.
+    assert peer.post(path, json={"body": "hello"}).status_code == 400
+    owner = client(test_user)
+    assert owner.post(path, json={"body": "x", "kind": "topic", "ask_ai": True}).status_code == 400
+    peer = client(member)
+
+    # Panel questions follow earlier panel exchanges, not mini-group chatter.
+    assert prompts[-1][-1]["content"] == "Student: What is a mole?"
+    assert "pH" not in str(prompts[-1])
+
+    exchanges = peer.get(feed).json()
+    assert [item["question"]["id"] for item in exchanges] == [direct.json()["id"], inline["id"]]
+    assert exchanges[0]["topic_id"] is None and exchanges[0]["topic_name"] is None
+    assert exchanges[1]["topic_id"] == group["id"] and exchanges[1]["topic_name"] == "Chemistry"
+    assert all(item["answer"]["body"] == "Here is the answer." for item in exchanges)
+    assert exchanges[1]["question"]["author_name"] == "Test User"
+    assert "email" not in str(exchanges)
+
+    # Panel questions and answers are not listed as mini-groups.
+    assert [post["id"] for post in owner.get(path).json()] == [group["id"]]
+    older = peer.get(feed, params={"before": direct.json()["id"], "limit": 1}).json()
+    assert [item["question"]["id"] for item in older] == [inline["id"]]
+    assert client(outsider).get(feed).status_code == 404
+
+
+def test_unanswered_failed_and_rate_limited_ai_questions(hub, test_user, monkeypatch):
+    from app.ai.client import AIClientError
+
+    client, ws, _, member, _, service = hub
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
+    feed = f"/workspaces/{ws.id}/ai-chat"
+
+    # Until the model responds, the question is shown without an answer.
+    monkeypatch.setattr("app.routes.workspaces._answer_in_background", lambda *_args: None)
+    pending = owner.post(path, json={"body": "Still thinking?", "ask_ai": True}).json()
+    assert owner.get(feed).json()[0] == {
+        "question": pending,
+        "answer": None,
+        "topic_id": None,
+        "topic_name": None,
+    }
+    monkeypatch.undo()
+
+    def fail(*_args, **_kwargs):
         raise AIClientError("Provider secret should not appear")
 
     monkeypatch.setattr("app.routes.workspaces.chat_completion", fail)
-    owner = client(test_user)
-    saved = owner.post(path, json={"body": "#ilmai help", "parent_id": root["id"]})
-    assert saved.status_code == 201
-    error = owner.get(path, params={"parent_id": saved.json()["id"]}).json()[0]
-    assert error["kind"] == "ai_error" and "secret" not in error["body"]
-    assert any(
-        post["id"] == saved.json()["id"]
-        for post in owner.get(path, params={"kind": "ai_thread"}).json()
-    )
-    assert owner.delete(f'{path}/{root["id"]}').status_code == 204
-    from app.models.workspace import WorkspacePost
+    failed = owner.post(path, json={"body": "Will this work?", "ask_ai": True}).json()
+    exchange = owner.get(feed).json()[0]
+    assert exchange["question"]["id"] == failed["id"]
+    assert exchange["answer"]["kind"] == "ai_error"
+    assert "secret" not in exchange["answer"]["body"].lower()
 
-    assert service.db.query(WorkspacePost).filter_by(workspace_id=ws.id).count() == 0
+    peer = client(member)
+    for _ in range(5):
+        assert peer.post(path, json={"body": "again", "ask_ai": True}).status_code == 201
+    limited = peer.post(path, json={"body": "too many", "ask_ai": True})
+    assert limited.status_code == 429 and limited.headers["Retry-After"] == "60"
+    # Ordinary messages are not limited by AI usage.
+    group = client(test_user).post(path, json={"body": "Physics", "kind": "topic"}).json()
+    assert (
+        client(member).post(path, json={"body": "hi", "parent_id": group["id"]}).status_code == 201
+    )
+
+
+def test_ai_thread_migration_flattens_threads_into_their_mini_group():
+    import importlib.util
+    from pathlib import Path
+
+    from sqlalchemy import create_engine
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    versions = Path(__file__).parents[1] / "alembic/versions"
+
+    def load(name):
+        spec = importlib.util.spec_from_file_location(name, versions / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE users (id INTEGER PRIMARY KEY)")
+        connection.exec_driver_sql("CREATE TABLE workspaces (id INTEGER PRIMARY KEY)")
+        connection.exec_driver_sql("INSERT INTO users VALUES (1)")
+        connection.exec_driver_sql("INSERT INTO workspaces VALUES (1)")
+        with Operations.context(MigrationContext.configure(connection)):
+            load("e5a6b7c8d9f0_workspace_discussions").upgrade()
+            rows = [
+                (1, None, "topic", "Mini-group"),
+                (2, 1, "update", "plain message"),
+                (3, 1, "ai_thread", "#ilmai first question"),
+                (4, 3, "ai", "first answer"),
+                (5, 3, "update", "follow-up question"),
+                (6, 3, "ai_error", "failed answer"),
+            ]
+            for row in rows:
+                connection.exec_driver_sql(
+                    "INSERT INTO workspace_posts (id, workspace_id, author_id, parent_id, kind, body)"
+                    " VALUES (?, 1, 1, ?, ?, ?)",
+                    row,
+                )
+            migration = load("c9e1f3a4b5d6_inline_ai_replies")
+            migration.upgrade()
+            migrated = connection.exec_driver_sql(
+                "SELECT id, parent_id, kind, reply_to_id, asks_ai FROM workspace_posts ORDER BY id"
+            ).fetchall()
+            assert [tuple(row) for row in migrated] == [
+                (1, None, "topic", None, 0),
+                (2, 1, "update", None, 0),
+                (3, 1, "update", None, 1),  # the thread opener is now a message that asked AI
+                (4, 1, "ai", 3, 0),
+                (5, 1, "update", None, 1),
+                (6, 1, "ai_error", 5, 0),
+            ]
+            migration.downgrade()
+            columns = {
+                row[1] for row in connection.exec_driver_sql("PRAGMA table_info(workspace_posts)")
+            }
+            assert "reply_to_id" not in columns and "asks_ai" not in columns
+    engine.dispose()
 
 
 def test_discussion_category_filter_applies_before_cursor(hub, test_user):
@@ -347,3 +541,85 @@ def test_discussion_category_filter_applies_before_cursor(hub, test_user):
     assert len(owner.get(path).json()) == 5
     assert owner.get(path, params={"kind": "ai"}).status_code == 422
     assert client(outsider).get(path, params={"kind": "topic"}).status_code == 404
+
+
+NOTES = ("notes.txt", b"Photosynthesis converts light energy into chemical energy.", "text/plain")
+
+
+def test_member_uploads_a_file_straight_into_shared_documents(hub, test_user):
+    client, ws, _, member, outsider, service = hub
+    shared = f"/workspaces/{ws.id}/documents"
+
+    peer = client(member)
+    uploaded = peer.post(f"{shared}/upload", files={"file": NOTES}, data={"title": "Lecture 3"})
+    assert uploaded.status_code == 201
+    document = uploaded.json()
+    assert document["title"] == "Lecture 3" and document["is_mine"] is True
+    assert document["status"] == "completed"
+    assert "email" not in str(document)
+
+    # It is the member's own document, and every member can now read it.
+    stored = service.db.query(Document).filter_by(id=document["id"]).one()
+    assert stored.user_id == member.id and stored.workspace_id == ws.id
+    assert get_readable_document(service.db, document["id"], test_user.id) is not None
+    assert get_readable_document(service.db, document["id"], outsider.id) is None
+
+    listed = client(test_user).get(shared).json()
+    assert [(item["id"], item["is_mine"]) for item in listed] == [(document["id"], False)]
+
+    # The same checks as a library upload apply, and only members may upload.
+    wrong_type = ("virus.exe", b"MZ", "application/octet-stream")
+    assert client(member).post(f"{shared}/upload", files={"file": wrong_type}).status_code == 400
+    assert client(outsider).post(f"{shared}/upload", files={"file": NOTES}).status_code == 404
+    assert service.db.query(Document).count() == 1
+
+
+def test_file_posted_in_a_mini_group_is_a_message_and_a_shared_document(hub, test_user):
+    client, ws, _, member, outsider, service = hub
+    path = f"/workspaces/{ws.id}/posts"
+    owner = client(test_user)
+    group = owner.post(path, json={"body": "Botany", "kind": "topic"}).json()
+    message = owner.post(path, json={"body": "plain message", "parent_id": group["id"]}).json()
+
+    peer = client(member)
+    with_caption = peer.post(
+        f'{path}/{group["id"]}/files', files={"file": NOTES}, data={"body": "  My notes  "}
+    )
+    assert with_caption.status_code == 201
+    post = with_caption.json()
+    assert post["parent_id"] == group["id"] and post["kind"] == "update"
+    assert post["body"] == "My notes" and post["asks_ai"] is False
+    assert post["attachment"]["original_filename"] == "notes.txt"
+    assert post["attachment"]["status"] == "completed"
+
+    # Without a caption the message is named after the file.
+    bare = peer.post(f'{path}/{group["id"]}/files', files={"file": NOTES}).json()
+    assert bare["body"] == "notes"
+
+    # Other members see the attachment and can open the file.
+    seen = client(test_user).get(path, params={"parent_id": group["id"]}).json()
+    assert [item["attachment"] is not None for item in seen] == [True, True, False]
+    document_id = post["attachment"]["id"]
+    assert get_readable_document(service.db, document_id, test_user.id) is not None
+    assert {
+        item["id"] for item in client(test_user).get(f"/workspaces/{ws.id}/documents").json()
+    } == {
+        document_id,
+        bare["attachment"]["id"],
+    }
+
+    # Files go into mini-groups only, and only from members.
+    assert (
+        client(member).post(f'{path}/{message["id"]}/files', files={"file": NOTES}).status_code
+        == 400
+    )
+    assert (
+        client(outsider).post(f'{path}/{group["id"]}/files', files={"file": NOTES}).status_code
+        == 404
+    )
+
+    # Once the file is taken out of the workspace the message stays, without the link.
+    assert client(member).delete(f"/workspaces/{ws.id}/documents/{document_id}").status_code == 204
+    after = client(test_user).get(path, params={"parent_id": group["id"]}).json()
+    unshared = next(item for item in after if item["id"] == post["id"])
+    assert unshared["attachment"] is None and unshared["body"] == "My notes"

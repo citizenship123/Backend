@@ -43,6 +43,8 @@ class UserResponse(BaseModel):
     is_verified: bool
     role: str
     preferred_language: str
+    # False for Google-only accounts, which have no password to change.
+    has_password: bool = True
     created_at: datetime
     last_login_at: Optional[datetime] = None
 

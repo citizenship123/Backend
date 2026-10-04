@@ -488,3 +488,42 @@ def test_attempt_endpoints_return_their_declared_shapes(db_session, test_user, t
     finally:
         app.dependency_overrides.clear()
         ai_request_limiter.clear()
+
+
+# === Account settings ===
+
+
+def test_profile_reports_whether_the_account_has_a_password(db_session, test_user):
+    from app.schemas.auth import UserResponse
+
+    google_only = User(email="google@example.com", google_id="g-1", full_name="Google User")
+    db_session.add(google_only)
+    db_session.commit()
+    db_session.refresh(google_only)
+
+    assert UserResponse.model_validate(test_user).has_password is True
+    assert UserResponse.model_validate(google_only).has_password is False
+
+
+def test_settings_can_change_name_and_language_over_http(db_session, test_user):
+    from fastapi.testclient import TestClient
+
+    from app.database import get_db
+    from app.services.auth import get_current_user_required
+    from main import app
+
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_current_user_required] = lambda: test_user
+    try:
+        client = TestClient(app)
+        updated = client.put(
+            "/api/v1/auth/me", json={"full_name": "Renamed", "preferred_language": "uz"}
+        )
+        assert updated.status_code == 200
+        assert updated.json()["full_name"] == "Renamed"
+        assert updated.json()["preferred_language"] == "uz"
+        assert updated.json()["has_password"] is True
+        assert "hashed_password" not in updated.json()
+        assert client.put("/api/v1/auth/me", json={"preferred_language": "de"}).status_code == 422
+    finally:
+        app.dependency_overrides.clear()
