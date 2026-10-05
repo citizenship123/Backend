@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
@@ -8,21 +8,26 @@ import {
   ChevronDown,
   Compass,
   FileText,
-  Hash,
+  LayoutList,
   Menu,
-  MessageSquare,
   Plus,
   Settings,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
 import { api, User, Workspace, WorkspaceDetail, WorkspacePost } from '@/lib/api';
+import { WorkspaceAiPanel } from '@/components/workspace-ai-panel';
 import { WorkspaceDiscussion } from '@/components/workspace-discussion';
 import { WorkspaceResources } from '@/components/workspace-resources';
 import { useI18n } from '@/components/i18n-provider';
 import './community.css';
+import { errorMessage } from '@/lib/utils';
 
 type Section = 'general' | 'documents' | 'members' | 'settings';
+/** What the right-hand side panel shows. */
+type SidePanel = 'ai' | 'members' | null;
+const DESKTOP_QUERY = '(min-width: 1101px)';
 const CHANNELS: { id: Section; label: string }[] = [
   { id: 'general', label: 'general' },
 ];
@@ -45,20 +50,26 @@ function Community({ workspaceId }: { workspaceId: number }) {
   const [user, setUser] = useState<User | null>(null);
   const [section, setSection] = useState<Section>('general');
   const [navigation, setNavigation] = useState(false);
-  const [members, setMembers] = useState(true);
+  const [sidePanel, setSidePanel] = useState<SidePanel>('ai');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [recentDiscussions, setRecentDiscussions] = useState<WorkspacePost[]>([]);
-  const [aiThreads, setAiThreads] = useState<WorkspacePost[]>([]);
   const [openPost, setOpenPost] = useState<WorkspacePost | null>(null);
   const [newDiscussion, setNewDiscussion] = useState(false);
   const [discussionName, setDiscussionName] = useState('');
   const [creatingDiscussion, setCreatingDiscussion] = useState(false);
   const activeWorkspaceId = workspace?.id;
+  // Only the owner and admins may create mini-groups; the server enforces it too.
+  const canCreateMiniGroups = workspace?.my_role === 'owner' || workspace?.my_role === 'admin';
+  const miniGroupIds = useMemo(
+    () => new Set(recentDiscussions.map((post) => post.id)),
+    [recentDiscussions],
+  );
 
   useEffect(() => {
     let active = true;
-    setMembers(window.matchMedia('(min-width: 1101px)').matches);
+    // On narrow screens the side panel covers the conversation, so start closed.
+    if (!window.matchMedia(DESKTOP_QUERY).matches) setSidePanel(null);
     api.restoreSession().then((authenticated) => {
       if (!authenticated) {
         router.replace('/login');
@@ -81,7 +92,7 @@ function Community({ workspaceId }: { workspaceId: number }) {
       })
       .catch((err: unknown) => {
         if (active)
-          setError(err instanceof Error ? err.message : t('discussion.failed'));
+          setError(errorMessage(err, t('discussion.failed')));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -108,14 +119,8 @@ function Community({ workspaceId }: { workspaceId: number }) {
     const refresh = async () => {
       if (document.hidden) return;
       try {
-        const [topics, threads] = await Promise.all([
-          api.listWorkspacePosts(workspaceId, undefined, undefined, 'topic'),
-          api.listWorkspacePosts(workspaceId, undefined, undefined, 'ai_thread'),
-        ]);
-        if (active) {
-          setRecentDiscussions(topics);
-          setAiThreads(threads);
-        }
+        const topics = await api.listWorkspacePosts(workspaceId, undefined, undefined, 'topic');
+        if (active) setRecentDiscussions(topics);
       } catch {
         // Keep the last sidebar state during a transient polling failure.
       }
@@ -135,11 +140,19 @@ function Community({ workspaceId }: { workspaceId: number }) {
     setSection(next);
     setNavigation(false);
   };
+  const openMiniGroup = (post: WorkspacePost) => {
+    setSection('general');
+    setOpenPost(post);
+    setNavigation(false);
+    if (!window.matchMedia(DESKTOP_QUERY).matches) setSidePanel(null);
+  };
+  const toggleSidePanel = (panel: Exclude<SidePanel, null>) =>
+    setSidePanel((current) => (current === panel ? null : panel));
   const channel = CHANNELS.find((item) => item.id === section);
   if (loading || !workspace)
     return (
       <main className="community-app community-loading">
-        <Hash size={40} />
+        <Users size={40} />
         <h1>{loading ? t('discussion.loading') : error}</h1>
         <Link href="/workspaces">{t('community.back')}</Link>
       </main>
@@ -161,14 +174,11 @@ function Community({ workspaceId }: { workspaceId: number }) {
         kind: 'topic',
       });
       setRecentDiscussions((items) => [post, ...items.filter((item) => item.id !== post.id)]);
-      setOpenPost(post);
-      setSection('general');
+      openMiniGroup(post);
       setDiscussionName('');
       setNewDiscussion(false);
-      setMembers(false);
-      setNavigation(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('discussion.failed'));
+      setError(errorMessage(err, t('discussion.failed')));
     } finally {
       setCreatingDiscussion(false);
     }
@@ -231,63 +241,43 @@ function Community({ workspaceId }: { workspaceId: number }) {
         <nav className="channel-navigation">
           <div className="channel-heading">
             <p className="channel-label">{t('community.discussions')}</p>
-            <button
-              className="new-discussion"
-              onClick={startNewDiscussion}
-              title={t('community.newDiscussion')}
-              aria-label={t('community.newDiscussion')}
-            >
-              <Plus size={19} />
-              <span>{t('community.newDiscussion')}</span>
-            </button>
+            {canCreateMiniGroups && (
+              <button
+                className="new-discussion"
+                onClick={startNewDiscussion}
+                title={t('community.newDiscussion')}
+                aria-label={t('community.newDiscussion')}
+              >
+                <Plus size={19} />
+                <span>{t('community.newDiscussion')}</span>
+              </button>
+            )}
           </div>
           <button
             onClick={() => select('general')}
             aria-current={section === 'general' && !openPost ? 'page' : undefined}
             className={`channel-link ${section === 'general' && !openPost ? 'selected' : ''}`}
           >
-            <Hash size={21} />
+            <LayoutList size={19} />
             <span>{t('community.allMessages')}</span>
           </button>
+          {/* Mini-groups are listed by name alone. */}
           {recentDiscussions.map((post) => (
             <button
               key={post.id}
-              onClick={() => {
-                setSection('general');
-                setOpenPost(post);
-                setMembers(false);
-                setNavigation(false);
-              }}
+              onClick={() => openMiniGroup(post)}
               aria-current={openPost?.id === post.id ? 'page' : undefined}
               className={`channel-link discussion-link ${openPost?.id === post.id ? 'selected' : ''}`}
             >
-              <Hash size={21} />
               <span>{post.body.split(/\r?\n/)[0].slice(0, 32) || t('community.untitledDiscussion')}</span>
             </button>
           ))}
           {recentDiscussions.length === 0 && (
-            <p className="channel-empty">{t('community.noTopics')}</p>
+            <p className="channel-empty">
+              {t('community.noTopics')}
+              {!canCreateMiniGroups && ` ${t('community.adminsCreate')}`}
+            </p>
           )}
-          {aiThreads.length > 0 && <>
-            <div className="channel-divider" />
-            <p className="channel-label">{t('community.aiThreads')}</p>
-            {aiThreads.map((post) => (
-              <button
-                key={post.id}
-                onClick={() => {
-                  setSection('general');
-                  setOpenPost(post);
-                  setMembers(false);
-                  setNavigation(false);
-                }}
-                aria-current={openPost?.id === post.id ? 'page' : undefined}
-                className={`channel-link discussion-link ${openPost?.id === post.id ? 'selected' : ''}`}
-              >
-                <MessageSquare size={19} />
-                <span>{post.body.replace(/#ilmai\b\s*/i, '').split(/\r?\n/)[0].slice(0, 32) || t('community.aiThreads')}</span>
-              </button>
-            ))}
-          </>}
           <div className="channel-divider" />
           <p className="channel-label">{t('community.resources')}</p>
           {(
@@ -334,13 +324,12 @@ function Community({ workspaceId }: { workspaceId: number }) {
           >
             <Menu size={21} />
           </button>
-          {openPost?.kind === 'ai_thread' ? (
-            <MessageSquare className="channel-hash" size={23} />
-          ) : channel ? (
-            <Hash className="channel-hash" size={25} />
-          ) : (
-            <FileText size={23} />
-          )}
+          {!openPost &&
+            (channel ? (
+              <LayoutList className="channel-hash" size={23} />
+            ) : (
+              <FileText size={23} />
+            ))}
           <h1>
             {openPost
               ? openPost.body.split(/\r?\n/)[0]
@@ -348,16 +337,22 @@ function Community({ workspaceId }: { workspaceId: number }) {
               ? t(`community.${channel.label}`)
               : t(`community.${section}`)}
           </h1>
-          <span className="channel-topic">
-            {openPost?.kind === 'ai_thread'
-              ? recentDiscussions.find((item) => item.id === openPost.parent_id)?.body || workspace.name
-              : workspace.subject || workspace.name}
-          </span>
+          <span className="channel-topic">{workspace.subject || workspace.name}</span>
           <button
-            className={`chat-icon member-toggle ${members ? 'active' : ''}`}
-            onClick={() => setMembers(!members)}
+            className={`chat-icon member-toggle ${sidePanel === 'ai' ? 'active' : ''}`}
+            onClick={() => toggleSidePanel('ai')}
+            aria-label={t('community.aiPanel')}
+            title={t('community.aiPanel')}
+            aria-pressed={sidePanel === 'ai'}
+          >
+            <Sparkles size={21} />
+          </button>
+          <button
+            className={`chat-icon ${sidePanel === 'members' ? 'active' : ''}`}
+            onClick={() => toggleSidePanel('members')}
             aria-label={t('community.members')}
-            aria-pressed={members}
+            title={t('community.members')}
+            aria-pressed={sidePanel === 'members'}
           >
             <Users size={22} />
           </button>
@@ -366,13 +361,10 @@ function Community({ workspaceId }: { workspaceId: number }) {
           {channel ? (
             <WorkspaceDiscussion
               openPost={openPost}
-              onSelectPost={(post) => {
-                setOpenPost(post);
-                setMembers(false);
-              }}
-              onAiThread={(post) => setAiThreads((items) => [post, ...items.filter((item) => item.id !== post.id)])}
-              onNewDiscussion={startNewDiscussion}
+              onSelectPost={openMiniGroup}
+              onNewDiscussion={canCreateMiniGroups ? startNewDiscussion : undefined}
               key={section}
+              kind="topic"
               workspaceId={workspaceId}
               channel={t(`community.${channel.label}`)}
             />
@@ -386,7 +378,18 @@ function Community({ workspaceId }: { workspaceId: number }) {
               />
             </div>
           )}
-          {members && (
+          {sidePanel === 'ai' && (
+            <WorkspaceAiPanel
+              workspaceId={workspaceId}
+              openableTopicIds={miniGroupIds}
+              onOpenTopic={(topicId) => {
+                const miniGroup = recentDiscussions.find((post) => post.id === topicId);
+                if (miniGroup) openMiniGroup(miniGroup);
+              }}
+              onClose={() => setSidePanel(null)}
+            />
+          )}
+          {sidePanel === 'members' && (
             <aside
               className="community-members"
               aria-label={t('community.members')}
@@ -397,7 +400,7 @@ function Community({ workspaceId }: { workspaceId: number }) {
                 </p>
                 <button
                   className="chat-icon"
-                  onClick={() => setMembers(false)}
+                  onClick={() => setSidePanel(null)}
                   aria-label={t('community.close')}
                 >
                   <X size={16} />

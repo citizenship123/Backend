@@ -6,7 +6,7 @@ import heapq
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import Depends
 from sqlalchemy import and_
@@ -265,10 +265,11 @@ class RetrievalService:
         vectors = self.embedding_service.embed_texts_or_none(
             [candidate.content for candidate in candidates] + [query]
         )
-        if any(vector is None for vector in vectors):
+        embedded = [vector for vector in vectors if vector is not None]
+        if len(embedded) != len(vectors):
+            # Without every vector the diversity scores are not comparable.
             return candidates[:k]
-        candidate_embeddings = cast(List[List[float]], vectors[:-1])
-        query_embedding = cast(List[float], vectors[-1])
+        candidate_embeddings, query_embedding = embedded[:-1], embedded[-1]
 
         # MMR algorithm
         selected = []

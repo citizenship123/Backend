@@ -17,6 +17,7 @@ import {
   Send,
   Unlink,
 } from 'lucide-react';
+import { errorMessage } from '@/lib/utils';
 
 interface LinkCode {
   link_code: string;
@@ -102,7 +103,7 @@ export default function TelegramSettingsPage() {
       setLinkCode(data);
       setSecondsLeft(data.expires_in);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to generate a link code');
+      setError(errorMessage(e, t('errors.linkCodeFailed')));
     } finally {
       setGenerating(false);
     }
@@ -114,7 +115,7 @@ export default function TelegramSettingsPage() {
       await api.unlinkTelegram();
       setStatus({ is_linked: false, telegram_username: null, telegram_id: null });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to unlink');
+      setError(errorMessage(e, t('errors.unlinkFailed')));
     }
   };
 

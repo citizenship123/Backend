@@ -52,9 +52,3 @@ def get_owned_document(db: Session, document_id: int, user_id: int) -> Optional[
     return (
         db.query(Document).filter(Document.id == document_id, Document.user_id == user_id).first()
     )
-
-
-def readable_document_ids(db: Session, user_id: int) -> list[int]:
-    """Ids of every document the user may read. Prefer `readable_documents()`
-    where the caller can filter in SQL rather than materialising the list."""
-    return [row[0] for row in db.query(Document.id).filter(readable_documents(user_id)).all()]

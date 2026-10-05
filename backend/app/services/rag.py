@@ -183,7 +183,7 @@ class RAGService:
         # If the embedding API is unavailable, the query would be embedded with
         # the deterministic hash fallback, which is not comparable to the real
         # chunk embeddings — keyword search is the better degradation here.
-        if not self.embedding_service._api_usable():
+        if not self.embedding_service.is_available():
             return self._text_retrieval(query, user_id, k, document_ids)
 
         chunk_query = (

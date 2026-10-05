@@ -551,18 +551,6 @@ class ChunkingService:
 
         return chunks
 
-    def deduplicate_chunks(self, chunks: List[ChunkMetadata]) -> List[ChunkMetadata]:
-        """Remove duplicate chunks based on content hash."""
-        seen_hashes = set()
-        unique_chunks = []
-
-        for chunk in chunks:
-            if chunk.content_hash not in seen_hashes:
-                seen_hashes.add(chunk.content_hash)
-                unique_chunks.append(chunk)
-
-        return unique_chunks
-
 
 # Singleton instance
 chunking_service = ChunkingService()

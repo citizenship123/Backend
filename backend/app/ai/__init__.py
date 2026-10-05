@@ -9,7 +9,7 @@ from `app.ai` and never calls a provider directly:
 - EmbeddingService — vector embeddings (with hash fallback)
 - TranscriptionService — voice message speech-to-text
 
-Provider selection (gemini / openrouter / openai) is driven entirely by
+Provider selection (gemini / openai) is driven entirely by
 settings; swapping providers requires no changes outside this package.
 """
 

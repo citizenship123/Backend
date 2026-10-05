@@ -9,6 +9,7 @@ import { LanguageToggle } from '@/components/language-toggle';
 import { useI18n } from '@/components/i18n-provider';
 import { AppLogo } from '@/components/logo';
 import { api } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 const GOOGLE_CLIENT_ID =
   process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
@@ -63,7 +64,7 @@ export default function LoginPage() {
         await api.loginWithGoogle(response.credential);
         router.push('/dashboard');
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('auth.googleFailed'));
+        setError(errorMessage(err, t('auth.googleFailed')));
       }
     };
 
@@ -115,7 +116,7 @@ export default function LoginPage() {
       await api.login(email, password);
       router.push('/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth.error'));
+      setError(errorMessage(err, t('auth.error')));
     } finally {
       clearTimeout(slowTimer);
       setLoading(false);
@@ -124,24 +125,21 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="relative min-h-dvh overflow-hidden bg-[#f4f5fa] text-foreground dark:bg-[#090b16]">
+    <main className="relative min-h-dvh overflow-hidden bg-background text-foreground">
       <div
-        className="absolute inset-x-0 top-0 h-[58%] bg-[#17154a]"
+        className="absolute inset-0 bg-[#0f1f4d]"
         style={{
           backgroundImage:
-            'radial-gradient(circle at 15% 15%, rgba(61, 213, 220, .24), transparent 28%), radial-gradient(circle at 85% 5%, rgba(154, 103, 255, .42), transparent 32%), linear-gradient(135deg, #11183d 0%, #272060 50%, #4c2bb0 100%)',
+            'radial-gradient(circle at 15% 15%, rgba(34, 211, 238, .26), transparent 28%), radial-gradient(circle at 85% 5%, rgba(59, 130, 246, .45), transparent 32%), linear-gradient(135deg, #0b1739 0%, #12296b 50%, #1d4ed8 100%)',
         }}
         aria-hidden="true"
       />
-      <div className="absolute left-1/2 top-[16%] h-80 w-80 -translate-x-1/2 rounded-full border border-white/10" aria-hidden="true" />
-      <div className="absolute left-1/2 top-[16%] h-56 w-56 -translate-x-1/2 rounded-full border border-white/10" aria-hidden="true" />
-
       <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-5 py-5 sm:px-8 sm:py-7">
         <header className="flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 text-white">
             <BrandMark />
             <span className="text-lg font-bold tracking-[-0.035em]">
-              Ilm <span className="text-violet-200">AI</span>
+              Ilm <span className="text-cyan-200">AI</span>
             </span>
           </Link>
           <div className="flex items-center gap-1.5 rounded-xl bg-white/95 p-1 shadow-lg shadow-black/10 dark:bg-card/95">
@@ -153,7 +151,7 @@ export default function LoginPage() {
         <section className="flex flex-1 items-center justify-center py-8 sm:py-10">
           <div className="w-full max-w-[460px]">
             <div className="mb-7 text-center text-white sm:mb-8">
-              <p className="text-sm font-medium text-violet-200">Ilm AI</p>
+              <p className="text-sm font-medium text-cyan-200">Ilm AI</p>
               <h1 className="mx-auto mt-2 max-w-lg text-3xl font-semibold leading-tight tracking-[-0.035em] sm:text-4xl">
                 {t('auth.login.storyTitle')}
               </h1>
@@ -228,7 +226,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#6551ee] to-[#7c3aed] text-sm font-semibold text-white shadow-lg shadow-violet-500/20 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-violet-500/25 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-primary to-blue-500 text-sm font-semibold text-white shadow-lg shadow-primary/25 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/30 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
                 {loading ? t('auth.login.submitting') : t('auth.login.submit')}

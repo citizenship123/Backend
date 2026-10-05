@@ -14,6 +14,7 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  Settings,
   Users,
   X,
 } from 'lucide-react';
@@ -22,6 +23,9 @@ import { LanguageToggle } from '@/components/language-toggle';
 import { useI18n } from '@/components/i18n-provider';
 import { AppLogo } from '@/components/logo';
 import { api, User } from '@/lib/api';
+
+/** Dispatched on `window` after the signed-in user's profile changes. */
+export const USER_UPDATED_EVENT = 'ilm-ai-user-updated';
 
 // Grouped so the sidebar reads as a hierarchy instead of eight equal links:
 // the daily drivers on top, the study loop in the middle, account last.
@@ -52,6 +56,7 @@ const NAV_GROUPS: {
     labelKey: 'nav.account',
     items: [
       { href: '/profile', labelKey: 'nav.profile', icon: BarChart3 },
+      { href: '/settings', labelKey: 'nav.settings', icon: Settings },
     ],
   },
 ];
@@ -99,10 +104,15 @@ export function AppShell({
   const { t } = useI18n();
 
   useEffect(() => {
-    api
-      .getCurrentUser()
-      .then(setUser)
-      .catch(() => router.push('/login'));
+    const loadUser = () =>
+      api
+        .getCurrentUser()
+        .then(setUser)
+        .catch(() => router.push('/login'));
+    void loadUser();
+    // The settings page announces profile edits so the name shown here follows.
+    window.addEventListener(USER_UPDATED_EVENT, loadUser);
+    return () => window.removeEventListener(USER_UPDATED_EVENT, loadUser);
   }, [router]);
 
   const nav = (
@@ -143,7 +153,7 @@ export function AppShell({
   const userFooter = (
     <div className="mt-4 shrink-0 border-t pt-4">
       <div className="flex items-center gap-3 px-1">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-violet-500 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/25">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-cyan-500 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/25">
           {(user?.full_name || user?.email || '?').charAt(0).toUpperCase()}
         </div>
         <div className="min-w-0 flex-1">

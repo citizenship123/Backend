@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..ai import EmbeddingService, chat_completion
 from ..config import settings
-from ..models.document import Document, DocumentChunk
+from ..models.document import Document, DocumentChunk, DocumentStatus
 from ..models.learning import KnowledgeGap, LearningGoal, LearningPlan, LearningPlanDay
 from ..models.quiz import QuizAttempt
 from ..models.user import User
@@ -443,7 +443,7 @@ class AgenticLearningPlanner:
                 .filter(
                     Document.id.in_(document_ids),
                     readable_documents(user_id),
-                    Document.status == "completed",
+                    Document.status == DocumentStatus.COMPLETED,
                 )
                 .all()
             )
@@ -546,11 +546,6 @@ class AgenticLearningPlanner:
         """Generate plan days using AI with fallback to template-based generation."""
 
         documents = context.get("documents", [])
-        knowledge_gaps = context.get("knowledge_gaps", [])
-        total_days = context["total_days"]
-        hours_per_day = context["hours_per_day"]
-        learning_style = context.get("learning_style", "mixed")
-        focus_areas = context.get("focus_areas") or []
 
         # Build document context
         document_context = self._build_document_context(documents)
@@ -657,7 +652,6 @@ class AgenticLearningPlanner:
         """Generate plan using template-based approach (fallback)."""
 
         total_days = context["total_days"]
-        hours_per_day = context["hours_per_day"]
         goal = context.get("goal")
         documents = context.get("documents", [])
         knowledge_gaps = context.get("knowledge_gaps", [])
@@ -728,7 +722,6 @@ class AgenticLearningPlanner:
             )
 
         # Phase 3: Advanced & Review (remaining 20%)
-        review_days = total_days - foundation_days - core_days
         for day in range(foundation_days + core_days + 1, total_days + 1):
             minutes = self.workload_balancer.get_day_minutes(day)
             day_in_phase = day - foundation_days - core_days
@@ -1185,7 +1178,6 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
     ) -> List[Dict]:
         """Regenerate plan days for remaining duration."""
         remaining = len(future_days)
-        hours_per_day = plan.hours_per_day
 
         # Adjust based on performance
         if performance_data:
@@ -1396,7 +1388,6 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
         )
 
         days_remaining = plan.total_days - days_completed
-        elapsed_days = (date.today() - plan.start_date).days + 1
         expected_completion = (date.today() - plan.start_date).days + 1
         on_track = days_completed >= expected_completion * (days_completed / plan.total_days)
 

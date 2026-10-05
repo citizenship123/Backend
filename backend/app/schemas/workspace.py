@@ -89,15 +89,33 @@ class SharedDocumentResponse(BaseModel):
 
 
 class WorkspacePostCreate(BaseModel):
+    """A mini-group (kind "topic"), a message inside one, or an AI question.
+
+    `ask_ai` sends the message to Ilm AI. With a `parent_id` it is asked inside
+    that mini-group (the same as mentioning #ilmai); without one it is asked
+    from the shared AI panel.
+    """
+
     model_config = ConfigDict(str_strip_whitespace=True)
 
     body: str = Field(min_length=1, max_length=4000)
     kind: Literal["topic", "question", "project", "update"] = "update"
     parent_id: Optional[int] = Field(None, gt=0)
+    ask_ai: bool = False
 
 
 class WorkspacePostUpdate(BaseModel):
     resolved: bool
+
+
+class PostAttachmentResponse(BaseModel):
+    """The file attached to a message."""
+
+    id: int
+    title: Optional[str] = None
+    original_filename: str
+    file_type: str
+    status: str
 
 
 class WorkspacePostResponse(BaseModel):
@@ -109,3 +127,22 @@ class WorkspacePostResponse(BaseModel):
     resolved: bool
     created_at: datetime
     can_manage: bool
+    # True when this message was sent to Ilm AI.
+    asks_ai: bool = False
+    # Set on an AI reply: the message it answers, with enough to quote it.
+    reply_to_id: Optional[int] = None
+    reply_to_author: Optional[str] = None
+    reply_to_excerpt: Optional[str] = None
+    # The attached file, while it is still shared in this workspace.
+    attachment: Optional[PostAttachmentResponse] = None
+
+
+class WorkspaceAiExchangeResponse(BaseModel):
+    """One question to Ilm AI and its answer, as shown in the shared AI panel."""
+
+    question: WorkspacePostResponse
+    # None while the answer is still being generated.
+    answer: Optional[WorkspacePostResponse] = None
+    # The mini-group it was asked in; None when asked from the AI panel.
+    topic_id: Optional[int] = None
+    topic_name: Optional[str] = None

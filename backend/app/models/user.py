@@ -123,5 +123,10 @@ class User(Base):
         cascade="all, delete-orphan",
     )
 
+    @property
+    def has_password(self) -> bool:
+        """False for accounts created through Google that never set a password."""
+        return self.hashed_password is not None
+
     def __repr__(self) -> str:
         return f"<User(id={self.id}, email={self.email})>"
