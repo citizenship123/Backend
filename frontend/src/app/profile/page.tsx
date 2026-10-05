@@ -13,6 +13,7 @@ import {
   MessageSquareText,
   Pencil,
   Send,
+  Settings,
   Sparkles,
   Tags,
   Target,
@@ -33,6 +34,7 @@ import {
 } from '@/components/ui';
 import { api, ProfileStats } from '@/lib/api';
 import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 function formatPercent(value?: number | null) {
   if (value === null || value === undefined) return '—';
@@ -162,11 +164,11 @@ export default function ProfilePage() {
       setStats(data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load your profile stats.');
+      setError(errorMessage(err, t('profile.loadFailed')));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void fetchStats(true);
@@ -184,7 +186,7 @@ export default function ProfilePage() {
       setEditingGoal(false);
       await fetchStats();
     } catch (err) {
-      setGoalError(err instanceof Error ? err.message : 'Failed to save your goal.');
+      setGoalError(errorMessage(err, t('errors.goalSaveFailed')));
     } finally {
       setSavingGoal(false);
     }
@@ -421,13 +423,22 @@ export default function ProfilePage() {
                   {t('profile.accountHint')}
                 </p>
 
-                <Link
-                  href="/settings/telegram"
-                  className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-semibold transition hover:bg-accent"
-                >
-                  <Send className="h-4 w-4" aria-hidden />
-                  Telegram
-                </Link>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href="/settings"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-semibold transition hover:bg-accent"
+                  >
+                    <Settings className="h-4 w-4" aria-hidden />
+                    {t('nav.settings')}
+                  </Link>
+                  <Link
+                    href="/settings/telegram"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-semibold transition hover:bg-accent"
+                  >
+                    <Send className="h-4 w-4" aria-hidden />
+                    Telegram
+                  </Link>
+                </div>
 
                 {memberSince && (
                   <p className="flex items-center gap-1.5 border-t pt-4 text-xs text-muted-foreground">

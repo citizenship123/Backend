@@ -1,20 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  Check,
-  Copy,
-  FileText,
-  LogOut,
-  RefreshCw,
-  Share2,
-  Trash2,
-  UserMinus,
-  Users,
-  X,
-} from 'lucide-react';
+import { FileText, Share2, Upload, UserMinus, Users, X } from 'lucide-react';
 import {
   Badge,
   Card,
@@ -25,6 +14,10 @@ import {
   StatusBadge,
 } from '@/components/ui';
 import { api, SharedDocument, WorkspaceDetail, WorkspaceRole } from '@/lib/api';
+import { useI18n } from '@/components/i18n-provider';
+import { WorkspaceSettings } from '@/components/workspace-settings';
+import { UPLOAD_ACCEPT } from '@/lib/uploads';
+import { errorMessage } from '@/lib/utils';
 
 interface MyDocument {
   id: number;
@@ -49,6 +42,7 @@ export function WorkspaceResources({
   onChange: (workspace: WorkspaceDetail) => void;
 }) {
   const router = useRouter();
+  const { t } = useI18n();
 
   const [workspace, setWorkspace] = useState<WorkspaceDetail | null>(null);
   const [documents, setDocuments] = useState<SharedDocument[]>([]);
@@ -58,11 +52,11 @@ export function WorkspaceResources({
 
   const [showShare, setShowShare] = useState(false);
   const [myDocuments, setMyDocuments] = useState<MyDocument[]>([]);
-  const [copied, setCopied] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const canManage =
     workspace?.my_role === 'owner' || workspace?.my_role === 'admin';
-  const isOwner = workspace?.my_role === 'owner';
 
   const load = useCallback(async () => {
     if (!Number.isFinite(workspaceId)) return;
@@ -76,13 +70,11 @@ export function WorkspaceResources({
       setDocuments(docs);
       setError(null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Could not load this workspace.',
-      );
+      setError(errorMessage(err, t('wsd.loadFailed')));
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, onChange]);
+  }, [workspaceId, onChange, t]);
 
   useEffect(() => {
     load();
@@ -112,20 +104,32 @@ export function WorkspaceResources({
       if (after) after();
       else await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That did not work.');
+      setError(errorMessage(err, t('wsd.actionFailed')));
     } finally {
       setBusy(false);
     }
   };
 
-  const copyCode = async () => {
-    if (!workspace?.join_code) return;
+  // Upload from this device straight into the group, without going through
+  // the member's own library first.
+  const uploadFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = ''; // let the same file be chosen again after a failure
+    if (!file) return;
+    setUploading(true);
+    await run(() => api.uploadWorkspaceDocument(workspaceId, file));
+    setUploading(false);
+  };
+
+  const openFile = async (documentId: number) => {
+    setError(null);
     try {
-      await navigator.clipboard.writeText(workspace.join_code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard can be blocked; the code is on screen to read either way.
+      const url = URL.createObjectURL(await api.getDocumentFile(documentId));
+      window.open(url, '_blank', 'noopener');
+      // Give the new tab time to load the blob before revoking.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      setError(errorMessage(err, t('docs.openFailed')));
     }
   };
 
@@ -145,13 +149,11 @@ export function WorkspaceResources({
       <div className="p-6">
         <EmptyState
           icon={Users}
-          title="Workspace not found"
-          description={
-            error ?? 'It may have been deleted, or you are no longer a member.'
-          }
+          title={t('wsd.notFound')}
+          description={error ?? t('wsd.notFoundHint')}
           action={
             <Link href="/workspaces">
-              <PrimaryButton>Back to workspaces</PrimaryButton>
+              <PrimaryButton>{t('wsd.backToWorkspaces')}</PrimaryButton>
             </Link>
           }
         />
@@ -168,66 +170,45 @@ export function WorkspaceResources({
           </Card>
         )}
 
-        {/* Join code — managers only */}
-        {section === 'settings' && canManage && workspace.join_code && (
-          <Card className="p-5 sm:p-6">
-            <h2 className="font-serif text-lg font-medium">Invite people</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Share this code. Anyone with it can join — no email needed.
-            </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <code className="rounded-lg border bg-muted px-4 py-2 font-mono text-lg tracking-[0.3em]">
-                {workspace.join_code}
-              </code>
-              <SecondaryButton onClick={copyCode}>
-                {copied ? (
-                  <Check className="h-4 w-4" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-                {copied ? 'Copied' : 'Copy'}
-              </SecondaryButton>
-              <SecondaryButton
-                disabled={busy}
-                onClick={() =>
-                  run(() => api.rotateWorkspaceJoinCode(workspaceId))
-                }
-              >
-                <RefreshCw className="h-4 w-4" />
-                New code
-              </SecondaryButton>
-            </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Generating a new code stops the old one from working.
-            </p>
-          </Card>
-        )}
-
         {section === 'documents' && (
           <Card className="p-5 sm:p-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4 text-primary" aria-hidden />
                 <h2 className="font-serif text-lg font-medium">
-                  Shared material ({documents.length})
+                  {t('wsd.material.heading', { count: documents.length })}
                 </h2>
               </div>
-              <PrimaryButton onClick={openShare}>
-                <Share2 className="h-4 w-4" />
-                Share a document
-              </PrimaryButton>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept={UPLOAD_ACCEPT}
+                  className="hidden"
+                  onChange={uploadFile}
+                />
+                <PrimaryButton disabled={busy} onClick={() => fileInput.current?.click()}>
+                  <Upload className="h-4 w-4" />
+                  {t(uploading ? 'wsd.material.uploading' : 'wsd.material.upload')}
+                </PrimaryButton>
+                <SecondaryButton disabled={busy} onClick={openShare}>
+                  <Share2 className="h-4 w-4" />
+                  {t('wsd.material.fromLibrary')}
+                </SecondaryButton>
+              </div>
             </div>
+            <p className="-mt-2 mb-4 text-xs text-muted-foreground">
+              {t('wsd.material.fileTypes')}
+            </p>
 
             {showShare && (
               <div className="mb-4 rounded-lg border p-4">
                 <div className="mb-3 flex items-center justify-between">
-                  <h3 className="text-sm font-medium">
-                    Pick one of your documents
-                  </h3>
+                  <h3 className="text-sm font-medium">{t('wsd.material.pick')}</h3>
                   <button
                     type="button"
                     onClick={() => setShowShare(false)}
-                    aria-label="Close"
+                    aria-label={t('wsd.close')}
                     className="text-muted-foreground hover:text-foreground"
                   >
                     <X className="h-4 w-4" />
@@ -235,14 +216,14 @@ export function WorkspaceResources({
                 </div>
                 {shareable.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    Nothing left to share.{' '}
-                    <Link
-                      href="/documents/upload"
+                    {t('wsd.material.nothingLeft')}{' '}
+                    <button
+                      type="button"
                       className="text-primary hover:underline"
+                      onClick={() => fileInput.current?.click()}
                     >
-                      Upload a document
-                    </Link>{' '}
-                    first.
+                      {t('wsd.material.upload')}
+                    </button>
                   </p>
                 ) : (
                   <ul className="max-h-64 space-y-1 overflow-y-auto">
@@ -281,8 +262,7 @@ export function WorkspaceResources({
 
             {documents.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">
-                Nothing shared yet. Add the first document and everyone here can
-                start studying from it.
+                {t('wsd.material.empty')}
               </p>
             ) : (
               <ul className="divide-y">
@@ -290,13 +270,20 @@ export function WorkspaceResources({
                   <li key={doc.id} className="flex items-center gap-3 py-3">
                     <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">
+                      <button
+                        type="button"
+                        title={t('wsd.material.open')}
+                        onClick={() => void openFile(doc.id)}
+                        className="block max-w-full truncate text-left text-sm font-medium hover:text-primary hover:underline"
+                      >
                         {doc.title || doc.original_filename}
-                      </p>
+                      </button>
                       <p className="truncate text-xs text-muted-foreground">
                         {doc.is_mine
-                          ? 'Shared by you'
-                          : `Shared by ${doc.shared_by_name ?? 'a member'}`}
+                          ? t('wsd.material.sharedByYou')
+                          : t('wsd.material.sharedBy', {
+                              name: doc.shared_by_name ?? t('wsd.material.someone'),
+                            })}
                         {doc.topic ? ` · ${doc.topic}` : ''}
                       </p>
                     </div>
@@ -305,8 +292,8 @@ export function WorkspaceResources({
                       <button
                         type="button"
                         disabled={busy}
-                        title="Remove from workspace"
-                        aria-label={`Remove ${doc.title || doc.original_filename} from this workspace`}
+                        title={t('wsd.material.remove')}
+                        aria-label={`${t('wsd.material.remove')}: ${doc.title || doc.original_filename}`}
                         onClick={() =>
                           run(() =>
                             api.unshareDocumentFromWorkspace(
@@ -332,7 +319,7 @@ export function WorkspaceResources({
             <div className="mb-4 flex items-center gap-2">
               <Users className="h-4 w-4 text-primary" aria-hidden />
               <h2 className="font-serif text-lg font-medium">
-                Members ({workspace.members.length})
+                {t('wsd.members.heading', { count: workspace.members.length })}
               </h2>
             </div>
 
@@ -349,13 +336,15 @@ export function WorkspaceResources({
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
-                      {member.full_name || member.email || 'Member'}
+                      {member.full_name || member.email || t('wsd.role.member')}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      Joined {new Date(member.joined_at).toLocaleDateString()}
+                      {t('wsd.members.joined', {
+                        date: new Date(member.joined_at).toLocaleDateString(),
+                      })}
                     </p>
                   </div>
-                  <Badge tone={ROLE_TONE[member.role]}>{member.role}</Badge>
+                  <Badge tone={ROLE_TONE[member.role]}>{t(`wsd.role.${member.role}`)}</Badge>
 
                   {canManage && member.role !== 'owner' && (
                     <div className="flex shrink-0 gap-1">
@@ -373,13 +362,13 @@ export function WorkspaceResources({
                         }
                         className="rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
                       >
-                        {member.role === 'admin' ? 'Make member' : 'Make admin'}
+                        {t(member.role === 'admin' ? 'wsd.members.makeMember' : 'wsd.members.makeAdmin')}
                       </button>
                       <button
                         type="button"
                         disabled={busy}
-                        title="Remove from workspace"
-                        aria-label={`Remove ${member.full_name || member.email || 'member'}`}
+                        title={t('wsd.members.remove')}
+                        aria-label={`${t('wsd.members.remove')}: ${member.full_name || member.email || t('wsd.role.member')}`}
                         onClick={() =>
                           run(() =>
                             api.removeWorkspaceMember(
@@ -401,54 +390,12 @@ export function WorkspaceResources({
         )}
 
         {section === 'settings' && (
-          <Card className="p-5 sm:p-6">
-            <h2 className="font-serif text-lg font-medium">
-              {isOwner ? 'Delete this workspace' : 'Leave this workspace'}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {isOwner
-                ? 'Members lose access to the shared material. Nobody loses their own uploads — shared documents simply go back to being private.'
-                : 'You lose access to what others shared here. Anything you shared comes back to you.'}
-            </p>
-            <div className="mt-3">
-              {isOwner ? (
-                <SecondaryButton
-                  disabled={busy}
-                  className="border-red-500/40 text-red-600 hover:bg-red-500/10 dark:text-red-400"
-                  onClick={() => {
-                    if (
-                      !confirm(
-                        `Delete "${workspace.name}"? This cannot be undone.`,
-                      )
-                    )
-                      return;
-                    run(
-                      () => api.deleteWorkspace(workspaceId),
-                      () => router.push('/workspaces'),
-                    );
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" />
-                  Delete workspace
-                </SecondaryButton>
-              ) : (
-                <SecondaryButton
-                  disabled={busy}
-                  className="border-red-500/40 text-red-600 hover:bg-red-500/10 dark:text-red-400"
-                  onClick={() => {
-                    if (!confirm(`Leave "${workspace.name}"?`)) return;
-                    run(
-                      () => api.leaveWorkspace(workspaceId),
-                      () => router.push('/workspaces'),
-                    );
-                  }}
-                >
-                  <LogOut className="h-4 w-4" />
-                  Leave workspace
-                </SecondaryButton>
-              )}
-            </div>
-          </Card>
+          <WorkspaceSettings
+            workspace={workspace}
+            busy={busy}
+            run={run}
+            onGone={() => router.push('/workspaces')}
+          />
         )}
       </div>
     </div>

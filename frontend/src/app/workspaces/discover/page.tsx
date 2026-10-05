@@ -9,6 +9,7 @@ import { Card, EmptyState, PrimaryButton, SecondaryButton, Skeleton } from '@/co
 import { useI18n } from '@/components/i18n-provider';
 import { WorkspaceCard } from '@/components/workspace-card';
 import { api, Workspace } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 export default function DiscoverPage() {
   const { t } = useI18n();
@@ -37,7 +38,7 @@ export default function DiscoverPage() {
     }).catch((err: unknown) => {
       if (active) {
         setWorkspaces([]);
-        setError(err instanceof Error ? err.message : t('discover.loadFailed'));
+        setError(errorMessage(err, t('discover.loadFailed')));
       }
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -62,7 +63,7 @@ export default function DiscoverPage() {
       await api.joinPublicWorkspace(workspaceId);
       router.push(`/workspaces/${workspaceId}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('discover.joinFailed'));
+      setError(errorMessage(err, t('discover.joinFailed')));
       setJoiningId(null);
     }
   };

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -18,6 +18,7 @@ import { AppShell } from '@/components/app-shell';
 import { useI18n } from '@/components/i18n-provider';
 import { Badge, Card, SecondaryButton, Skeleton, StatCard } from '@/components/ui';
 import { api } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 type Severity = 'low' | 'medium' | 'high' | 'critical';
 
@@ -256,22 +257,22 @@ export default function GapsPage() {
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<'open' | 'resolved'>('open');
 
-  const fetchGaps = async () => {
+  const fetchGaps = useCallback(async () => {
     setLoading(true);
     try {
       const data = (await api.getKnowledgeGaps(false)) as KnowledgeGap[];
       setGaps(Array.isArray(data) ? data : []);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load your knowledge gaps.');
+      setError(errorMessage(err, t('errors.gapsLoadFailed')));
     } finally {
       setLoading(false);
     }
-  };
+  }, [t]);
 
   useEffect(() => {
     void fetchGaps();
-  }, []);
+  }, [fetchGaps]);
 
   const openGaps = useMemo(
     () =>

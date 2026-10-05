@@ -18,9 +18,21 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Boolean, DateTime
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+)
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
@@ -143,7 +155,19 @@ class WorkspaceMember(Base):
 
 
 class WorkspacePost(Base):
-    """Member-only topic, message, or AI subthread."""
+    """A mini-group, a message inside one, or an Ilm AI reply.
+
+    - kind "topic" with no parent is a mini-group.
+    - A message has a mini-group as its parent. One that calls the AI has
+      `asks_ai` set; a message with `asks_ai` and no parent was asked from
+      the shared AI panel rather than inside a mini-group.
+    - An AI reply (kind "ai" or "ai_error") sits beside the message it answers
+      and points at it through `reply_to_id`, so every answer belongs to
+      exactly one question however many people ask at once.
+    - A message can carry one file through `document_id`. The file is an
+      ordinary document shared into the workspace, so the usual access rule
+      decides who may open it.
+    """
 
     __tablename__ = "workspace_posts"
     __table_args__ = (Index("ix_workspace_posts_feed", "workspace_id", "parent_id", "id"),)
@@ -158,8 +182,21 @@ class WorkspacePost(Base):
     parent_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("workspace_posts.id", ondelete="CASCADE"), nullable=True, index=True
     )
+    reply_to_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("workspace_posts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    document_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     kind: Mapped[str] = mapped_column(String(16), nullable=False, default="question")
     body: Mapped[str] = mapped_column(Text, nullable=False)
     resolved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    asks_ai: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     author: Mapped["User"] = relationship("User")
+    document: Mapped[Optional["Document"]] = relationship("Document")
+    reply_to: Mapped[Optional["WorkspacePost"]] = relationship(
+        "WorkspacePost", remote_side="WorkspacePost.id", foreign_keys=[reply_to_id]
+    )

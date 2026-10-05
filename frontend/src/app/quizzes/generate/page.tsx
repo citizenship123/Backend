@@ -8,6 +8,7 @@ import { AppShell } from '@/components/app-shell';
 import { useI18n } from '@/components/i18n-provider';
 import { Card, PrimaryButton } from '@/components/ui';
 import { BookOpenCheck, FileText, Loader2, UploadCloud } from 'lucide-react';
+import { errorMessage } from '@/lib/utils';
 
 const DIFFICULTIES = [
   { value: 'easy', labelKey: 'quiz.easy', hintKey: 'quiz.easyHint' },
@@ -121,7 +122,7 @@ export default function GenerateQuizPage() {
       })) as Quiz;
       router.push(`/quizzes/${quiz.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('quiz.failed'));
+      setError(errorMessage(err, t('quiz.failed')));
       setLoading(false);
     }
   };

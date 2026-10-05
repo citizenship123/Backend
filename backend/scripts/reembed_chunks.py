@@ -48,7 +48,7 @@ def main() -> int:
 
     dim = settings.vector_dimension
     svc = EmbeddingService()
-    if not svc._api_usable():
+    if not svc.is_available():
         print("ERROR: embedding API is not usable (missing key or auth failure). Aborting.")
         return 1
 

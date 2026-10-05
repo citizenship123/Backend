@@ -18,6 +18,7 @@ import { api, Quiz, QuizQuestion } from '@/lib/api';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { LanguageToggle } from '@/components/language-toggle';
 import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 type Feedback = {
   is_correct: boolean;
@@ -83,11 +84,11 @@ export default function QuizRunPage() {
       const nextIndex = orderedQuestions.findIndex((question) => !(question.id in previousAnswers));
       setCurrentIndex(nextIndex < 0 ? 0 : nextIndex);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load quiz');
+      setError(errorMessage(err, t('errors.quizLoadFailed')));
     } finally {
       setLoading(false);
     }
-  }, [quizId]);
+  }, [quizId, t]);
 
   useEffect(() => {
     void api.restoreSession().then((authenticated) => {
@@ -151,7 +152,7 @@ export default function QuizRunPage() {
         return next;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit answer');
+      setError(errorMessage(err, t('errors.answerSubmitFailed')));
     } finally {
       setSubmitting(false);
     }

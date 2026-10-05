@@ -15,6 +15,7 @@ import {
   MessageSquareText,
   UploadCloud,
 } from 'lucide-react';
+import { errorMessage } from '@/lib/utils';
 
 const MAX_FILE_SIZE_MB = 50;
 const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'txt', 'md'];
@@ -84,13 +85,13 @@ export default function UploadPage() {
     let payload = file;
     if (mode === 'paste') {
       if (pastedText.trim().length < 50) {
-        setError('Please paste at least a paragraph of text (50+ characters).');
+        setError(t('errors.pasteTooShort'));
         return;
       }
       const name = `${(title || 'pasted-notes').replace(/[\\/:*?"<>|]/g, '').trim() || 'pasted-notes'}.md`;
       payload = new File([pastedText], name, { type: 'text/markdown' });
     } else if (!file) {
-      setError('Please choose a file first.');
+      setError(t('errors.chooseFile'));
       return;
     }
 
@@ -104,7 +105,7 @@ export default function UploadPage() {
       );
       setUploaded(document);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('upload.failed'));
+      setError(errorMessage(err, t('upload.failed')));
     } finally {
       setLoading(false);
     }

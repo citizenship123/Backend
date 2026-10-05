@@ -26,6 +26,7 @@ import {
   StatCard,
 } from '@/components/ui';
 import { api, type LearningPlanDay, type LearningPlanDetail } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 /** Fields may arrive as JSON strings or arrays — normalize defensively. */
 function parseJsonArray(value: unknown): unknown[] {
@@ -73,7 +74,7 @@ export default function LearningPlanDetailPage() {
 
   const load = useCallback(async () => {
     if (!Number.isFinite(planId)) {
-      setError('Invalid plan.');
+      setError(t('errors.planInvalid'));
       setLoading(false);
       return;
     }
@@ -86,11 +87,11 @@ export default function LearningPlanDetailPage() {
       setDays(daysData);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load this learning plan.');
+      setError(errorMessage(e, t('errors.planLoadFailed')));
     } finally {
       setLoading(false);
     }
-  }, [planId]);
+  }, [planId, t]);
 
   useEffect(() => {
     void load();
@@ -111,7 +112,7 @@ export default function LearningPlanDetailPage() {
       setDays((prev) =>
         prev.map((d) => (d?.day_number === dayNumber ? { ...d, is_completed: false } : d))
       );
-      setActionError(e instanceof Error ? e.message : 'Could not mark this day as complete.');
+      setActionError(errorMessage(e, t('errors.dayCompleteFailed')));
     } finally {
       setCompletingDay(null);
     }

@@ -128,9 +128,7 @@ def test_document(test_db, test_user):
 @pytest.fixture
 def mock_embedding_service():
     """Create mock embedding service."""
-    mock = MagicMock()
-    mock.generate_embedding.return_value = [0.1] * 1536  # Mock embedding vector
-    return mock
+    return MagicMock()
 
 
 @pytest.fixture
@@ -173,19 +171,13 @@ def mock_retrieval_service(test_db, test_document):
 @pytest.fixture
 def quiz_service(test_db, mock_embedding_service, mock_retrieval_service):
     """Create quiz service instance."""
-    with patch("openai.OpenAI") as mock_openai:
-        # Mock OpenAI client
-        mock_client = MagicMock()
-        mock_openai.return_value = mock_client
-
-        # Create service
-        service = QuizService(
-            db=test_db,
-            embedding_service=mock_embedding_service,
-            retrieval_service=mock_retrieval_service,
-        )
-        service.api_key = None
-        yield service
+    service = QuizService(
+        db=test_db,
+        embedding_service=mock_embedding_service,
+        retrieval_service=mock_retrieval_service,
+    )
+    service.api_key = None
+    return service
 
 
 # === Quiz Generation Tests ===

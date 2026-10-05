@@ -33,8 +33,14 @@ def block_external_ai_calls(monkeypatch):
     def _blocked(self, *args, **kwargs):
         raise httpx.ConnectError("Network access disabled in tests")
 
-    monkeypatch.setattr(httpx.Client, "send", _blocked)
-    monkeypatch.setattr(httpx.AsyncClient, "send", _blocked)
+    async def _blocked_async(self, *args, **kwargs):
+        raise httpx.ConnectError("Network access disabled in tests")
+
+    # Block at the network transports, not at Client.send: the FastAPI test
+    # client is itself an httpx client with an in-process transport, and must
+    # keep working whichever httpx distribution it is built on.
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", _blocked)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _blocked_async)
     # Skip retry backoff sleeps so fallback paths stay fast.
     monkeypatch.setattr("app.services.agentic_planner.time.sleep", lambda _s: None)
 

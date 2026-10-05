@@ -1,6 +1,6 @@
 """
 Database connection and session management.
-Uses SQLAlchemy for PostgreSQL with pgvector.
+Uses SQLAlchemy for PostgreSQL. Embeddings are stored as JSON vectors.
 """
 
 from typing import Annotated

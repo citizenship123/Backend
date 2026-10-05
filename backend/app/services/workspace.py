@@ -374,7 +374,3 @@ class WorkspaceService:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not allocate a join code. Please try again.",
         )
-
-
-def get_workspace_service(db: Session) -> WorkspaceService:
-    return WorkspaceService(db)

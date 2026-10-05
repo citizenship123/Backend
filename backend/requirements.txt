@@ -1,42 +1,34 @@
+# Runtime dependencies. Tooling for tests and linting lives in
+# requirements-dev.txt so it is not installed into the production image.
+
 # FastAPI & Web
 fastapi>=0.109.0
 uvicorn[standard]>=0.27.0
-python-multipart>=0.0.6
-aiofiles>=23.2.1
+python-multipart>=0.0.6  # form and file-upload parsing
 httpx>=0.26.0
 
 # Database
 sqlalchemy>=2.0.25,<2.1.0
 alembic>=1.13.1
 psycopg2-binary>=2.9.9
-pgvector>=0.2.4
-asyncpg>=0.29.0
-sqlalchemy-utils>=0.41.1
 
-# Redis & Caching
+# Redis (optional at runtime: Telegram link codes when REDIS_URL is set)
 redis>=5.0.1
-hiredis>=2.3.2
 
 # Authentication
 PyJWT[crypto]>=2.8.0
 bcrypt>=4.0.1
 google-auth>=2.26.2
-google-auth-oauthlib>=1.2.0
+requests>=2.31.0  # transport used by google-auth to fetch Google's signing keys
 
-# AI & ML
-# Embeddings + chat go through the provider's OpenAI-compatible HTTP API (app/ai/*),
-# so no local model weights are needed — sentence-transformers/torch and langchain
-# were unused and are intentionally omitted to keep the image small.
-openai>=1.10.0
-tiktoken>=0.5.2
+# AI
+# Embeddings + chat go through the provider's OpenAI-compatible HTTP API
+# (app/ai/*) over httpx, so no provider SDK or local model weights are needed.
+tiktoken>=0.5.2  # token counting for chunking
 
 # File Processing
 pypdf>=3.9.0
 python-docx>=1.1.0
-beautifulsoup4>=4.12.3
-lxml>=5.1.0
-chardet>=5.2.0
-pillow>=10.4.0
 
 # Telegram Bot
 python-telegram-bot>=20.7
@@ -44,30 +36,10 @@ python-telegram-bot>=20.7
 # Private S3-compatible object storage (Neon Object Storage in production).
 boto3>=1.34.0,<2.0.0
 
-# Monitoring & Logging
+# Monitoring
 sentry-sdk[fastapi]>=1.40.0
-structlog>=24.1.0
-python-json-logger>=2.0.7
 
-# Testing
-pytest>=7.4.4
-pytest-asyncio>=0.23.3
-pytest-cov>=4.1.0
-factory-boy>=3.3.0
-
-# Development
-python-dotenv>=1.0.0
-black>=24.1.1
-isort>=5.13.2
-flake8>=7.0.0
-mypy>=1.8.0
-pre-commit>=3.6.0
-
-# Utilities
+# Settings & validation
 pydantic>=2.5.3
 pydantic-settings>=2.1.0
-pydantic-extra-types>=2.0.0
 email-validator>=2.1.0
-python-dateutil>=2.8.2
-pytz>=2024.1
-tenacity>=8.2.3
