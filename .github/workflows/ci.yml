@@ -255,3 +255,24 @@ jobs:
             ghcr.io/${{ github.repository }}/${{ matrix.target }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # ========== Deploy backend ==========
+  # Render's own "deploy when checks pass" trigger has not fired reliably, so
+  # the deploy is requested explicitly once every job above has succeeded.
+  deploy-backend:
+    name: Deploy backend to Render
+    needs: [lint-backend, test-backend, lint-frontend, security]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/production'
+
+    steps:
+      - name: Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::warning::RENDER_DEPLOY_HOOK_URL is not set; deploy the backend manually on Render."
+            exit 0
+          fi
+          # --fail-with-body: a rejected hook must fail this job, not pass silently.
+          curl --silent --show-error --fail-with-body --max-time 30 -X POST "$RENDER_DEPLOY_HOOK_URL"

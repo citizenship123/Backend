@@ -527,3 +527,15 @@ def test_settings_can_change_name_and_language_over_http(db_session, test_user):
         assert client.put("/api/v1/auth/me", json={"preferred_language": "de"}).status_code == 422
     finally:
         app.dependency_overrides.clear()
+
+
+# === Short documents ===
+
+
+def test_a_document_shorter_than_one_chunk_is_still_searchable():
+    from app.services.chunking import chunking_service
+
+    chunks = chunking_service.chunk_document("# Handout\nMitosis notes for the group.")
+    assert [chunk.content for chunk in chunks] == ["# Handout\nMitosis notes for the group."]
+    assert chunks[0].token_count > 0
+    assert chunking_service.chunk_document("   \n ") == []

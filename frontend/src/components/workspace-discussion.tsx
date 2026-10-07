@@ -2,19 +2,15 @@
 
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import {
-  Check,
   CornerDownRight,
   FileText,
-  MessageSquare,
   Paperclip,
-  Plus,
   RefreshCw,
   Send,
   Sparkles,
   Trash2,
-  Users,
 } from 'lucide-react';
-import { api, PostKind, WorkspacePost } from '@/lib/api';
+import { api, WorkspacePost } from '@/lib/api';
 import { useI18n } from '@/components/i18n-provider';
 import { errorMessage } from '@/lib/utils';
 import { UPLOAD_ACCEPT } from '@/lib/uploads';
@@ -27,64 +23,22 @@ import {
 const PAGE_SIZE = 20;
 const ILMAI_MENTION = /(?<![\w#])#ilmai\b/i;
 
+/** The messages of one mini-group, with the composer underneath. */
 export function WorkspaceDiscussion({
   workspaceId,
-  channel = 'general',
-  kind,
-  openPost,
-  onSelectPost,
-  onNewDiscussion,
+  miniGroup,
 }: {
   workspaceId: number;
-  channel?: string;
-  kind?: PostKind;
-  /** The mini-group whose messages are shown; without it, the mini-group list. */
-  openPost?: WorkspacePost | null;
-  onSelectPost?: (post: WorkspacePost) => void;
-  /** Present only for members who may create mini-groups. */
-  onNewDiscussion?: () => void;
+  miniGroup: WorkspacePost;
 }) {
-  if (openPost) {
-    return (
-      <div className="chat-layout">
-        <ChatTimeline
-          key={openPost.id}
-          workspaceId={workspaceId}
-          channel={channel}
-          parent={openPost}
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="chat-layout">
-      <ChatTimeline
-        workspaceId={workspaceId}
-        channel={channel}
-        kind={kind}
-        onThread={onSelectPost}
-        onNewDiscussion={onNewDiscussion}
-      />
+      <ChatTimeline key={miniGroup.id} workspaceId={workspaceId} parentId={miniGroup.id} />
     </div>
   );
 }
 
-function ChatTimeline({
-  workspaceId,
-  channel,
-  kind,
-  parent,
-  onThread,
-  onNewDiscussion,
-}: {
-  workspaceId: number;
-  channel: string;
-  kind?: PostKind;
-  parent?: WorkspacePost;
-  onThread?: (post: WorkspacePost) => void;
-  onNewDiscussion?: () => void;
-}) {
+function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId: number }) {
   const { t, formatDate, language } = useI18n();
   const [posts, setPosts] = useState<WorkspacePost[]>([]);
   const [body, setBody] = useState('');
@@ -102,7 +56,6 @@ function ChatTimeline({
   const fetching = useRef(false);
   const firstLoad = useRef(true);
   const revision = useRef(0);
-  const parentId = parent?.id;
   // Which messages Ilm AI has answered, so unanswered questions can show progress.
   const answeredIds = new Set(posts.map((post) => post.reply_to_id));
   const waitingForAi = posts.some(
@@ -111,18 +64,13 @@ function ChatTimeline({
 
   useEffect(() => {
     mounted.current = true;
-    if (parentId) composer.current?.focus();
+    composer.current?.focus();
     const refresh = async () => {
       if (fetching.current || mutating.current || document.hidden) return;
       fetching.current = true;
       const startedAt = revision.current;
       try {
-        const items = await api.listWorkspacePosts(
-          workspaceId,
-          parentId,
-          undefined,
-          kind,
-        );
+        const items = await api.listWorkspacePosts(workspaceId, parentId);
         if (!mounted.current || startedAt !== revision.current) return;
         setPosts((previous) => {
           // O(n) time/space: preserve older pages; replace the refreshed window, including deletions.
@@ -159,7 +107,7 @@ function ChatTimeline({
     };
     // Each mini-group remounts this component; polling must not restart on each message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, parentId, kind, waitingForAi]);
+  }, [workspaceId, parentId, waitingForAi]);
 
   useEffect(() => {
     if (stickToBottom.current && feed.current)
@@ -192,7 +140,7 @@ function ChatTimeline({
     void run(async () => {
       const post = await api.createWorkspacePost(workspaceId, {
         body: body.trim(),
-        kind: kind || 'update',
+        kind: 'update',
         parent_id: parentId,
       });
       if (!mounted.current) return;
@@ -209,7 +157,7 @@ function ChatTimeline({
   function attachFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = ''; // let the same file be chosen again after a failure
-    if (!file || parentId === undefined || busy) return;
+    if (!file || busy) return;
     setUploadingFile(true);
     void run(async () => {
       const post = await api.uploadWorkspacePostFile(
@@ -239,7 +187,7 @@ function ChatTimeline({
   }
 
   const chronological = [...posts].reverse();
-  const message = (post: WorkspacePost, original = false) => {
+  const message = (post: WorkspacePost) => {
     const fromAi = post.kind === 'ai' || post.kind === 'ai_error';
     const aiState = aiAnswerState(post, answeredIds.has(post.id));
     return (
@@ -260,12 +208,6 @@ function ChatTimeline({
               minute: '2-digit',
             })}
           </time>
-          {post.resolved && (
-            <span className="resolved-tag">
-              <Check size={12} />
-              {t('discussion.resolved')}
-            </span>
-          )}
         </div>
         {fromAi && post.reply_to_author && (
           <p className="reply-quote">
@@ -303,67 +245,27 @@ function ChatTimeline({
           </p>
         )}
         {aiState === 'missing' && <p className="ai-pending">{t('discussion.aiNoAnswer')}</p>}
-        {!original && (
+        {post.can_manage && (
           <div className="message-actions">
-            {!parentId && post.kind === 'topic' && (
-              <button onClick={() => onThread?.(post)} className="thread-link">
-                <MessageSquare size={14} />
-                {t('community.openThread')}
-              </button>
-            )}
-            {post.can_manage && (
-              <>
-                {!parentId && post.kind === 'question' && (
-                  <button
-                    disabled={busy}
-                    title={t(
-                      post.resolved
-                        ? 'discussion.reopen'
-                        : 'discussion.resolve',
-                    )}
-                    onClick={() =>
-                      void run(async () => {
-                        const updated = await api.resolveWorkspacePost(
-                          workspaceId,
-                          post.id,
-                          !post.resolved,
-                        );
-                        if (mounted.current)
-                          setPosts((items) =>
-                            items.map((item) =>
-                              item.id === post.id ? updated : item,
-                            ),
-                          );
-                      })
-                    }
-                  >
-                    {t(
-                      post.resolved
-                        ? 'discussion.reopen'
-                        : 'discussion.resolve',
-                    )}
-                  </button>
-                )}
-                <button
-                  disabled={busy}
-                  title={t('discussion.delete')}
-                  aria-label={`${t('discussion.delete')}: ${post.author_name}`}
-                  onClick={() => {
-                    if (!window.confirm(t('discussion.deleteConfirm'))) return;
-                    void run(async () => {
-                      await api.deleteWorkspacePost(workspaceId, post.id);
-                      if (mounted.current) {
-                        setPosts((items) =>
-                          items.filter((item) => item.id !== post.id),
-                        );
-                      }
-                    });
-                  }}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </>
-            )}
+            <button
+              disabled={busy}
+              title={t('discussion.delete')}
+              aria-label={`${t('discussion.delete')}: ${post.author_name}`}
+              onClick={() => {
+                if (!window.confirm(t('discussion.deleteConfirm'))) return;
+                void run(async () => {
+                  await api.deleteWorkspacePost(workspaceId, post.id);
+                  if (mounted.current) {
+                    // Deleting a question also removes Ilm AI's answer to it.
+                    setPosts((items) =>
+                      items.filter((item) => item.id !== post.id && item.reply_to_id !== post.id),
+                    );
+                  }
+                });
+              }}
+            >
+              <Trash2 size={13} />
+            </button>
           </div>
         )}
       </div>
@@ -374,9 +276,7 @@ function ChatTimeline({
   return (
     <div className="chat-timeline">
       <div className="message-toolbar">
-        <span>
-          {parent ? t('community.threadHint') : t('community.channelHint')}
-        </span>
+        <span>{t('community.threadHint')}</span>
         <button
           className="chat-icon"
           disabled={busy || loading}
@@ -384,12 +284,7 @@ function ChatTimeline({
           aria-label={t('discussion.refresh')}
           onClick={() =>
             void run(async () => {
-              const items = await api.listWorkspacePosts(
-                workspaceId,
-                parentId,
-                undefined,
-                kind,
-              );
+              const items = await api.listWorkspacePosts(workspaceId, parentId);
               if (mounted.current) {
                 setPosts(items);
                 setHasMore(items.length === PAGE_SIZE);
@@ -411,25 +306,6 @@ function ChatTimeline({
               el.scrollHeight - el.scrollTop - el.clientHeight < 90;
         }}
       >
-        {parent ? (
-          <div className="thread-original">{message(parent, true)}</div>
-        ) : (
-          <div className="channel-welcome">
-            <span className="welcome-hash">
-              <Users size={34} />
-            </span>
-            <h2>{t('community.welcome', { channel })}</h2>
-            <p>{t('community.chooseDiscussion')}</p>
-            {onNewDiscussion ? (
-              <button className="welcome-action" onClick={onNewDiscussion}>
-                <Plus size={18} />
-                {t('community.newDiscussion')}
-              </button>
-            ) : (
-              <p className="welcome-note">{t('community.adminsCreate')}</p>
-            )}
-          </div>
-        )}
         {loading && (
           <p className="chat-status" role="status">
             {t('discussion.loading')}
@@ -447,7 +323,6 @@ function ChatTimeline({
                   workspaceId,
                   parentId,
                   posts.at(-1)?.id,
-                  kind,
                 );
                 if (!mounted.current) return;
                 stickToBottom.current = false;
@@ -481,11 +356,11 @@ function ChatTimeline({
             {message(post)}
           </div>
         ))}
-        {!loading && !posts.length && parent && (
+        {!loading && !posts.length && (
           <p className="chat-status">{t('discussion.noReplies')}</p>
         )}
       </div>
-      {parent && parent.kind === 'topic' && <div className="composer-area">
+      <div className="composer-area">
         {error && (
           <p role="alert" className="chat-error">
             {error}
@@ -527,16 +402,8 @@ function ChatTimeline({
           </button>
           <textarea
             ref={composer}
-            aria-label={
-              parent
-                ? t('discussion.replyPrompt')
-                : t('community.message', { channel })
-            }
-            placeholder={
-              parent
-                ? t('discussion.replyPrompt')
-                : t('community.message', { channel })
-            }
+            aria-label={t('discussion.replyPrompt')}
+            placeholder={t('discussion.replyPrompt')}
             value={body}
             onChange={(event) => setBody(event.target.value)}
             onKeyDown={(event) => {
@@ -573,10 +440,7 @@ function ChatTimeline({
           <p>{t('discussion.aiHint')}</p>
           <p>{t('community.fileHint')}</p>
         </details>
-      </div>}
-      {parent && parent.kind !== 'topic' && (
-        <p className="chat-status">{t('community.archivedDiscussion')}</p>
-      )}
+      </div>
     </div>
   );
 }
