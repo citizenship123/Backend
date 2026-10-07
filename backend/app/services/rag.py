@@ -1020,7 +1020,8 @@ How to answer:
 
         for match in matches:
             idx = int(match) - 1
-            if idx < len(retrieved_chunks) and idx not in seen:
+            # Sources are numbered from 1; "[0]" must not wrap round to the last one.
+            if 0 <= idx < len(retrieved_chunks) and idx not in seen:
                 chunk = retrieved_chunks[idx]
                 citations.append(
                     {

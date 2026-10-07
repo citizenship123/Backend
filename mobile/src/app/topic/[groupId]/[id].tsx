@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { Text } from 'react-native';
 import { api, type Post } from '@/lib/api';
 import { Body, Button, Busy, Card, colors, ErrorText, Field, Page, Title } from '@/components/ui';
 import { useApp, useCopy } from '@/lib/state';
+
+// Ilm AI answers a few seconds after the question is posted, so the list is
+// reloaded at these delays to pick the answer up without a manual refresh.
+const AI_ANSWER_RELOAD_DELAYS_MS = [4000, 10000, 20000];
+const ILMAI_MENTION = /(^|[^\w#])#ilmai\b/i;
 
 export default function Topic() {
   const { groupId, id, title } = useLocalSearchParams<{ groupId: string; id: string; title?: string }>();
@@ -18,6 +23,9 @@ export default function Topic() {
   const [error, setError] = useState<string | null>(null);
   const [before, setBefore] = useState<number | undefined>();
   const [hasMore, setHasMore] = useState(false);
+  const reloadTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  useEffect(() => () => reloadTimers.current.forEach(clearTimeout), []);
 
   async function load(older = false) {
     if (!Number.isInteger(group) || !Number.isInteger(topic) || group <= 0 || topic <= 0) return setError('Invalid discussion');
@@ -40,7 +48,14 @@ export default function Topic() {
   async function reply() {
     if (!body.trim()) return setError(t('required'));
     setBusy(true); setError(null);
-    try { await api.post(group, body.trim(), topic); setBody(''); await load(); }
+    try {
+      const sent = body.trim();
+      await api.post(group, sent, topic); setBody(''); await load();
+      if (ILMAI_MENTION.test(sent)) {
+        reloadTimers.current.forEach(clearTimeout);
+        reloadTimers.current = AI_ANSWER_RELOAD_DELAYS_MS.map((delay) => setTimeout(() => void load(), delay));
+      }
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not send reply'); }
     finally { setBusy(false); }
   }

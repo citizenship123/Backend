@@ -19,18 +19,17 @@ import {
 import { api, User, Workspace, WorkspaceDetail, WorkspacePost } from '@/lib/api';
 import { WorkspaceAiPanel } from '@/components/workspace-ai-panel';
 import { WorkspaceDiscussion } from '@/components/workspace-discussion';
+import { MiniGroupList } from '@/components/workspace-mini-groups';
 import { WorkspaceResources } from '@/components/workspace-resources';
 import { useI18n } from '@/components/i18n-provider';
 import './community.css';
 import { errorMessage } from '@/lib/utils';
 
+/** 'general' is the mini-groups area; the rest are the group's resources. */
 type Section = 'general' | 'documents' | 'members' | 'settings';
 /** What the right-hand side panel shows. */
 type SidePanel = 'ai' | 'members' | null;
 const DESKTOP_QUERY = '(min-width: 1101px)';
-const CHANNELS: { id: Section; label: string }[] = [
-  { id: 'general', label: 'general' },
-];
 
 export default function WorkspaceDetailPage() {
   const params = useParams();
@@ -148,7 +147,7 @@ function Community({ workspaceId }: { workspaceId: number }) {
   };
   const toggleSidePanel = (panel: Exclude<SidePanel, null>) =>
     setSidePanel((current) => (current === panel ? null : panel));
-  const channel = CHANNELS.find((item) => item.id === section);
+  const inMiniGroups = section === 'general';
   if (loading || !workspace)
     return (
       <main className="community-app community-loading">
@@ -311,9 +310,7 @@ function Community({ workspaceId }: { workspaceId: number }) {
       </aside>
       <section
         className="community-main"
-        aria-label={
-          channel ? t(`community.${channel.label}`) : t(`community.${section}`)
-        }
+        aria-label={inMiniGroups ? t('community.discussions') : t(`community.${section}`)}
       >
         <header className="community-header">
           <button
@@ -325,7 +322,7 @@ function Community({ workspaceId }: { workspaceId: number }) {
             <Menu size={21} />
           </button>
           {!openPost &&
-            (channel ? (
+            (inMiniGroups ? (
               <LayoutList className="channel-hash" size={23} />
             ) : (
               <FileText size={23} />
@@ -333,8 +330,8 @@ function Community({ workspaceId }: { workspaceId: number }) {
           <h1>
             {openPost
               ? openPost.body.split(/\r?\n/)[0]
-              : channel
-              ? t(`community.${channel.label}`)
+              : inMiniGroups
+              ? t('community.allMessages')
               : t(`community.${section}`)}
           </h1>
           <span className="channel-topic">{workspace.subject || workspace.name}</span>
@@ -358,16 +355,24 @@ function Community({ workspaceId }: { workspaceId: number }) {
           </button>
         </header>
         <div className="community-body">
-          {channel ? (
-            <WorkspaceDiscussion
-              openPost={openPost}
-              onSelectPost={openMiniGroup}
-              onNewDiscussion={canCreateMiniGroups ? startNewDiscussion : undefined}
-              key={section}
-              kind="topic"
-              workspaceId={workspaceId}
-              channel={t(`community.${channel.label}`)}
-            />
+          {inMiniGroups ? (
+            openPost ? (
+              <WorkspaceDiscussion
+                key={openPost.id}
+                workspaceId={workspaceId}
+                miniGroup={openPost}
+              />
+            ) : (
+              <MiniGroupList
+                workspaceId={workspaceId}
+                miniGroups={recentDiscussions}
+                onOpen={openMiniGroup}
+                onCreate={canCreateMiniGroups ? startNewDiscussion : undefined}
+                onDeleted={(deletedId) =>
+                  setRecentDiscussions((items) => items.filter((item) => item.id !== deletedId))
+                }
+              />
+            )
           ) : (
             <div className="resource-scroll">
               <WorkspaceResources

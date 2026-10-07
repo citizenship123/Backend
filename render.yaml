@@ -58,11 +58,14 @@ services:
         value: 755238738058-r4aa6o6oaq491f1gl8tpiuncp0kte7hg.apps.googleusercontent.com
       - key: EMAIL_PROVIDER
         value: gmail
+      # Password-reset mail is sent from this mailbox. The OAuth client and
+      # refresh token below must have been granted gmail.send by this same
+      # account, or Gmail refuses the send.
       - key: EMAIL_FROM
-        sync: false
-      # Keep the dedicated sender's OAuth credentials as Render secrets.
+        value: Ilm AI <samadjonsayfullayev3106@gmail.com>
       - key: GMAIL_SENDER_EMAIL
-        sync: false
+        value: samadjonsayfullayev3106@gmail.com
+      # Keep the sender's OAuth credentials as Render secrets.
       - key: GMAIL_OAUTH_CLIENT_ID
         sync: false
       - key: GMAIL_OAUTH_CLIENT_SECRET

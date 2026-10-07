@@ -113,3 +113,12 @@ class TestGapDetection:
             db_session.query(KnowledgeGap).filter_by(user_id=test_user.id, topic="Chemistry").all()
         )
         assert len(gaps) == 1
+
+
+def test_gap_for_a_quiz_without_a_topic_is_named_after_the_material():
+    from app.services.gap_detection import gap_topic
+
+    assert gap_topic(Quiz(title="Quiz: Biology notes", topic=None)) == "Biology notes"
+    assert gap_topic(Quiz(title="Quiz: Biology notes", topic="Cells")) == "Cells"
+    assert gap_topic(Quiz(title="Midterm", topic=None)) == "Midterm"
+    assert gap_topic(Quiz(title="Quiz: ", topic=None)) == "General"

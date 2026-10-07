@@ -549,6 +549,21 @@ class ChunkingService:
         # Filter out very small chunks
         chunks = [c for c in chunks if c.token_count >= 10]
 
+        if not chunks:
+            # The whole text is shorter than one minimum-size chunk (a one-line
+            # note, a short handout). Keep it as a single chunk: a document with
+            # no chunks is invisible to chat and quizzes.
+            content = text.strip()
+            chunks = [
+                ChunkMetadata(
+                    chunk_index=0,
+                    content=content,
+                    start_char=0,
+                    end_char=len(text),
+                    token_count=chunker.count_tokens(content),
+                )
+            ]
+
         return chunks
 
 
