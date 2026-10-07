@@ -741,6 +741,90 @@
 .discussion-modal-actions button:hover { background: #23273a; }
 .discussion-modal-actions button:last-child:hover { background: #5b8cff; }
 .discussion-modal-actions button:disabled { opacity: 0.45; }
+/* --- The list of mini-groups --- */
+.mini-group-page {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+/* In a chat feed the welcome block sits at the bottom; here it leads the page. */
+.mini-group-page .channel-welcome {
+  margin-top: 0;
+  padding-top: 32px;
+}
+.mini-group-page .chat-error {
+  margin: 0 22px 12px;
+}
+.mini-group-list {
+  display: grid;
+  gap: 8px;
+  padding: 0 22px;
+  max-width: 760px;
+}
+.mini-group-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #2b3045;
+  border-radius: 12px;
+  background: #161a2a;
+}
+.mini-group-card:hover {
+  border-color: #6d5dfc;
+}
+.mini-group-open {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  text-align: left;
+  color: #f2f3f5;
+}
+.mini-group-open svg {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  color: #9499a3;
+}
+.mini-group-name,
+.mini-group-meta {
+  grid-column: 1;
+}
+.mini-group-name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini-group-meta {
+  color: #a8abb3;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini-group-delete {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-right: 8px;
+  border-radius: 8px;
+  color: #9499a3;
+}
+.mini-group-delete:hover {
+  background: #a5353526;
+  color: #e4b5b5;
+}
+.mini-group-delete:disabled {
+  opacity: 0.45;
+}
+
 /* --- Files posted in a mini-group --- */
 .attach-file {
   display: grid;

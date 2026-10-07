@@ -101,3 +101,34 @@ def test_untrusted_source_cannot_break_prompt_data_structure():
     source_line = user_prompt.splitlines()[1]
     assert json.loads(source_line)["excerpt"] == injected
     assert "untrusted data" in messages[0]["content"]
+
+
+def test_chat_retrieval_ranks_chunks_by_similarity(db_session, test_user, test_document):
+    """The ranking the chat endpoint relies on must actually run and order results."""
+    chunks = db_session.query(DocumentChunk).filter_by(document_id=test_document.id).all()
+    chunks[0].embedding = [1.0, 0.0]
+    chunks[1].embedding = [0.6, 0.8]
+    db_session.commit()
+
+    class Embeddings:
+        def is_available(self):
+            return True
+
+        def embed_query_or_none(self, _query):
+            return [1.0, 0.0]
+
+    results = RAGService(db_session, Embeddings()).retrieve_relevant_chunks(
+        "what is machine learning", test_user.id
+    )
+    assert [result["id"] for result in results] == [chunks[0].id, chunks[1].id]
+    assert results[0]["score"] == 1.0 and results[1]["score"] == 0.6
+
+
+def test_citation_zero_is_not_treated_as_the_last_source():
+    service = RAGService(db=None, embedding_service=None)
+    sources = [
+        {"document_id": 1, "content": "first"},
+        {"document_id": 2, "content": "second"},
+    ]
+    cited = service._extract_citations("See [0], [2] and [9].", sources)
+    assert [citation["index"] for citation in cited] == [2]
