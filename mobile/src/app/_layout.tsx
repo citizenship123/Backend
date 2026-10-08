@@ -13,6 +13,7 @@ export default function RootLayout() {
       <Stack.Screen name="group/[id]" options={{ title: 'Ilm AI' }} />
       <Stack.Screen name="topic/[groupId]/[id]" options={{ title: 'Discussion' }} />
       <Stack.Screen name="group/new" options={{ title: 'New group' }} />
+      <Stack.Screen name="group/ai/[id]" options={{ title: 'Ilm AI' }} />
       <Stack.Screen name="study" options={{ title: 'Study' }} />
       <Stack.Screen name="quiz/[id]" options={{ title: 'Quiz' }} />
       <Stack.Screen name="quiz/new" options={{ title: 'New quiz' }} />

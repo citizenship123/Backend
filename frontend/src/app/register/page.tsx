@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail, Target, UserRound } from 'lucide-react';
@@ -18,6 +18,9 @@ function BrandMark() {
 export default function RegisterPage() {
   const router = useRouter();
   const { t } = useI18n();
+  // Start waking the API now, so it is ready when the form is submitted.
+  useEffect(() => api.wakeBackend(), []);
+
   const [formData, setFormData] = useState({
     email: '',
     password: '',
