@@ -362,6 +362,17 @@ class ApiClient {
     return this.token;
   }
 
+  /**
+   * Ask the API to start up. The free hosting plan puts it to sleep when idle,
+   * so pages a visitor sees before signing in call this to have it awake by
+   * the time they submit a form. Fire-and-forget: the result is not needed.
+   */
+  wakeBackend(): void {
+    if (typeof window === 'undefined') return;
+    const health = new URL('/health', new URL(API_URL, window.location.origin)).toString();
+    fetch(health, { mode: 'no-cors' }).catch(() => undefined);
+  }
+
   async restoreSession() {
     return !!this.token || this.tryRefreshToken();
   }

@@ -13,10 +13,17 @@ export type Workspace = {
   visibility: 'public' | 'private'; my_role: 'owner' | 'admin' | 'member' | null;
   member_count: number; document_count: number; join_code?: string | null;
 };
+export type PostAttachment = { id: number; title: string | null; original_filename: string; file_type: string; status: string };
 export type Post = {
   id: number; body: string; author_name: string; kind: string; parent_id: number | null;
   resolved: boolean; created_at: string; can_manage: boolean;
+  // Present on servers with inline AI replies: whether the message asked Ilm AI,
+  // which message an AI reply answers, and the file attached to the message.
+  asks_ai?: boolean; reply_to_id?: number | null; reply_to_author?: string | null;
+  reply_to_excerpt?: string | null; attachment?: PostAttachment | null;
 };
+// One question to Ilm AI in a group; answer is null while it is being generated.
+export type AiExchange = { question: Post; answer: Post | null; topic_id: number | null; topic_name: string | null };
 export type Document = {
   id: number; title: string; original_filename: string; status: string; topic: string | null;
   owner_id: number; workspace_name: string | null; total_chunks: number; created_at: string;
@@ -151,6 +158,13 @@ async function request<T>(path: string, init: RequestInit = {}, authenticated = 
   return response.json() as Promise<T>;
 }
 
+// React Native's FormData takes a { uri, name, type } descriptor in place of a Blob.
+function fileForm(asset: DocumentPickerAsset): FormData {
+  const form = new FormData();
+  form.append('file', { uri: asset.uri, name: asset.name, type: asset.mimeType || 'application/octet-stream' } as unknown as Blob);
+  return form;
+}
+
 export const api = {
   getSession: () => session,
   subscribe(listener: (value: Session | null) => void) {
@@ -220,12 +234,19 @@ export const api = {
   post: (id: number, body: string, parentId?: number) => request<Post>(`/workspaces/${id}/posts`, {
     method: 'POST', body: JSON.stringify({ body, kind: parentId ? 'update' : 'topic', ...(parentId ? { parent_id: parentId } : {}) }),
   }),
-  documents: (offset = 0) => request<Document[]>(`/documents?limit=30&offset=${offset}`),
-  async upload(asset: DocumentPickerAsset) {
-    const form = new FormData();
-    form.append('file', { uri: asset.uri, name: asset.name, type: asset.mimeType || 'application/octet-stream' } as unknown as Blob);
-    return request<Document>('/documents/upload', { method: 'POST', body: form });
+  aiChat: (id: number, before?: number) => request<AiExchange[]>(`/workspaces/${id}/ai-chat?${new URLSearchParams(before ? { before: String(before) } : {})}`),
+  askAi: (id: number, body: string) => request<Post>(`/workspaces/${id}/posts`, { method: 'POST', body: JSON.stringify({ body, kind: 'update', ask_ai: true }) }),
+  postFile: (id: number, miniGroupId: number, asset: DocumentPickerAsset, body?: string) => {
+    const form = fileForm(asset);
+    if (body) form.append('body', body);
+    return request<Post>(`/workspaces/${id}/posts/${miniGroupId}/files`, { method: 'POST', body: form });
   },
+  uploadToGroup: (id: number, asset: DocumentPickerAsset) => request<Document>(`/workspaces/${id}/documents/upload`, { method: 'POST', body: fileForm(asset) }),
+  updateGroup: (id: number, data: { name?: string; subject?: string; description?: string }) =>
+    request<Workspace>(`/workspaces/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  leaveGroup: (id: number) => request<void>(`/workspaces/${id}/leave`, { method: 'POST' }),
+  documents: (offset = 0) => request<Document[]>(`/documents?limit=30&offset=${offset}`),
+  upload: (asset: DocumentPickerAsset) => request<Document>('/documents/upload', { method: 'POST', body: fileForm(asset) }),
   conversations: () => request<Conversation[]>('/chat/conversations?limit=30'),
   conversation: async (id: number) => {
     const response = await request<{ messages: (Message & { retrieved_chunks?: unknown; sources?: unknown })[] }>(`/chat/conversations/${id}`);

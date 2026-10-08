@@ -55,6 +55,9 @@ export default function LoginPage() {
   const [slow, setSlow] = useState(false);
   const googleButtonRef = useRef<HTMLDivElement>(null);
 
+  // Start waking the API now, so it is ready when the form is submitted.
+  useEffect(() => api.wakeBackend(), []);
+
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return;
 
