@@ -29,6 +29,18 @@ export default function Library() {
       .finally(() => setLoading(false));
   }, []);
 
+  // Uploads are processed on the server after they return. Refresh the first
+  // page quietly until nothing is pending, so the status settles on its own.
+  const processing = documents.some((d) => d.status === 'pending' || d.status === 'processing');
+  useEffect(() => {
+    if (!processing || offset !== 0) return;
+    const timer = setInterval(() => {
+      api.documents(0).then((result) => { setDocuments(result); setHasMore(result.length === 30); })
+        .catch(() => undefined); // transient; the next tick retries
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [processing, offset]);
+
   async function upload() {
     setError(null);
     try {

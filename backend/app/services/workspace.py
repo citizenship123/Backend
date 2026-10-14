@@ -11,6 +11,7 @@ from typing import List, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models.document import Document
@@ -141,17 +142,7 @@ class WorkspaceService:
         visibility: WorkspaceVisibility = WorkspaceVisibility.PRIVATE,
     ) -> Workspace:
         """Create a workspace with its creator as owner."""
-        existing = (
-            self.db.query(func.count(WorkspaceMember.id))
-            .filter(WorkspaceMember.user_id == user.id)
-            .scalar()
-            or 0
-        )
-        if existing >= MAX_WORKSPACES_PER_USER:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"You can belong to at most {MAX_WORKSPACES_PER_USER} workspaces.",
-            )
+        self._require_membership_capacity(user.id)
 
         workspace = Workspace(
             name=name.strip(),
@@ -227,13 +218,31 @@ class WorkspaceService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
         return self._add_member(workspace, user)
 
+    def _require_membership_capacity(self, user_id: int) -> None:
+        existing = (
+            self.db.query(func.count(WorkspaceMember.id))
+            .filter(WorkspaceMember.user_id == user_id)
+            .scalar()
+            or 0
+        )
+        if existing >= MAX_WORKSPACES_PER_USER:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"You can belong to at most {MAX_WORKSPACES_PER_USER} workspaces.",
+            )
+
     def _add_member(self, workspace: Workspace, user: User) -> Workspace:
         if self.get_membership(workspace.id, user.id) is not None:
             return workspace  # already in: joining twice is a no-op, not an error
+        self._require_membership_capacity(user.id)
         self.db.add(
             WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.MEMBER)
         )
-        self.db.commit()
+        try:
+            self.db.commit()
+        except IntegrityError:
+            # A concurrent join for the same user won the unique constraint.
+            self.db.rollback()
         self.db.refresh(workspace)
         return workspace
 
@@ -245,14 +254,34 @@ class WorkspaceService:
             .all()
         )
 
+    @staticmethod
+    def _require_rank_over(actor: Optional[WorkspaceMember], target: WorkspaceMember) -> None:
+        """Admins manage members; only the owner manages other admins."""
+        if (
+            actor is not None
+            and actor.user_id != target.user_id
+            and target.role == WorkspaceRole.ADMIN
+            and actor.role != WorkspaceRole.OWNER
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the workspace owner can change or remove an admin",
+            )
+
     def set_member_role(
-        self, workspace_id: int, target_user_id: int, role: WorkspaceRole
+        self,
+        workspace_id: int,
+        target_user_id: int,
+        role: WorkspaceRole,
+        *,
+        actor: Optional[WorkspaceMember] = None,
     ) -> WorkspaceMember:
         membership = self.get_membership(workspace_id, target_user_id)
         if membership is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="That person is not a member"
             )
+        self._require_rank_over(actor, membership)
         if membership.role == WorkspaceRole.OWNER:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -268,12 +297,19 @@ class WorkspaceService:
         self.db.refresh(membership)
         return membership
 
-    def remove_member(self, workspace_id: int, target_user_id: int) -> None:
+    def remove_member(
+        self,
+        workspace_id: int,
+        target_user_id: int,
+        *,
+        actor: Optional[WorkspaceMember] = None,
+    ) -> None:
         membership = self.get_membership(workspace_id, target_user_id)
         if membership is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="That person is not a member"
             )
+        self._require_rank_over(actor, membership)
         if membership.role == WorkspaceRole.OWNER:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

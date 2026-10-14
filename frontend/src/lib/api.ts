@@ -1,10 +1,12 @@
+import { HOSTED_API_URL } from './hosted-api';
+
 // Use the build-time env var when present. Otherwise fall back by host so a
 // deployed build still reaches the hosted API even if NEXT_PUBLIC_API_URL was
 // never set on the platform — only local dev falls back to localhost.
 const FALLBACK_API =
   typeof window !== 'undefined' &&
   !/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
-    ? 'https://ilm-ai-api.onrender.com/api/v1'
+    ? HOSTED_API_URL
     : 'http://localhost:8000/api/v1';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || FALLBACK_API;
@@ -629,6 +631,10 @@ class ApiClient {
     if (params?.offset) searchParams.set('offset', params.offset.toString());
     if (params?.status) searchParams.set('status', params.status);
     return this.request<DocumentSummary[]>(`/documents?${searchParams.toString()}`);
+  }
+
+  async getDocument(documentId: number): Promise<DocumentSummary> {
+    return this.request<DocumentSummary>(`/documents/${documentId}`);
   }
 
   async deleteDocument(documentId: number): Promise<void> {

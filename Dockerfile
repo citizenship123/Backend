@@ -138,6 +138,7 @@ RUN rm -f /etc/nginx/conf.d/default.conf
 # Copy nginx configuration
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
 COPY nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf
+COPY nginx/snippets/ /etc/nginx/snippets/
 
 # Create directory for temporary files
 RUN mkdir -p /var/cache/nginx/client_temp && \

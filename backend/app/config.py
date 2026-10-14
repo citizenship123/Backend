@@ -173,7 +173,7 @@ class Settings(BaseSettings):
     @property
     def allowed_hosts_list(self) -> List[str]:
         """Parse trusted hosts from comma-separated string."""
-        return [host.strip() for host in self.allowed_hosts.split(",")]
+        return [host.strip() for host in self.allowed_hosts.split(",") if host.strip()]
 
     @property
     def allowed_file_types_list(self) -> List[str]:

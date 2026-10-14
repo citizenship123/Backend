@@ -8,15 +8,15 @@ import mimetypes
 import os
 import tempfile
 import uuid
-from datetime import datetime, timezone
-from typing import List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Callable, List, Optional
 
-from fastapi import Depends, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Depends, HTTPException, UploadFile
 from sqlalchemy.orm import Session, joinedload
 
 from ..ai import EmbeddingService, get_embedding_service
 from ..config import settings
-from ..database import get_db
+from ..database import SessionLocal, get_db
 from ..models.document import Document, DocumentChunk, DocumentStatus
 from .access import get_owned_document, get_readable_document, readable_documents
 from .chunking import ChunkingService, get_chunking_service
@@ -88,6 +88,17 @@ def _s3_key(storage_path: str) -> str:
     return storage_path[len(prefix) :]
 
 
+def _bounded_filename(filename: str, limit: int = 255) -> str:
+    """Strip any client path and truncate the stem so the name fits the column."""
+    name = os.path.basename(filename.replace("\\", "/")).strip() or "document"
+    if len(name) <= limit:
+        return name
+    stem, dot, ext = name.rpartition(".")
+    if not dot or len(ext) >= limit:
+        return name[:limit]
+    return f"{stem[: limit - len(ext) - 1]}.{ext}"
+
+
 def _validate_file_signature(file_ext: str, content: bytes) -> None:
     """Reject obvious extension/content mismatches before parsing."""
     if not content:
@@ -105,6 +116,72 @@ def _validate_file_signature(file_ext: str, content: bytes) -> None:
             ) from exc
 
 
+PROCESSING_FAILED_MESSAGE = "Document processing failed."
+INTERRUPTED_MESSAGE = "Processing was interrupted. Please upload the file again."
+# A document still PROCESSING after this long lost its worker (restart, crash).
+STALE_PROCESSING_AFTER = timedelta(minutes=30)
+
+
+def process_document_job(
+    session_factory: Callable[[], Session],
+    embedding_service: EmbeddingService,
+    chunking_service: ChunkingService,
+    document_id: int,
+    file_path: str,
+    delete_file_after: bool,
+) -> None:
+    """Extract, chunk and embed one uploaded document after the response is sent.
+
+    Nothing awaits this task, so every failure is recorded on the document
+    (status FAILED) and in the log instead of being raised.
+    """
+    db = session_factory()
+    try:
+        document = db.get(Document, document_id)
+        if document is None:
+            return  # deleted while it waited in the queue
+        service = DocumentService(db, embedding_service, chunking_service, session_factory)
+        try:
+            service._process_document(document, file_path)
+        except Exception:
+            logger.exception("Document processing failed for document %s", document_id)
+            db.rollback()
+            document = db.get(Document, document_id)
+            if document is not None:  # still there: it was not deleted mid-way
+                document.status = DocumentStatus.FAILED
+                document.error_message = PROCESSING_FAILED_MESSAGE
+                db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Could not record the processing outcome of document %s", document_id)
+    finally:
+        db.close()
+        if delete_file_after and os.path.exists(file_path):
+            os.unlink(file_path)
+
+
+def fail_stale_processing_documents(db: Session) -> int:
+    """Mark documents whose background processing can no longer finish as FAILED.
+
+    Background tasks live in the API process, so a restart drops any that were
+    running. Without this sweep those documents would show "processing" forever.
+    """
+    cutoff = datetime.now(timezone.utc) - STALE_PROCESSING_AFTER
+    count = (
+        db.query(Document)
+        .filter(
+            Document.status.in_([DocumentStatus.PENDING, DocumentStatus.PROCESSING]),
+            Document.created_at < cutoff,
+        )
+        .update(
+            {Document.status: DocumentStatus.FAILED, Document.error_message: INTERRUPTED_MESSAGE},
+            synchronize_session=False,
+        )
+    )
+    db.commit()
+    return count
+
+
 class DocumentService:
     """Service for managing document upload and processing."""
 
@@ -113,10 +190,13 @@ class DocumentService:
         db: Session,
         embedding_service: EmbeddingService,
         chunking_service: ChunkingService,
+        session_factory: Callable[[], Session] = SessionLocal,
     ):
         self.db = db
         self.embedding_service = embedding_service
         self.chunking_service = chunking_service
+        # Background processing outlives the request session, so it opens its own.
+        self.session_factory = session_factory
         self.upload_dir = settings.upload_dir
 
     def upload_document(
@@ -126,6 +206,7 @@ class DocumentService:
         title: Optional[str] = None,
         description: Optional[str] = None,
         topic: Optional[str] = None,
+        background_tasks: Optional[BackgroundTasks] = None,
     ) -> Document:
         """
         Upload and process a document.
@@ -136,12 +217,15 @@ class DocumentService:
             title: Optional document title
             description: Optional document description
             topic: Optional user-named collection/topic
+            background_tasks: When given, processing runs after the response
+                and the document is returned with status PROCESSING. Without
+                it, processing runs inline and failures raise HTTP 500.
 
         Returns:
             Created Document record
         """
         # Validate file type
-        file_ext = file.filename.split(".")[-1].lower() if file.filename else ""
+        file_ext = file.filename.rsplit(".", 1)[-1].lower() if file.filename else ""
         allowed_types = settings.allowed_file_types_list
         if file_ext not in allowed_types:
             raise HTTPException(
@@ -211,13 +295,15 @@ class DocumentService:
                 raise HTTPException(503, "Document storage is temporarily unavailable.")
             storage_path = f"s3://{settings.aws_s3_bucket_name}/{storage_key}"
 
-        # Create document record
+        # Create document record. Client filenames are unbounded; keep them
+        # within the column while preserving the extension.
+        original_filename = _bounded_filename(file.filename or f"document.{file_ext}")
         document = Document(
             user_id=user_id,
-            title=title or (file.filename.split(".")[0] if file.filename else "Untitled"),
+            title=(title or "").strip()[:255] or original_filename.rsplit(".", 1)[0] or "Untitled",
             description=description,
-            topic=topic.strip() if topic else None,
-            original_filename=file.filename,
+            topic=(topic or "").strip()[:255] or None,
+            original_filename=original_filename,
             stored_filename=unique_filename,
             file_type=file_ext,
             file_size=file_size,
@@ -230,29 +316,47 @@ class DocumentService:
         )
 
         try:
-            try:
-                self.db.add(document)
-                self.db.commit()
-                self.db.refresh(document)
-            except Exception:
-                self.db.rollback()
-                if use_s3:
-                    try:
-                        _s3_client().delete_object(
-                            Bucket=settings.aws_s3_bucket_name,
-                            Key=_s3_key(storage_path),
-                        )
-                    except Exception:
-                        logger.exception("Could not remove orphaned document object")
-                raise
-            try:
-                self._process_document(document, file_path)
-            except Exception:
-                logger.exception("Document processing failed for document %s", document.id)
-                document.status = DocumentStatus.FAILED
-                document.error_message = "Document processing failed."
-                self.db.commit()
-                raise HTTPException(500, "The document could not be processed.")
+            self.db.add(document)
+            self.db.commit()
+            self.db.refresh(document)
+        except Exception:
+            self.db.rollback()
+            if use_s3:
+                try:
+                    _s3_client().delete_object(
+                        Bucket=settings.aws_s3_bucket_name,
+                        Key=_s3_key(storage_path),
+                    )
+                except Exception:
+                    logger.exception("Could not remove orphaned document object")
+            if use_s3 and os.path.exists(file_path):
+                os.unlink(file_path)
+            raise
+
+        # With S3 the local copy is only a scratch file for text extraction.
+        if background_tasks is not None:
+            # Extraction and embedding can take minutes for a large file. The
+            # client gets the PROCESSING document now and polls its status.
+            background_tasks.add_task(
+                process_document_job,
+                self.session_factory,
+                self.embedding_service,
+                self.chunking_service,
+                document.id,
+                file_path,
+                use_s3,
+            )
+            return document
+
+        try:
+            self._process_document(document, file_path)
+        except Exception:
+            logger.exception("Document processing failed for document %s", document.id)
+            self.db.rollback()
+            document.status = DocumentStatus.FAILED
+            document.error_message = PROCESSING_FAILED_MESSAGE
+            self.db.commit()
+            raise HTTPException(500, "The document could not be processed.")
         finally:
             if use_s3 and os.path.exists(file_path):
                 os.unlink(file_path)
@@ -437,10 +541,16 @@ class DocumentService:
         )
 
 
+def get_processing_session_factory() -> Callable[[], Session]:
+    """Sessions for background document processing (overridable in tests)."""
+    return SessionLocal
+
+
 def get_document_service(
     db: Session = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
     chunking_service: ChunkingService = Depends(get_chunking_service),
+    session_factory: Callable[[], Session] = Depends(get_processing_session_factory),
 ) -> DocumentService:
     """Dependency for getting DocumentService."""
-    return DocumentService(db, embedding_service, chunking_service)
+    return DocumentService(db, embedding_service, chunking_service, session_factory)

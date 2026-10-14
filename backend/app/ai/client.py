@@ -78,6 +78,31 @@ def _log_call(
     )
 
 
+# One retry for failures that are worth repeating. Timeouts are not retried:
+# the caller already waited the full budget once.
+_MAX_ATTEMPTS = 2
+_RETRYABLE_STATUS = frozenset({429, 502, 503, 504})
+_MAX_RETRY_DELAY_SECONDS = 5.0
+
+
+def _is_transient(error: httpx.HTTPError) -> bool:
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code in _RETRYABLE_STATUS
+    return isinstance(error, (httpx.ConnectError, httpx.RemoteProtocolError))
+
+
+def _retry_delay(error: httpx.HTTPError, attempt: int) -> float:
+    """Honour a short Retry-After, otherwise back off exponentially."""
+    if isinstance(error, httpx.HTTPStatusError):
+        try:
+            retry_after = float(error.response.headers.get("retry-after", ""))
+        except ValueError:
+            retry_after = None
+        if retry_after is not None and retry_after >= 0:
+            return min(retry_after, _MAX_RETRY_DELAY_SECONDS)
+    return min(1.0 * (2**attempt), _MAX_RETRY_DELAY_SECONDS)
+
+
 def _build_headers() -> Dict[str, str]:
     return {
         "Authorization": f"Bearer {settings.ai_api_key}",
@@ -115,13 +140,26 @@ def chat_completion_with_usage(
     started = time.perf_counter()
     try:
         with httpx.Client() as client:
-            response = client.post(
-                f"{settings.ai_api_base}/chat/completions",
-                headers=_build_headers(),
-                json=payload,
-                timeout=timeout,
-            )
-            response.raise_for_status()
+            for attempt in range(_MAX_ATTEMPTS):
+                try:
+                    response = client.post(
+                        f"{settings.ai_api_base}/chat/completions",
+                        headers=_build_headers(),
+                        json=payload,
+                        timeout=timeout,
+                    )
+                    response.raise_for_status()
+                    break
+                except httpx.HTTPError as e:
+                    if attempt + 1 >= _MAX_ATTEMPTS or not _is_transient(e):
+                        raise
+                    delay = _retry_delay(e, attempt)
+                    logger.warning(
+                        "Transient AI provider error (%s); retrying in %.1fs",
+                        type(e).__name__,
+                        delay,
+                    )
+                    time.sleep(delay)
             data = response.json()
     except httpx.HTTPError as e:
         _log_call(payload, round((time.perf_counter() - started) * 1000), error=type(e).__name__)
