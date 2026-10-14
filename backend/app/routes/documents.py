@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     File,
     Form,
@@ -27,7 +28,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -42,33 +43,39 @@ from ..services.document import (
     _s3_key,
     get_document_service,
 )
+from ..services.rate_limit import limit_ai_requests
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 logger = logging.getLogger(__name__)
 
 
-@router.post("/upload", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/upload",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_201_CREATED,
+    # Every upload is embedded by the model provider, so it shares the AI budget.
+    dependencies=[Depends(limit_ai_requests)],
+)
 def upload_document(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="The file to upload"),
-    title: Optional[str] = Form(None, description="Optional document title"),
-    description: Optional[str] = Form(None, description="Optional document description"),
-    topic: Optional[str] = Form(None, description="User-named collection/topic"),
+    title: Optional[str] = Form(None, max_length=255, description="Optional document title"),
+    description: Optional[str] = Form(
+        None, max_length=5000, description="Optional document description"
+    ),
+    topic: Optional[str] = Form(None, max_length=255, description="User-named collection/topic"),
     current_user: User = Depends(get_current_user_required),
     document_service: DocumentService = Depends(get_document_service),
-    db: Session = Depends(get_db),
 ):
     """
-    Upload and process a new document.
+    Upload a new document. Processing continues after the response.
 
     Supported file types: PDF, DOCX, TXT, MD
     Maximum file size: 50MB (configurable)
 
-    The document will be processed automatically:
-    1. Text extraction
-    2. Chunking
-    3. Embedding generation
-
-    Returns the processed document with metadata.
+    The response is the stored document with status "processing". Text
+    extraction, chunking and embedding then run in the background; poll
+    GET /documents/{id} until the status is "completed" or "failed".
     """
     try:
         document = document_service.upload_document(
@@ -77,6 +84,7 @@ def upload_document(
             title=title,
             description=description,
             topic=topic,
+            background_tasks=background_tasks,
         )
         return document
     except HTTPException:
@@ -90,7 +98,7 @@ def upload_document(
 
 
 @router.get("", response_model=list[DocumentResponse])
-async def list_documents(
+def list_documents(
     status: Optional[DocumentStatus] = Query(None, description="Filter by status"),
     limit: int = Query(20, ge=1, le=100, description="Maximum number of results"),
     offset: int = Query(0, ge=0, description="Offset for pagination"),
@@ -113,7 +121,7 @@ async def list_documents(
 
 
 @router.get("/topics", response_model=list[dict])
-async def list_topics(
+def list_topics(
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
 ):
@@ -138,13 +146,13 @@ async def list_topics(
 class DocumentUpdateRequest(BaseModel):
     """Editable document metadata."""
 
-    title: Optional[str] = None
-    description: Optional[str] = None
-    topic: Optional[str] = None
+    title: Optional[str] = Field(default=None, max_length=255)
+    description: Optional[str] = Field(default=None, max_length=5000)
+    topic: Optional[str] = Field(default=None, max_length=255)
 
 
 @router.patch("/{document_id}", response_model=DocumentResponse)
-async def update_document(
+def update_document(
     document_id: int,
     request: DocumentUpdateRequest,
     current_user: User = Depends(get_current_user_required),
@@ -172,7 +180,7 @@ async def update_document(
 
 
 @router.get("/{document_id}", response_model=DocumentResponse)
-async def get_document(
+def get_document(
     document_id: int,
     current_user: User = Depends(get_current_user_required),
     document_service: DocumentService = Depends(get_document_service),
@@ -218,7 +226,17 @@ def get_document_file(
     media_type = document.mime_type or "application/octet-stream"
     # Text-based formats are viewable in the browser; everything else too if
     # the browser supports it (e.g. PDF). "inline" lets the browser decide.
-    headers = {"Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}"}
+    headers = {
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}",
+        # Uploaded bytes are user-controlled. Never let a browser sniff them
+        # into HTML, and run anything it does render without script or origin.
+        "X-Content-Type-Options": "nosniff",
+    }
+    if media_type != "application/pdf":
+        # Chrome's built-in PDF viewer does not load inside a CSP sandbox.
+        headers["Content-Security-Policy"] = (
+            "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+        )
     if document.storage_path.startswith("s3://"):
         try:
             body = _s3_client().get_object(
@@ -266,7 +284,7 @@ def delete_document(
 
 
 @router.get("/{document_id}/chunks")
-async def get_document_chunks(
+def get_document_chunks(
     document_id: int,
     limit: int = Query(100, ge=1, le=500, description="Maximum number of chunks"),
     offset: int = Query(0, ge=0, description="Offset for pagination"),

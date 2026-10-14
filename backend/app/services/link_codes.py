@@ -94,11 +94,11 @@ def consume_link_code(code: str) -> Optional[int]:
     if client is not None:
         try:
             value = client.getdel(f"{_KEY_PREFIX}{code}")
-            if value is not None:
-                return int(value)
         except Exception:
             logger.exception("Redis read failed for link code")
             raise HTTPException(503, "Account linking is temporarily unavailable.")
+        # A missing key is a wrong or expired code, not an outage.
+        return int(value) if value is not None else None
 
     if settings.redis_url:
         raise HTTPException(503, "Account linking is temporarily unavailable.")

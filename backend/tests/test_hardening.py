@@ -401,8 +401,7 @@ def test_only_the_reserved_domain_marks_a_placeholder_account():
 # === Workspace member privacy ===
 
 
-@pytest.mark.asyncio
-async def test_member_emails_are_visible_only_to_managers_and_their_owner(db_session, test_user):
+def test_member_emails_are_visible_only_to_managers_and_their_owner(db_session, test_user):
     joiner = User(email="joiner@example.com", hashed_password="x", full_name="Joiner")
     db_session.add(joiner)
     db_session.commit()
@@ -418,12 +417,10 @@ async def test_member_emails_are_visible_only_to_managers_and_their_owner(db_ses
     )
     service.join_public(joiner, workspace.id)
 
-    seen_by_joiner = {m.user_id: m.email for m in await list_members(workspace.id, joiner, service)}
+    seen_by_joiner = {m.user_id: m.email for m in list_members(workspace.id, joiner, service)}
     assert seen_by_joiner == {test_user.id: None, joiner.id: "joiner@example.com"}
 
-    seen_by_owner = {
-        m.user_id: m.email for m in await list_members(workspace.id, test_user, service)
-    }
+    seen_by_owner = {m.user_id: m.email for m in list_members(workspace.id, test_user, service)}
     assert seen_by_owner == {test_user.id: test_user.email, joiner.id: "joiner@example.com"}
 
 

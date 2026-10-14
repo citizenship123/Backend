@@ -19,6 +19,7 @@ import { errorMessage } from '@/lib/utils';
 
 const MAX_FILE_SIZE_MB = 50;
 const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'txt', 'md'];
+const POLL_INTERVAL_MS = 3000;
 
 interface UploadedDocument {
   id: number;
@@ -56,6 +57,27 @@ export default function UploadPage() {
         .catch(() => undefined);
     });
   }, [router]);
+
+  // Processing runs on the server after the upload returns; poll until it settles.
+  const uploadedId = uploaded?.id;
+  const stillProcessing = uploaded?.status === 'pending' || uploaded?.status === 'processing';
+  useEffect(() => {
+    if (!uploadedId || !stillProcessing) return;
+    const timer = window.setInterval(() => {
+      api
+        .getDocument(uploadedId)
+        .then((latest) => {
+          if (latest.status === 'failed') {
+            setUploaded(null);
+            setError(t('upload.processingFailed'));
+          } else {
+            setUploaded((current) => (current ? { ...current, ...latest } : current));
+          }
+        })
+        .catch(() => undefined); // transient; the next tick retries
+    }, POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [uploadedId, stillProcessing, t]);
 
   const validateAndSetFile = (selected: File | null) => {
     setError('');
@@ -118,7 +140,19 @@ export default function UploadPage() {
           {t('upload.intro')}
         </p>
 
-        {uploaded ? (
+        {uploaded && stillProcessing ? (
+          <Card className="p-5" aria-live="polite">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              </span>
+              <div>
+                <p className="font-medium">{t('upload.processing')}</p>
+                <p className="text-sm text-muted-foreground">{t('upload.processingHint')}</p>
+              </div>
+            </div>
+          </Card>
+        ) : uploaded ? (
           <Card className="p-5">
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-500/15 text-teal-700 dark:text-teal-300">

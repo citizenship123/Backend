@@ -160,7 +160,7 @@ def _list_response(
 
 
 @router.get("", response_model=List[WorkspaceResponse])
-async def list_my_workspaces(
+def list_my_workspaces(
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
 ):
@@ -170,7 +170,7 @@ async def list_my_workspaces(
 
 
 @router.get("/discover", response_model=List[WorkspaceResponse])
-async def discover_workspaces(
+def discover_workspaces(
     subject: Optional[str] = Query(None, description="Filter by field of study"),
     search: Optional[str] = Query(None, description="Search names and descriptions"),
     limit: int = Query(30, ge=1, le=100),
@@ -186,7 +186,7 @@ async def discover_workspaces(
 
 
 @router.get("/subjects", response_model=List[dict])
-async def list_subjects(
+def list_subjects(
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
 ):
@@ -208,7 +208,7 @@ async def list_subjects(
 
 
 @router.post("", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)
-async def create_workspace(
+def create_workspace(
     request: WorkspaceCreate,
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -225,7 +225,7 @@ async def create_workspace(
 
 
 @router.post("/join", response_model=WorkspaceResponse)
-async def join_with_code(
+def join_with_code(
     request: JoinByCodeRequest,
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -239,7 +239,7 @@ async def join_with_code(
 
 
 @router.get("/{workspace_id}", response_model=WorkspaceDetailResponse)
-async def get_workspace(
+def get_workspace(
     workspace_id: int,
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -257,7 +257,7 @@ async def get_workspace(
 
 
 @router.post("/{workspace_id}/join", response_model=WorkspaceResponse)
-async def join_public_workspace(
+def join_public_workspace(
     workspace_id: int,
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -268,7 +268,7 @@ async def join_public_workspace(
 
 
 @router.patch("/{workspace_id}", response_model=WorkspaceResponse)
-async def update_workspace(
+def update_workspace(
     workspace_id: int,
     request: WorkspaceUpdate,
     current_user: User = Depends(get_current_user_required),
@@ -288,7 +288,7 @@ async def update_workspace(
 
 
 @router.post("/{workspace_id}/join-code/rotate", response_model=WorkspaceResponse)
-async def rotate_join_code(
+def rotate_join_code(
     workspace_id: int,
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -300,7 +300,7 @@ async def rotate_join_code(
 
 
 @router.delete("/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_workspace(
+def delete_workspace(
     workspace_id: int,
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -312,7 +312,7 @@ async def delete_workspace(
 
 
 @router.post("/{workspace_id}/leave", status_code=status.HTTP_204_NO_CONTENT)
-async def leave_workspace(
+def leave_workspace(
     workspace_id: int,
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -331,7 +331,7 @@ async def leave_workspace(
 
 
 @router.get("/{workspace_id}/members", response_model=List[WorkspaceMemberResponse])
-async def list_members(
+def list_members(
     workspace_id: int,
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -341,7 +341,7 @@ async def list_members(
 
 
 @router.patch("/{workspace_id}/members/{user_id}", response_model=WorkspaceMemberResponse)
-async def update_member_role(
+def update_member_role(
     workspace_id: int,
     user_id: int,
     request: MemberRoleUpdate,
@@ -350,32 +350,32 @@ async def update_member_role(
 ):
     """Promote a member to admin, or demote them back."""
     viewer = service.require_manager(workspace_id, current_user.id)
-    membership = service.set_member_role(workspace_id, user_id, request.role)
+    membership = service.set_member_role(workspace_id, user_id, request.role, actor=viewer)
     return _member_response(membership, viewer)
 
 
 @router.delete("/{workspace_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def remove_member(
+def remove_member(
     workspace_id: int,
     user_id: int,
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
 ):
     """Remove someone from the workspace. Their shared documents go back to them."""
-    service.require_manager(workspace_id, current_user.id)
+    actor = service.require_manager(workspace_id, current_user.id)
     if user_id == current_user.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Use leave to remove yourself.",
         )
-    service.remove_member(workspace_id, user_id)
+    service.remove_member(workspace_id, user_id, actor=actor)
 
 
 @router.post(
     "/{workspace_id}/members/{user_id}/transfer-ownership",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-async def transfer_ownership(
+def transfer_ownership(
     workspace_id: int,
     user_id: int,
     current_user: User = Depends(get_current_user_required),
@@ -412,19 +412,22 @@ def _upload_into_workspace(
     user: User,
     file: UploadFile,
     title: Optional[str],
+    background_tasks: BackgroundTasks,
 ) -> Document:
-    """Store and process an uploaded file as `user`'s document, shared here.
+    """Store an uploaded file as `user`'s document, shared here, and queue processing.
 
     Membership is checked before any bytes are read. Type, size and content
     checks are the same as for a library upload.
     """
     service.require_member(workspace_id, user.id)
-    document = document_service.upload_document(file=file, user_id=user.id, title=title)
+    document = document_service.upload_document(
+        file=file, user_id=user.id, title=title, background_tasks=background_tasks
+    )
     return service.share_document(workspace_id, document.id, user)
 
 
 @router.get("/{workspace_id}/documents", response_model=List[SharedDocumentResponse])
-async def list_workspace_documents(
+def list_workspace_documents(
     workspace_id: int,
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
@@ -444,6 +447,7 @@ async def list_workspace_documents(
 )
 def upload_workspace_document(
     workspace_id: int,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="The file to upload and share"),
     title: Optional[str] = Form(None, max_length=255),
     current_user: User = Depends(get_current_user_required),
@@ -456,7 +460,7 @@ def upload_workspace_document(
     it does not have to be uploaded to their library first.
     """
     document = _upload_into_workspace(
-        service, document_service, workspace_id, current_user, file, title
+        service, document_service, workspace_id, current_user, file, title, background_tasks
     )
     return _shared_document_response(document, current_user)
 
@@ -465,7 +469,7 @@ def upload_workspace_document(
     "/{workspace_id}/documents/{document_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-async def share_document(
+def share_document(
     workspace_id: int,
     document_id: int,
     current_user: User = Depends(get_current_user_required),
@@ -480,7 +484,7 @@ async def share_document(
     "/{workspace_id}/documents/{document_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-async def unshare_document(
+def unshare_document(
     workspace_id: int,
     document_id: int,
     current_user: User = Depends(get_current_user_required),
@@ -739,6 +743,7 @@ def create_post(
 def upload_file_to_mini_group(
     workspace_id: int,
     post_id: int,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="The file to share in this mini-group"),
     body: Optional[str] = Form(None, max_length=4000, description="Optional message"),
     current_user: User = Depends(get_current_user_required),
@@ -757,7 +762,13 @@ def upload_file_to_mini_group(
         raise HTTPException(status_code=400, detail="Files can only be posted in a mini-group")
 
     document = _upload_into_workspace(
-        service, document_service, workspace_id, current_user, file, title=None
+        service,
+        document_service,
+        workspace_id,
+        current_user,
+        file,
+        title=None,
+        background_tasks=background_tasks,
     )
     caption = (body or "").strip()
     post = WorkspacePost(

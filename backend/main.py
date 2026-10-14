@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.config import settings
-from app.database import Base, engine, get_db
+from app.database import Base, SessionLocal, engine, get_db
 from app.routes import (
     auth_router,
     chat_router,
@@ -28,7 +28,10 @@ from app.routes import (
     telegram_router,
     workspaces_router,
 )
-from app.services.document import validate_document_storage
+from app.services.document import (
+    fail_stale_processing_documents,
+    validate_document_storage,
+)
 from app.services.telegram_bot import reminder_scheduler, telegram_bot
 
 # Application loggers have no handler of their own; without this, INFO records
@@ -85,6 +88,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         # Never attempt to repair a production schema with create_all: it cannot
         # safely represent migrations and can leave a partially upgraded schema.
         run_migrations()
+
+    # Background document processing does not survive a restart; fail what it dropped.
+    with SessionLocal() as db:
+        stale = fail_stale_processing_documents(db)
+    if stale:
+        logger.warning("Marked %d interrupted document(s) as failed", stale)
 
     # Initialize Sentry if configured
     if settings.sentry_dsn and "your-sentry-dsn" not in settings.sentry_dsn:
@@ -200,8 +209,9 @@ cors_kwargs = dict(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-if not settings.is_production:
+if settings.is_development:
     # Dev: allow any localhost port so the Next dev server works on :3000/:3001/etc.
+    # Staging is deployed publicly, so it keeps the explicit list like production.
     cors_kwargs["allow_origin_regex"] = r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
 app.add_middleware(CORSMiddleware, **cors_kwargs)
 
@@ -301,7 +311,8 @@ async def not_found_handler(request: Request, exc):
         status_code=404,
         content={
             "detail": "Resource not found",
-            "path": str(request.url),
+            # Path only: query strings can carry tokens (e.g. reset links).
+            "path": request.url.path,
             "method": request.method,
         },
     )
@@ -314,7 +325,8 @@ async def internal_error_handler(request: Request, exc):
         status_code=500,
         content={
             "detail": "An internal server error occurred",
-            "path": str(request.url),
+            # Path only: query strings can carry tokens (e.g. reset links).
+            "path": request.url.path,
             "method": request.method,
         },
     )
@@ -327,7 +339,8 @@ async def method_not_allowed_handler(request: Request, exc):
         status_code=405,
         content={
             "detail": "Method not allowed",
-            "path": str(request.url),
+            # Path only: query strings can carry tokens (e.g. reset links).
+            "path": request.url.path,
             "method": request.method,
         },
     )

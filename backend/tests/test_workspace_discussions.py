@@ -24,7 +24,13 @@ def hub(db_session, test_user, tmp_path, monkeypatch):
     service = WorkspaceService(db_session)
     # Uploads are written under the test's own directory and use the test session.
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
-    documents = DocumentService(db_session, EmbeddingService(), chunking_service)
+    # Document processing also runs after the response, on the test connection.
+    documents = DocumentService(
+        db_session,
+        EmbeddingService(),
+        chunking_service,
+        session_factory=lambda: Session(bind=db_session.connection()),
+    )
     member = User(email="member@example.com", hashed_password="x", full_name="Student")
     outsider = User(email="outsider@example.com", hashed_password="x")
     db_session.add_all([member, outsider])
@@ -555,11 +561,14 @@ def test_member_uploads_a_file_straight_into_shared_documents(hub, test_user):
     assert uploaded.status_code == 201
     document = uploaded.json()
     assert document["title"] == "Lecture 3" and document["is_mine"] is True
-    assert document["status"] == "completed"
+    # The response is sent before processing; the background job then finishes it.
+    assert document["status"] == "processing"
     assert "email" not in str(document)
 
     # It is the member's own document, and every member can now read it.
     stored = service.db.query(Document).filter_by(id=document["id"]).one()
+    service.db.refresh(stored)
+    assert stored.status.value == "completed"
     assert stored.user_id == member.id and stored.workspace_id == ws.id
     assert get_readable_document(service.db, document["id"], test_user.id) is not None
     assert get_readable_document(service.db, document["id"], outsider.id) is None
@@ -590,7 +599,7 @@ def test_file_posted_in_a_mini_group_is_a_message_and_a_shared_document(hub, tes
     assert post["parent_id"] == group["id"] and post["kind"] == "update"
     assert post["body"] == "My notes" and post["asks_ai"] is False
     assert post["attachment"]["original_filename"] == "notes.txt"
-    assert post["attachment"]["status"] == "completed"
+    assert post["attachment"]["status"] == "processing"
 
     # Without a caption the message is named after the file.
     bare = peer.post(f'{path}/{group["id"]}/files', files={"file": NOTES}).json()

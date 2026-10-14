@@ -58,7 +58,7 @@ class ProfileStatsResponse(BaseModel):
 
 
 @router.get("/stats", response_model=ProfileStatsResponse)
-async def profile_stats(
+def profile_stats(
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
 ):
