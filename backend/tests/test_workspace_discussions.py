@@ -632,3 +632,53 @@ def test_file_posted_in_a_mini_group_is_a_message_and_a_shared_document(hub, tes
     after = client(test_user).get(path, params={"parent_id": group["id"]}).json()
     unshared = next(item for item in after if item["id"] == post["id"])
     assert unshared["attachment"] is None and unshared["body"] == "My notes"
+
+
+def test_members_reply_to_messages_in_the_same_mini_group(hub, test_user, monkeypatch):
+    client, ws, _, member, _, _ = hub
+    prompts = _ai(monkeypatch)
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
+    group = owner.post(path, json={"body": "Algorithms", "kind": "topic"}).json()
+    elsewhere = owner.post(path, json={"body": "Databases", "kind": "topic"}).json()
+    original = owner.post(path, json={"body": "Who has the notes?", "parent_id": group["id"]})
+    original = original.json()
+    foreign = owner.post(path, json={"body": "Other room", "parent_id": elsewhere["id"]}).json()
+
+    peer = client(member)
+    reply = peer.post(
+        path, json={"body": "I do", "parent_id": group["id"], "reply_to_id": original["id"]}
+    )
+    assert reply.status_code == 201
+    reply = reply.json()
+    assert reply["reply_to_id"] == original["id"]
+    assert reply["reply_to_author"] == "Test User"
+    assert reply["reply_to_excerpt"] == "Who has the notes?"
+    listed = owner.get(path, params={"parent_id": group["id"]}).json()
+    assert next(post for post in listed if post["id"] == reply["id"])["reply_to_id"] == original["id"]
+
+    # Only messages in the same mini-group can be quoted.
+    for target in (foreign["id"], group["id"], 999999):
+        status = peer.post(
+            path, json={"body": "x", "parent_id": group["id"], "reply_to_id": target}
+        ).status_code
+        assert status in (400, 404)
+
+    # A reply that asks Ilm AI tells the model which message it answers.
+    peer.post(
+        path,
+        json={"body": "#ilmai is this right?", "parent_id": group["id"], "reply_to_id": reply["id"]},
+    )
+    assert prompts[-1][-1]["content"] == (
+        'Student (replying to Student: "I do"): #ilmai is this right?'
+    )
+
+    # Deleting the quoted message keeps the reply, without its quote.
+    owner = client(test_user)
+    assert owner.delete(f'{path}/{original["id"]}').status_code == 204
+    kept = next(
+        post
+        for post in owner.get(path, params={"parent_id": group["id"]}).json()
+        if post["id"] == reply["id"]
+    )
+    assert kept["reply_to_id"] is None and kept["reply_to_excerpt"] is None
