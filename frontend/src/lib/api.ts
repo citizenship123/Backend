@@ -78,7 +78,7 @@ export interface WorkspacePost {
   can_manage: boolean;
   /** True when this message was sent to Ilm AI. */
   asks_ai: boolean;
-  /** Set on an AI reply: the message it answers, with enough to quote it. */
+  /** The message this one replies to (or, on an AI reply, the question it answers), with enough to quote it. */
   reply_to_id: number | null;
   reply_to_author: string | null;
   reply_to_excerpt: string | null;
@@ -989,7 +989,13 @@ class ApiClient {
 
   async createWorkspacePost(
     workspaceId: number,
-    data: { body: string; kind: PostKind; parent_id?: number; ask_ai?: boolean }
+    data: {
+      body: string;
+      kind: PostKind;
+      parent_id?: number;
+      reply_to_id?: number;
+      ask_ai?: boolean;
+    }
   ): Promise<WorkspacePost> {
     return this.request(`/workspaces/${workspaceId}/posts`, { method: 'POST', body: JSON.stringify(data) });
   }
@@ -999,11 +1005,13 @@ class ApiClient {
     workspaceId: number,
     miniGroupId: number,
     file: File,
-    body?: string
+    body?: string,
+    replyToId?: number
   ): Promise<WorkspacePost> {
     const formData = new FormData();
     formData.append('file', file);
     if (body) formData.append('body', body);
+    if (replyToId !== undefined) formData.append('reply_to_id', String(replyToId));
     const payload = await this.postForm(
       `/workspaces/${workspaceId}/posts/${miniGroupId}/files`,
       formData

@@ -164,6 +164,8 @@ class WorkspacePost(Base):
     - An AI reply (kind "ai" or "ai_error") sits beside the message it answers
       and points at it through `reply_to_id`, so every answer belongs to
       exactly one question however many people ask at once.
+    - A member's message can also reply to another message in the same
+      mini-group through `reply_to_id`; it is quoted above the reply.
     - A message can carry one file through `document_id`. The file is an
       ordinary document shared into the workspace, so the usual access rule
       decides who may open it.

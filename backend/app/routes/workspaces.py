@@ -692,6 +692,7 @@ def create_post(
             raise HTTPException(status_code=400, detail="Mini-groups cannot be nested")
         if parent.parent_id is not None or parent.kind != "topic":
             raise HTTPException(status_code=400, detail="Send messages inside a mini-group")
+    _check_reply_target(service, workspace_id, request.parent_id, request.reply_to_id)
 
     asks_ai = not creates_mini_group and (
         request.ask_ai or ILMAI_MENTION.search(request.body) is not None
@@ -722,6 +723,7 @@ def create_post(
         body=request.body,
         kind=request.kind,
         parent_id=request.parent_id,
+        reply_to_id=request.reply_to_id,
         asks_ai=asks_ai,
     )
     service.db.add(post)
@@ -735,6 +737,22 @@ def create_post(
     return response
 
 
+def _check_reply_target(
+    service: WorkspaceService,
+    workspace_id: int,
+    parent_id: Optional[int],
+    reply_to_id: Optional[int],
+) -> None:
+    """A reply must quote a message from the same mini-group."""
+    if reply_to_id is None:
+        return
+    target = _get_post(service, workspace_id, reply_to_id)
+    if parent_id is None or target.parent_id != parent_id:
+        raise HTTPException(
+            status_code=400, detail="You can only reply to a message in this mini-group"
+        )
+
+
 @router.post(
     "/{workspace_id}/posts/{post_id}/files",
     response_model=WorkspacePostResponse,
@@ -746,6 +764,7 @@ def upload_file_to_mini_group(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="The file to share in this mini-group"),
     body: Optional[str] = Form(None, max_length=4000, description="Optional message"),
+    reply_to_id: Optional[int] = Form(None, gt=0, description="The message this replies to"),
     current_user: User = Depends(get_current_user_required),
     service: WorkspaceService = Depends(_service),
     document_service: DocumentService = Depends(get_document_service),
@@ -760,6 +779,7 @@ def upload_file_to_mini_group(
     mini_group = _get_post(service, workspace_id, post_id)
     if mini_group.parent_id is not None or mini_group.kind != "topic":
         raise HTTPException(status_code=400, detail="Files can only be posted in a mini-group")
+    _check_reply_target(service, workspace_id, mini_group.id, reply_to_id)
 
     document = _upload_into_workspace(
         service,
@@ -776,6 +796,7 @@ def upload_file_to_mini_group(
         author_id=current_user.id,
         parent_id=mini_group.id,
         document_id=document.id,
+        reply_to_id=reply_to_id,
         kind="update",
         body=caption or document.title or document.original_filename,
     )
@@ -857,7 +878,13 @@ def _build_ai_messages(db: Session, question: WorkspacePost) -> List[dict]:
             messages.append(
                 {"role": "user", "content": f"{_author_name(earlier)}: {earlier.body[:4000]}"}
             )
-    messages.append({"role": "user", "content": f"{asker}: {question.body}"})
+    quoted = question.reply_to if question.reply_to_id is not None else None
+    replying = (
+        f" (replying to {_author_name(quoted)}: \"{quoted.body[:REPLY_EXCERPT_LENGTH]}\")"
+        if quoted is not None
+        else ""
+    )
+    messages.append({"role": "user", "content": f"{asker}{replying}: {question.body}"})
     return messages
 
 
@@ -964,7 +991,12 @@ def delete_post(
     # A mini-group takes its messages with it; a question takes its AI answer.
     service.db.query(WorkspacePost).filter(
         WorkspacePost.workspace_id == workspace_id,
-        (WorkspacePost.parent_id == post.id) | (WorkspacePost.reply_to_id == post.id),
+        (WorkspacePost.parent_id == post.id)
+        | ((WorkspacePost.reply_to_id == post.id) & WorkspacePost.kind.in_(AI_KINDS)),
     ).delete(synchronize_session=False)
+    # Members' replies stay; they just lose the quote.
+    service.db.query(WorkspacePost).filter(WorkspacePost.reply_to_id == post.id).update(
+        {WorkspacePost.reply_to_id: None}, synchronize_session=False
+    )
     service.db.delete(post)
     service.db.commit()

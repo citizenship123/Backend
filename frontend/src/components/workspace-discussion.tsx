@@ -6,9 +6,11 @@ import {
   FileText,
   Paperclip,
   RefreshCw,
+  Reply,
   Send,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { api, WorkspacePost } from '@/lib/api';
 import { useI18n } from '@/components/i18n-provider';
@@ -22,6 +24,9 @@ import {
 
 const PAGE_SIZE = 20;
 const ILMAI_MENTION = /(?<![\w#])#ilmai\b/i;
+const REPLY_EXCERPT_LENGTH = 160;
+
+const isFromAi = (post: WorkspacePost) => post.kind === 'ai' || post.kind === 'ai_error';
 
 /** The messages of one mini-group, with the composer underneath. */
 export function WorkspaceDiscussion({
@@ -47,6 +52,8 @@ function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId
   const [uploadingFile, setUploadingFile] = useState(false);
   const [error, setError] = useState('');
   const [hasMore, setHasMore] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<WorkspacePost | null>(null);
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
   const feed = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -57,7 +64,9 @@ function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId
   const firstLoad = useRef(true);
   const revision = useRef(0);
   // Which messages Ilm AI has answered, so unanswered questions can show progress.
-  const answeredIds = new Set(posts.map((post) => post.reply_to_id));
+  const answeredIds = new Set(
+    posts.filter(isFromAi).map((post) => post.reply_to_id),
+  );
   const waitingForAi = posts.some(
     (post) => aiAnswerState(post, answeredIds.has(post.id)) === 'waiting',
   );
@@ -142,6 +151,7 @@ function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId
         body: body.trim(),
         kind: 'update',
         parent_id: parentId,
+        reply_to_id: replyingTo?.id,
       });
       if (!mounted.current) return;
       stickToBottom.current = true;
@@ -150,6 +160,7 @@ function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId
         ...items.filter((item) => item.id !== post.id),
       ]);
       setBody('');
+      setReplyingTo(null);
     });
   }
 
@@ -165,11 +176,13 @@ function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId
         parentId,
         file,
         body.trim() || undefined,
+        replyingTo?.id,
       );
       if (!mounted.current) return;
       stickToBottom.current = true;
       setPosts((items) => [post, ...items.filter((item) => item.id !== post.id)]);
       setBody('');
+      setReplyingTo(null);
     }).finally(() => {
       if (mounted.current) setUploadingFile(false);
     });
@@ -186,14 +199,35 @@ function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId
     }
   }
 
+  function startReply(post: WorkspacePost) {
+    setReplyingTo(post);
+    requestAnimationFrame(() => composer.current?.focus());
+  }
+
+  // Scroll to the quoted message, if it is loaded, and flash it.
+  function showOriginal(postId: number) {
+    const target = feed.current?.querySelector<HTMLElement>(`[data-post-id="${postId}"]`);
+    if (!target) return;
+    stickToBottom.current = false;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedId(postId);
+    window.setTimeout(() => {
+      if (mounted.current)
+        setHighlightedId((current) => (current === postId ? null : current));
+    }, 1600);
+  }
+
   const chronological = [...posts].reverse();
   const message = (post: WorkspacePost) => {
-    const fromAi = post.kind === 'ai' || post.kind === 'ai_error';
+    const fromAi = isFromAi(post);
     const aiState = aiAnswerState(post, answeredIds.has(post.id));
     return (
     <article
       key={post.id}
-      className={`chat-message ${post.kind === 'ai_error' ? 'message-failed' : ''}`}
+      data-post-id={post.id}
+      className={`chat-message ${post.kind === 'ai_error' ? 'message-failed' : ''} ${
+        highlightedId === post.id ? 'message-highlighted' : ''
+      }`}
     >
       <span className={`chat-avatar ${fromAi ? 'bot-avatar' : ''}`}>
         {fromAi ? 'IL' : post.author_name[0]?.toUpperCase()}
@@ -209,14 +243,23 @@ function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId
             })}
           </time>
         </div>
-        {fromAi && post.reply_to_author && (
-          <p className="reply-quote">
+        {post.reply_to_id && post.reply_to_author && (
+          <button
+            type="button"
+            className="reply-quote"
+            title={t('discussion.showOriginal')}
+            onClick={() => showOriginal(post.reply_to_id!)}
+          >
             <CornerDownRight size={13} aria-hidden="true" />
             <span>
-              <strong>{t('community.aiReplyingTo', { name: post.reply_to_author })}</strong>
+              <strong>
+                {t(fromAi ? 'community.aiReplyingTo' : 'discussion.replyingTo', {
+                  name: post.reply_to_author,
+                })}
+              </strong>
               {post.reply_to_excerpt ? ` · ${post.reply_to_excerpt}` : ''}
             </span>
-          </p>
+          </button>
         )}
         <p className="message-text">
           {post.kind === 'ai_error'
@@ -245,27 +288,56 @@ function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId
           </p>
         )}
         {aiState === 'missing' && <p className="ai-pending">{t('discussion.aiNoAnswer')}</p>}
-        {post.can_manage && (
+        {(post.kind !== 'ai_error' || post.can_manage) && (
           <div className="message-actions">
-            <button
-              disabled={busy}
-              title={t('discussion.delete')}
-              aria-label={`${t('discussion.delete')}: ${post.author_name}`}
-              onClick={() => {
-                if (!window.confirm(t('discussion.deleteConfirm'))) return;
-                void run(async () => {
-                  await api.deleteWorkspacePost(workspaceId, post.id);
-                  if (mounted.current) {
-                    // Deleting a question also removes Ilm AI's answer to it.
-                    setPosts((items) =>
-                      items.filter((item) => item.id !== post.id && item.reply_to_id !== post.id),
-                    );
-                  }
-                });
-              }}
-            >
-              <Trash2 size={13} />
-            </button>
+            {post.kind !== 'ai_error' && (
+              <button
+                disabled={busy}
+                title={t('discussion.replyTo')}
+                aria-label={`${t('discussion.replyTo')}: ${post.author_name}`}
+                onClick={() => startReply(post)}
+              >
+                <Reply size={13} />
+              </button>
+            )}
+            {post.can_manage && (
+              <button
+                disabled={busy}
+                title={t('discussion.delete')}
+                aria-label={`${t('discussion.delete')}: ${post.author_name}`}
+                onClick={() => {
+                  if (!window.confirm(t('discussion.deleteConfirm'))) return;
+                  void run(async () => {
+                    await api.deleteWorkspacePost(workspaceId, post.id);
+                    if (mounted.current) {
+                      // Deleting a question also removes Ilm AI's answer to it;
+                      // members' replies stay, without the quote.
+                      setPosts((items) =>
+                        items
+                          .filter(
+                            (item) =>
+                              item.id !== post.id &&
+                              !(isFromAi(item) && item.reply_to_id === post.id),
+                          )
+                          .map((item) =>
+                            item.reply_to_id === post.id
+                              ? {
+                                  ...item,
+                                  reply_to_id: null,
+                                  reply_to_author: null,
+                                  reply_to_excerpt: null,
+                                }
+                              : item,
+                          ),
+                      );
+                      setReplyingTo((current) => (current?.id === post.id ? null : current));
+                    }
+                  });
+                }}
+              >
+                <Trash2 size={13} />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -382,6 +454,26 @@ function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId
           <Sparkles size={15} />
           {t('wsd.askAI')}
         </button>
+        {replyingTo && (
+          <div className="composer-reply">
+            <CornerDownRight size={14} aria-hidden="true" />
+            <span>
+              <strong>{t('discussion.replyingTo', { name: replyingTo.author_name })}</strong>
+              {` · ${replyingTo.body.slice(0, REPLY_EXCERPT_LENGTH)}`}
+            </span>
+            <button
+              type="button"
+              title={t('discussion.cancelReply')}
+              aria-label={t('discussion.cancelReply')}
+              onClick={() => {
+                setReplyingTo(null);
+                composer.current?.focus();
+              }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
         <form className="chat-composer" onSubmit={submit}>
           <input
             ref={fileInput}
@@ -407,6 +499,11 @@ function ChatTimeline({ workspaceId, parentId }: { workspaceId: number; parentId
             value={body}
             onChange={(event) => setBody(event.target.value)}
             onKeyDown={(event) => {
+              if (event.key === 'Escape' && replyingTo) {
+                event.preventDefault();
+                setReplyingTo(null);
+                return;
+              }
               if (
                 event.key === 'Enter' &&
                 !event.shiftKey &&
