@@ -4,7 +4,7 @@
 const FALLBACK_API =
   typeof window !== 'undefined' &&
   !/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
-    ? 'https://ilm-ai-api.onrender.com/api/v1'
+    ? '/api/v1'
     : 'http://localhost:8000/api/v1';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || FALLBACK_API;
