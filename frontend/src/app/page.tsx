@@ -1,29 +1,37 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, GraduationCap, Sparkles, Users } from 'lucide-react';
-import { HeroVisual } from '@/components/hero-visual';
+import { ArrowRight, Check, FileText, MessageSquareText } from 'lucide-react';
 import { useI18n } from '@/components/i18n-provider';
 import { LanguageToggle } from '@/components/language-toggle';
-import { AppLogo } from '@/components/logo';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { api } from '@/lib/api';
+import styles from './landing.module.css';
 
-const FEATURES = [
-  { id: 'groups', Icon: Users },
-  { id: 'ai', Icon: Sparkles },
-  { id: 'study', Icon: GraduationCap },
+const DEMO_MODES = ['answer', 'quiz', 'plan', 'group'] as const;
+type DemoMode = (typeof DEMO_MODES)[number];
+
+const PROCESS_STEPS = ['upload', 'ask', 'verify', 'repeat'] as const;
+
+const TOOL_TILES = [
+  { id: 'citations', size: 'wide' },
+  { id: 'quiz', size: 'small' },
+  { id: 'gaps', size: 'small' },
+  { id: 'plan', size: 'tall' },
+  { id: 'group', size: 'wide' },
+  { id: 'telegram', size: 'small' },
 ] as const;
 
-/** Public front page: what Ilm AI is, with the way in. */
+/** Public product page. Signed-in visitors still go directly to their dashboard. */
 export default function LandingPage() {
   const router = useRouter();
   const { t } = useI18n();
+  const [activeMode, setActiveMode] = useState<DemoMode>('answer');
 
   useEffect(() => {
-    // Someone already signed in on this tab goes straight to their dashboard.
     if (api.getToken()) {
       router.replace('/dashboard');
       return;
@@ -32,81 +40,161 @@ export default function LandingPage() {
   }, [router]);
 
   return (
-    <main className="min-h-dvh bg-background text-foreground">
-      <div className="mx-auto flex w-full max-w-6xl flex-col px-5 py-5 sm:px-8 sm:py-7">
-        <header className="flex items-center justify-between gap-3">
-          <Link href="/" className="flex items-center gap-2.5">
-            <AppLogo size={40} />
-            <span className="text-lg font-bold tracking-[-0.035em]">
-              Ilm <span className="text-primary">AI</span>
-            </span>
-          </Link>
-          <div className="flex items-center gap-2">
-            <LanguageToggle />
-            <ThemeToggle />
-            <Link
-              href="/login"
-              className="inline-flex h-9 items-center rounded-md border border-border bg-background px-3 text-sm font-semibold transition hover:bg-accent"
-            >
-              {t('auth.login.submit')}
-            </Link>
-          </div>
-        </header>
+    <main className={styles.page}>
+      <header className={styles.nav}>
+        <Link href="/" className={styles.wordmark} aria-label="Ilm AI">
+          <Image src="/logo.webp" alt="" width={42} height={42} priority />
+          <span>Ilm AI</span>
+        </Link>
 
-        <section className="grid items-center gap-8 py-10 lg:grid-cols-[minmax(0,1fr)_600px] lg:py-16">
-          <div>
-            <h1 className="text-4xl font-semibold leading-tight tracking-[-0.035em] sm:text-5xl">
-              {t('auth.register.storyTitle')}
-            </h1>
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-              {t('auth.register.storyCopy')}
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link
-                href="/register"
-                className="inline-flex h-12 items-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
-              >
-                {t('auth.register.submit')}
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-              <Link
-                href="/login"
-                className="inline-flex h-12 items-center rounded-xl border border-border bg-card px-6 text-sm font-semibold transition hover:bg-accent"
-              >
-                {t('auth.login.submit')}
-              </Link>
+        <nav className={styles.navLinks} aria-label={t('landing.nav.label')}>
+          <a href="#how">{t('landing.nav.how')}</a>
+          <a href="#tools">{t('landing.nav.tools')}</a>
+          <Link href="/login">{t('auth.login.submit')}</Link>
+        </nav>
+
+        <div className={styles.navActions}>
+          <LanguageToggle />
+          <ThemeToggle />
+          <Link href="/register" className={styles.navCta}>
+            {t('auth.register.submit')}
+          </Link>
+        </div>
+      </header>
+
+      <section className={styles.hero} aria-labelledby="landing-title">
+        <div className={styles.heroCopy}>
+          <h1 id="landing-title" className={styles.heroTitle}>
+            <span>{t('landing.hero.line1')}</span>
+            <span>{t('landing.hero.line2')}</span>
+          </h1>
+          <p>{t('landing.hero.copy')}</p>
+          <Link href="/register" className={styles.primaryButton}>
+            {t('auth.register.submit')}
+            <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
+
+        <div className={styles.heroStage} aria-label={t('landing.demo.label')}>
+          <div className={styles.answerPanel} data-ui>
+            <div className={styles.documentRow}>
+              <span className={styles.documentIcon}><FileText aria-hidden="true" /></span>
+              <div>
+                <strong>{t('landing.demo.document')}</strong>
+                <span>{t('landing.demo.ready')}</span>
+              </div>
+              <span className={styles.readyMark}><Check aria-hidden="true" /></span>
+            </div>
+            <div className={styles.questionBubble}>{t('landing.demo.question')}</div>
+            <div className={styles.answerBlock}>
+              <span className={styles.answerName}>Ilm AI</span>
+              <p>{t('landing.demo.answer')}</p>
+              <button type="button" className={styles.sourceButton}>
+                {t('landing.demo.source')}
+              </button>
             </div>
           </div>
-          <div className="hidden lg:block">
-            <HeroVisual />
-          </div>
-        </section>
+        </div>
+      </section>
 
-        <section className="pb-12" aria-labelledby="features-heading">
-          <h2 id="features-heading" className="text-2xl font-semibold tracking-tight">
-            {t('landing.featuresTitle')}
-          </h2>
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
-            {FEATURES.map(({ id, Icon }) => (
-              <article key={id} className="rounded-2xl border bg-card p-6 shadow-sm">
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <h3 className="mt-4 text-lg font-semibold">{t(`landing.feature.${id}.title`)}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                  {t(`landing.feature.${id}.copy`)}
-                </p>
-              </article>
+      <section className={`${styles.modeSection} ${styles[`mode_${activeMode}`]}`} aria-labelledby="mode-title">
+        <div className={styles.modeIntro}>
+          <h2 id="mode-title">{t('landing.mode.title')}</h2>
+          <p>{t('landing.mode.copy')}</p>
+        </div>
+
+        <div className={styles.modeControl} data-ui>
+          <div className={styles.modeTabs} role="tablist" aria-label={t('landing.mode.tabs')}>
+            {DEMO_MODES.map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                role="tab"
+                aria-selected={activeMode === mode}
+                aria-controls="mode-preview"
+                onClick={() => setActiveMode(mode)}
+              >
+                {t(`landing.mode.${mode}`)}
+              </button>
             ))}
           </div>
-        </section>
 
-        <footer className="border-t py-6 text-center text-xs text-muted-foreground">
-          <Link href="/privacy" className="hover:underline">
-            {t('auth.privacy')}
+          <div id="mode-preview" className={styles.modePreview} role="tabpanel" aria-live="polite">
+            <span>{t(`landing.mode.${activeMode}`)}</span>
+            <strong>{t(`landing.mode.${activeMode}.title`)}</strong>
+            <p>{t(`landing.mode.${activeMode}.copy`)}</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="how" className={styles.processSection} aria-labelledby="process-title">
+        <h2 id="process-title">{t('landing.process.title')}</h2>
+        <div className={styles.processBar} data-ui>
+          {PROCESS_STEPS.map((step) => (
+            <article key={step}>
+              <strong>{t(`landing.process.${step}.title`)}</strong>
+              <p>{t(`landing.process.${step}.copy`)}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section id="tools" className={styles.toolsSection} aria-labelledby="tools-title">
+        <div className={styles.toolsBoard}>
+          <div className={styles.toolsHeading}>
+            <h2 id="tools-title">{t('landing.tools.title')}</h2>
+          </div>
+          {TOOL_TILES.map(({ id, size }) => (
+            <article key={id} className={`${styles.toolTile} ${styles[`tool_${id}`]} ${styles[`tile_${size}`]}`} data-ui>
+              <div className={styles.toolVisual} aria-hidden="true">
+                {id === 'citations' && <><span>312</span><i>{t('landing.demo.source')}</i></>}
+                {id === 'quiz' && <><b>A</b><b className={styles.selectedChoice}>B</b><b>C</b></>}
+                {id === 'gaps' && <><span>62%</span><i /></>}
+                {id === 'plan' && <><span /><span /><span /></>}
+                {id === 'group' && <><MessageSquareText /><b>#ilmai</b></>}
+                {id === 'telegram' && <><span>08:30</span><i>{t('landing.tool.telegram.ping')}</i></>}
+              </div>
+              <div className={styles.toolCaption}>
+                <h3>{t(`landing.tool.${id}.title`)}</h3>
+                <p>{t(`landing.tool.${id}.copy`)}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className={styles.ctaSection} aria-labelledby="cta-title">
+        <div className={styles.ctaMotif} aria-hidden="true">
+          <span /><span />
+          <b>ILM AI</b>
+        </div>
+        <div className={styles.ctaCopy}>
+          <h2 id="cta-title">{t('landing.cta.title')}</h2>
+          <p>{t('landing.cta.copy')}</p>
+          <strong>{t('landing.cta.fact')}</strong>
+          <Link href="/register" className={styles.primaryButton}>
+            {t('auth.register.submit')}
+            <ArrowRight aria-hidden="true" />
           </Link>
-        </footer>
-      </div>
+        </div>
+      </section>
+
+      <footer className={styles.footer}>
+        <div className={styles.footerMark} aria-hidden="true">
+          <span>I</span><span>L</span><span>M</span><span>AI</span>
+        </div>
+        <div className={styles.footerBottom}>
+          <div>
+            <strong>Ilm AI</strong>
+            <p>{t('landing.footer.copy')}</p>
+          </div>
+          <div className={styles.footerLinks}>
+            <Link href="/login">{t('auth.login.submit')}</Link>
+            <Link href="/register">{t('auth.register.submit')}</Link>
+            <Link href="/privacy">{t('auth.privacy')}</Link>
+          </div>
+        </div>
+      </footer>
     </main>
   );
 }
