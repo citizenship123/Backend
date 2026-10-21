@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import "@fontsource-variable/inter/wght.css";
+import "@fontsource/bodoni-moda/500.css";
+import "@fontsource-variable/jost/wght.css";
 import "./globals.css";
 import { ThemeScript } from "@/components/theme-script";
 import { I18nProvider } from "@/components/i18n-provider";
 
 export const metadata: Metadata = {
-  title: "Ilm AI — Student & Research Community",
-  description: "Find study groups, connect with project collaborators, share research and course materials, and learn together with Ilm AI.",
+  title: "Ilm AI — Turn one source into understanding",
+  description: "Upload learning material and turn it into cited answers, focused quizzes, study plans, and shared group discussions.",
 };
 
 export default async function RootLayout({
