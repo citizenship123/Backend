@@ -1,0 +1,213 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-21T04:48:25Z",
+  "title": "Design System: Ilm AI",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Learning Paper",
+        "canonical": "#eef4ff",
+        "tonalRamp": ["oklch(15% 0.025 255)", "oklch(27% 0.025 255)", "oklch(39% 0.025 255)", "oklch(51% 0.025 255)", "oklch(63% 0.025 255)", "oklch(75% 0.025 255)", "oklch(87% 0.025 255)", "oklch(95% 0.025 255)"]
+      },
+      "paper-deep": {
+        "role": "neutral",
+        "displayName": "Deep Learning Paper",
+        "canonical": "#dfe9fb",
+        "tonalRamp": ["oklch(15% 0.035 255)", "oklch(27% 0.035 255)", "oklch(39% 0.035 255)", "oklch(51% 0.035 255)", "oklch(63% 0.035 255)", "oklch(75% 0.035 255)", "oklch(87% 0.035 255)", "oklch(95% 0.035 255)"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Academic Ink",
+        "canonical": "#071a4a",
+        "tonalRamp": ["oklch(15% 0.09 260)", "oklch(27% 0.09 260)", "oklch(39% 0.09 260)", "oklch(51% 0.09 260)", "oklch(63% 0.09 260)", "oklch(75% 0.09 260)", "oklch(87% 0.09 260)", "oklch(95% 0.09 260)"]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Academic Ink",
+        "canonical": "#44577f",
+        "tonalRamp": ["oklch(15% 0.055 260)", "oklch(27% 0.055 260)", "oklch(39% 0.055 260)", "oklch(51% 0.055 260)", "oklch(63% 0.055 260)", "oklch(75% 0.055 260)", "oklch(87% 0.055 260)", "oklch(95% 0.055 260)"]
+      },
+      "source": {
+        "role": "primary",
+        "displayName": "Source Cyan",
+        "canonical": "#2de4f3",
+        "tonalRamp": ["oklch(15% 0.11 200)", "oklch(27% 0.11 200)", "oklch(39% 0.11 200)", "oklch(51% 0.11 200)", "oklch(63% 0.11 200)", "oklch(75% 0.11 200)", "oklch(87% 0.11 200)", "oklch(95% 0.11 200)"]
+      },
+      "source-strong": {
+        "role": "primary",
+        "displayName": "Strong Source Cyan",
+        "canonical": "#06bdd7",
+        "tonalRamp": ["oklch(15% 0.13 210)", "oklch(27% 0.13 210)", "oklch(39% 0.13 210)", "oklch(51% 0.13 210)", "oklch(63% 0.13 210)", "oklch(75% 0.13 210)", "oklch(87% 0.13 210)", "oklch(95% 0.13 210)"]
+      },
+      "signal": {
+        "role": "primary",
+        "displayName": "Electric Signal",
+        "canonical": "#1d5fd1",
+        "tonalRamp": ["oklch(15% 0.17 260)", "oklch(27% 0.17 260)", "oklch(39% 0.17 260)", "oklch(51% 0.17 260)", "oklch(63% 0.17 260)", "oklch(75% 0.17 260)", "oklch(87% 0.17 260)", "oklch(95% 0.17 260)"]
+      },
+      "night": {
+        "role": "secondary",
+        "displayName": "Deep Study Night",
+        "canonical": "#02072d",
+        "tonalRamp": ["oklch(15% 0.08 270)", "oklch(27% 0.08 270)", "oklch(39% 0.08 270)", "oklch(51% 0.08 270)", "oklch(63% 0.08 270)", "oklch(75% 0.08 270)", "oklch(87% 0.08 270)", "oklch(95% 0.08 270)"]
+      },
+      "night-soft": {
+        "role": "secondary",
+        "displayName": "Soft Study Night",
+        "canonical": "#0a1a55",
+        "tonalRamp": ["oklch(15% 0.1 267)", "oklch(27% 0.1 267)", "oklch(39% 0.1 267)", "oklch(51% 0.1 267)", "oklch(63% 0.1 267)", "oklch(75% 0.1 267)", "oklch(87% 0.1 267)", "oklch(95% 0.1 267)"]
+      },
+      "chalk": {
+        "role": "neutral",
+        "displayName": "Chalk White",
+        "canonical": "#f5f7ff",
+        "tonalRamp": ["oklch(15% 0.012 260)", "oklch(27% 0.012 260)", "oklch(39% 0.012 260)", "oklch(51% 0.012 260)", "oklch(63% 0.012 260)", "oklch(75% 0.012 260)", "oklch(87% 0.012 260)", "oklch(95% 0.012 260)"]
+      },
+      "white": {
+        "role": "neutral",
+        "displayName": "Pure Action White",
+        "canonical": "#ffffff",
+        "tonalRamp": ["oklch(15% 0 0)", "oklch(27% 0 0)", "oklch(39% 0 0)", "oklch(51% 0 0)", "oklch(63% 0 0)", "oklch(75% 0 0)", "oklch(87% 0 0)", "oklch(95% 0 0)"]
+      },
+      "dark-paper": {
+        "role": "neutral",
+        "displayName": "Dark Learning Paper",
+        "canonical": "#07113c",
+        "tonalRamp": ["oklch(15% 0.075 265)", "oklch(27% 0.075 265)", "oklch(39% 0.075 265)", "oklch(51% 0.075 265)", "oklch(63% 0.075 265)", "oklch(75% 0.075 265)", "oklch(87% 0.075 265)", "oklch(95% 0.075 265)"]
+      },
+      "dark-paper-deep": {
+        "role": "neutral",
+        "displayName": "Deep Dark Learning Paper",
+        "canonical": "#0c1c50",
+        "tonalRamp": ["oklch(15% 0.09 263)", "oklch(27% 0.09 263)", "oklch(39% 0.09 263)", "oklch(51% 0.09 263)", "oklch(63% 0.09 263)", "oklch(75% 0.09 263)", "oklch(87% 0.09 263)", "oklch(95% 0.09 263)"]
+      },
+      "dark-ink": {
+        "role": "neutral",
+        "displayName": "Dark Academic Ink",
+        "canonical": "#f3f7ff",
+        "tonalRamp": ["oklch(15% 0.014 250)", "oklch(27% 0.014 250)", "oklch(39% 0.014 250)", "oklch(51% 0.014 250)", "oklch(63% 0.014 250)", "oklch(75% 0.014 250)", "oklch(87% 0.014 250)", "oklch(95% 0.014 250)"]
+      },
+      "dark-ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Dark Academic Ink",
+        "canonical": "#b8c8ef",
+        "tonalRamp": ["oklch(15% 0.04 255)", "oklch(27% 0.04 255)", "oklch(39% 0.04 255)", "oklch(51% 0.04 255)", "oklch(63% 0.04 255)", "oklch(75% 0.04 255)", "oklch(87% 0.04 255)", "oklch(95% 0.04 255)"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Hero Display", "purpose": "Two-line hero statement only." },
+      "headline": { "displayName": "Section Headline", "purpose": "Oversized section statements and tool readouts." },
+      "title": { "displayName": "Output Title", "purpose": "Learning outputs and supporting feature statements." },
+      "body": { "displayName": "Explanatory Body", "purpose": "Compact supporting copy beside product proof." },
+      "label": { "displayName": "Interface Label", "purpose": "Metadata, mode names, authors, and statuses." },
+      "source-document": { "displayName": "Source Document", "purpose": "Editorial type used only inside source simulation." }
+    },
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.23, 1, 0.32, 1)", "purpose": "Primary easing for reveals, state changes, lifts, and active rails." },
+      { "name": "line-reveal", "value": "900ms cubic-bezier(0.23, 1, 0.32, 1)", "purpose": "Hero lines enter from below their clipping masks." },
+      { "name": "state-change", "value": "260ms cubic-bezier(0.23, 1, 0.32, 1)", "purpose": "Learning outputs and tool readouts fade upward after a mode change." },
+      { "name": "source-connection", "value": "520ms cubic-bezier(0.23, 1, 0.32, 1)", "purpose": "Draws the evidence path between a highlighted source and its output." },
+      { "name": "reduced-motion", "value": "1ms", "purpose": "Collapses landing transitions and animations when reduced motion is requested." }
+    ],
+    "breakpoints": [
+      { "name": "stack", "value": "980px" },
+      { "name": "mobile", "value": "700px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Square electric-blue action with a directional arrow and restrained hover lift.",
+      "html": "<a class=\"ds-btn-primary\" href=\"#\">CREATE ACCOUNT <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></a>",
+      "css": ".ds-btn-primary { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 18px; padding: 0 20px; background: #1d5fd1; color: #fff; font-family: 'Jost Variable', Jost, sans-serif; font-size: 15px; font-weight: 650; text-decoration: none; transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 180ms ease; } .ds-btn-primary svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .ds-btn-primary:hover { transform: translateY(-3px); } .ds-btn-primary:focus-visible { outline: 3px solid #1d5fd1; outline-offset: 4px; } .ds-btn-primary:active { transform: translateY(0); }"
+    },
+    {
+      "name": "Night CTA",
+      "kind": "button",
+      "refersTo": "button-night",
+      "description": "High-contrast final action used on the cyan conversion field.",
+      "html": "<a class=\"ds-btn-night\" href=\"#\">START LEARNING <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></a>",
+      "css": ".ds-btn-night { min-height: 58px; display: inline-flex; align-items: center; justify-content: center; gap: 18px; padding: 0 28px; background: #02072d; color: #f5f7ff; font-family: 'Jost Variable', Jost, sans-serif; font-size: 15px; font-weight: 650; text-decoration: none; transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1); } .ds-btn-night svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .ds-btn-night:hover { transform: translateY(-3px); } .ds-btn-night:focus-visible { outline: 3px solid #1d5fd1; outline-offset: 4px; } .ds-btn-night:active { transform: translateY(0); }"
+    },
+    {
+      "name": "Landing Navigation",
+      "kind": "nav",
+      "description": "Minimal three-part header that keeps identity, orientation, and account creation visible.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Primary\"><a class=\"ds-nav-wordmark\" href=\"#\"><span aria-hidden=\"true\">◇</span> Ilm AI</a><div class=\"ds-nav-links\"><a href=\"#how\">HOW IT WORKS</a><a href=\"#tools\">TOOLS</a><a href=\"#login\">LOG IN</a></div><a class=\"ds-nav-action\" href=\"#register\">CREATE ACCOUNT</a></nav>",
+      "css": ".ds-nav { min-height: 82px; padding: 16px clamp(18px, 3.1vw, 52px); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; background: #eef4ff; color: #071a4a; font-family: 'Jost Variable', Jost, sans-serif; } .ds-nav a { color: inherit; text-decoration: none; } .ds-nav-wordmark { width: max-content; display: inline-flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 500; letter-spacing: -0.03em; } .ds-nav-wordmark span { color: #06bdd7; } .ds-nav-links { display: flex; gap: clamp(18px, 2.5vw, 40px); } .ds-nav-links a { font-size: 14px; font-weight: 500; text-underline-offset: 5px; } .ds-nav-links a:hover { text-decoration: underline; } .ds-nav-action { justify-self: end; min-height: 42px; display: inline-flex; align-items: center; padding: 0 18px; background: #1d5fd1; color: #fff !important; font-size: 13px; font-weight: 650; } .ds-nav a:focus-visible { outline: 3px solid #1d5fd1; outline-offset: 4px; }"
+    },
+    {
+      "name": "Living Source Mode Dock",
+      "kind": "custom",
+      "refersTo": "mode-tab-active",
+      "description": "Four square modes that reorganize one source into different learning outputs.",
+      "html": "<div class=\"ds-mode-dock\" role=\"tablist\" aria-label=\"Learning mode\"><button role=\"tab\" aria-selected=\"true\">ANSWER</button><button role=\"tab\" aria-selected=\"false\">QUIZ</button><button role=\"tab\" aria-selected=\"false\">PLAN</button><button role=\"tab\" aria-selected=\"false\">GROUP</button></div>",
+      "css": ".ds-mode-dock { width: 126px; display: grid; background: #e6edfb; font-family: 'Jost Variable', Jost, sans-serif; } .ds-mode-dock button { position: relative; min-height: 94px; padding: 16px; border: 0; background: transparent; color: #44577f; font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; transition: color 180ms ease, background-color 180ms ease; } .ds-mode-dock button::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 5px; background: #1d5fd1; transform: scaleY(0); transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1); } .ds-mode-dock button[aria-selected='true'] { background: #2de4f3; color: #071a4a; } .ds-mode-dock button[aria-selected='true']::before { transform: scaleY(1); } .ds-mode-dock button:hover { color: #071a4a; } .ds-mode-dock button:focus-visible { outline: 3px solid #1d5fd1; outline-offset: -3px; }"
+    },
+    {
+      "name": "Source Document",
+      "kind": "card",
+      "description": "Editorial source simulation with a cyan highlight and a single handwritten-style annotation.",
+      "html": "<article class=\"ds-source\"><div class=\"ds-source-meta\"><span>OPERATING SYSTEMS</span><span>7.4</span><span>312</span></div><h2>Deadlocks</h2><p class=\"ds-source-lead\"><mark>A deadlock is a situation where processes wait indefinitely</mark> for resources held by one another.</p><p class=\"ds-source-body\">The source remains visible while Ilm AI turns it into an answer, quiz, plan, or group exchange.</p><aside><i></i>Ground every result in the uploaded material.</aside></article>",
+      "css": ".ds-source { position: relative; max-width: 760px; min-height: 430px; padding: clamp(34px, 4vw, 64px); overflow: hidden; background: #f5f7ff; color: #071a4a; font-family: 'Jost Variable', Jost, sans-serif; } .ds-source-meta { display: grid; grid-template-columns: 1fr auto auto; gap: 26px; color: #5a6d96; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; } .ds-source h2 { margin: clamp(42px, 5vw, 72px) 0 0; font-family: 'Bodoni Moda', 'Bodoni 72', serif; font-size: clamp(48px, 5.2vw, 80px); font-weight: 500; letter-spacing: -.04em; line-height: .96; } .ds-source-lead { max-width: 72ch; margin: 34px 0 0; color: #193567; font-family: 'Bodoni Moda', 'Bodoni 72', serif; font-size: clamp(18px, 1.8vw, 25px); line-height: 1.55; } .ds-source mark { margin-inline: -.08em; padding-inline: .08em; background: #2de4f3; color: inherit; } .ds-source-body { max-width: 62ch; color: #55688f; font-size: clamp(16px, 1.35vw, 20px); line-height: 1.55; } .ds-source aside { position: absolute; right: 20px; bottom: 26px; width: min(24%, 180px); color: #44577f; font-size: 14px; font-style: italic; line-height: 1.35; transform: rotate(-3deg); } .ds-source aside i { width: 72px; height: 3px; margin-bottom: 10px; display: block; background: #06bdd7; transform: rotate(-7deg); }"
+    },
+    {
+      "name": "Learning Output",
+      "kind": "card",
+      "description": "Adjacent transformed result with a compact label and explicit route back to the source.",
+      "html": "<aside class=\"ds-output\"><span class=\"ds-output-label\">ANSWER</span><div><h2>See the reason, not just the result.</h2><p>Ilm AI explains the concept in the language of the uploaded source.</p><a href=\"#\">VIEW SOURCE <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></a></div></aside>",
+      "css": ".ds-output { min-height: 430px; padding: clamp(34px, 4vw, 62px); display: flex; flex-direction: column; background: #edf2fb; color: #071a4a; font-family: 'Jost Variable', Jost, sans-serif; } .ds-output-label { width: max-content; padding-bottom: 6px; border-bottom: 3px solid #1d5fd1; color: #44577f; font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; } .ds-output > div { margin-top: auto; } .ds-output h2 { max-width: 9ch; margin: 0; font-size: clamp(36px, 3.5vw, 58px); font-weight: 500; letter-spacing: -.04em; line-height: .98; } .ds-output p { max-width: 33ch; margin: 26px 0 0; color: #2c477f; font-size: clamp(17px, 1.45vw, 20px); line-height: 1.5; } .ds-output a { min-height: 46px; margin-top: 32px; display: inline-flex; align-items: center; gap: 10px; border-bottom: 2px solid #071a4a; color: #071a4a; font-size: 14px; font-weight: 650; text-decoration: none; } .ds-output svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .ds-output a:hover { color: #1d5fd1; border-color: #1d5fd1; } .ds-output a:focus-visible { outline: 3px solid #1d5fd1; outline-offset: 4px; }"
+    },
+    {
+      "name": "Process Slider",
+      "kind": "input",
+      "description": "Square-thumb range control with direct step buttons for precise and accessible navigation.",
+      "html": "<div class=\"ds-range\"><input type=\"range\" min=\"0\" max=\"3\" value=\"1\" aria-label=\"Learning process\"><div><button>UPLOAD</button><button aria-pressed=\"true\">ASK</button><button>VERIFY</button><button>REPEAT</button></div></div>",
+      "css": ".ds-range { padding: 28px clamp(18px, 3.1vw, 52px) 34px; background: #dfe9fb; font-family: 'Jost Variable', Jost, sans-serif; } .ds-range input { width: 100%; height: 8px; margin: 0; overflow: hidden; appearance: none; background: rgba(68,87,127,.28); cursor: grab; } .ds-range input::-webkit-slider-thumb { width: 32px; height: 32px; appearance: none; border: 0; border-radius: 0; background: #1d5fd1; box-shadow: -100vw 0 0 100vw #071a4a; } .ds-range > div { margin-top: 22px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; } .ds-range button { padding: 0; border: 0; background: transparent; color: #44577f; font: inherit; font-size: 14px; text-align: left; cursor: pointer; } .ds-range button[aria-pressed='true'] { color: #071a4a; font-weight: 650; } .ds-range button:hover { color: #1d5fd1; } .ds-range input:focus-visible, .ds-range button:focus-visible { outline: 3px solid #1d5fd1; outline-offset: 4px; }"
+    },
+    {
+      "name": "Tool Index",
+      "kind": "custom",
+      "description": "Oversized dark-field selector whose active tool shifts and turns into source cyan.",
+      "html": "<div class=\"ds-tool-index\"><button aria-pressed=\"true\"><span>CITATIONS</span><span aria-hidden=\"true\">→</span></button><button aria-pressed=\"false\"><span>QUIZ</span><span aria-hidden=\"true\">→</span></button><button aria-pressed=\"false\"><span>KNOWLEDGE GAPS</span><span aria-hidden=\"true\">→</span></button><button aria-pressed=\"false\"><span>PLAN</span><span aria-hidden=\"true\">→</span></button></div>",
+      "css": ".ds-tool-index { display: grid; padding: 24px; background: #02072d; font-family: 'Jost Variable', Jost, sans-serif; } .ds-tool-index button { min-height: 92px; padding: 12px 0; display: flex; align-items: center; justify-content: space-between; gap: 24px; border: 0; background: transparent; color: #7486ad; font: inherit; font-size: clamp(34px, 4.6vw, 72px); font-weight: 500; letter-spacing: -.04em; line-height: 1; text-align: left; cursor: pointer; transition: color 180ms ease, padding-left 180ms cubic-bezier(0.23, 1, 0.32, 1); } .ds-tool-index button[aria-pressed='true'] { padding-left: 16px; color: #2de4f3; } .ds-tool-index button:hover { color: #f5f7ff; } .ds-tool-index button:focus-visible { outline: 3px solid #1d5fd1; outline-offset: 4px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The AI Learning Companion",
+    "overview": "Ilm AI makes source-grounded learning feel active and visible. A deep navy field establishes focus; electric blue marks actions; cyan marks evidence, citations, and transformation. Large Jost statements create confident momentum while continuous sections and edge-to-edge tonal fields keep the experience from collapsing into a generic dashboard grid.\n\nThe system's signature is interactive source transformation: one highlighted document reorganizes into an answer, quiz, plan, or group exchange without losing its citation trail. Square controls, clipped imagery, drawn connections, and flat color adjacency make the product feel engineered and contemporary. Bodoni Moda is intentionally confined to source-document simulation, where it signals the authored material rather than the product interface.",
+    "keyCharacteristics": [
+      "Deep navy, electric blue, and cyan carry focus, action, and source evidence.",
+      "Oversized Jost typography drives hierarchy; Bodoni Moda appears only inside source-document simulation.",
+      "Square edges and clipped geometry replace soft, floating SaaS cards.",
+      "Long, continuous sections and adjacent tonal fields create depth without decorative elevation.",
+      "Motion explains source-to-output transformation and yields to reduced-motion preferences."
+    ],
+    "rules": [
+      { "name": "The Evidence Is Cyan Rule", "body": "Reserve cyan for source highlights, citations, selected modes, connectors, and moments where input visibly becomes learning output.", "section": "colors" },
+      { "name": "The Action Is Blue Rule", "body": "Use electric blue for primary action and focus; do not let it compete with cyan's evidence role.", "section": "colors" },
+      { "name": "The Source Serif Rule", "body": "Bodoni Moda never becomes brand display type, navigation type, or interface copy; it exists only inside source-document simulation.", "section": "typography" },
+      { "name": "The Short-Line Rule", "body": "Large headings use deliberately short measures, while explanatory copy stays compact enough to scan beside interactive proof.", "section": "typography" },
+      { "name": "The Continuous Field Rule", "body": "Prefer adjacent color fields and edge-to-edge section changes; do not wrap every concept in an independently floating container.", "section": "layout" },
+      { "name": "The Flat-by-Default Rule", "body": "Shadows are absent from the landing visual language; use color, scale, position, and interaction state to establish hierarchy.", "section": "elevation" },
+      { "name": "The One Clip Rule", "body": "Use clipping on a focal image or transition boundary to create authored geometry; do not apply arbitrary angled corners to every surface.", "section": "shapes" }
+    ],
+    "dos": [
+      "Do use cyan to make source grounding and transformation visible.",
+      "Do pair oversized, short-line Jost statements with compact explanatory copy.",
+      "Do construct depth from adjacent tonal fields, scale, clipping, and state changes.",
+      "Do keep stateful controls keyboard-operable and preserve reduced-motion behavior.",
+      "Do let one source visibly produce multiple learning modes inside the same interaction."
+    ],
+    "donts": [
+      "Don't turn the landing page into a dashboard grid of rounded, shadowed cards.",
+      "Don't use Bodoni Moda outside the source-document simulation.",
+      "Don't use cyan as a generic decorative accent when no evidence or transformation is being communicated.",
+      "Don't round the signature buttons, tabs, range thumb, or content fields.",
+      "Don't add invented testimonials, customer counts, university logos, or performance claims as visual proof."
+    ]
+  }
+}
