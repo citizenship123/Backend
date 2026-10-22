@@ -655,7 +655,9 @@ def test_members_reply_to_messages_in_the_same_mini_group(hub, test_user, monkey
     assert reply["reply_to_author"] == "Test User"
     assert reply["reply_to_excerpt"] == "Who has the notes?"
     listed = owner.get(path, params={"parent_id": group["id"]}).json()
-    assert next(post for post in listed if post["id"] == reply["id"])["reply_to_id"] == original["id"]
+    assert (
+        next(post for post in listed if post["id"] == reply["id"])["reply_to_id"] == original["id"]
+    )
 
     # Only messages in the same mini-group can be quoted.
     for target in (foreign["id"], group["id"], 999999):
@@ -667,7 +669,11 @@ def test_members_reply_to_messages_in_the_same_mini_group(hub, test_user, monkey
     # A reply that asks Ilm AI tells the model which message it answers.
     peer.post(
         path,
-        json={"body": "#ilmai is this right?", "parent_id": group["id"], "reply_to_id": reply["id"]},
+        json={
+            "body": "#ilmai is this right?",
+            "parent_id": group["id"],
+            "reply_to_id": reply["id"],
+        },
     )
     assert prompts[-1][-1]["content"] == (
         'Student (replying to Student: "I do"): #ilmai is this right?'
