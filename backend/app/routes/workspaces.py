@@ -880,7 +880,7 @@ def _build_ai_messages(db: Session, question: WorkspacePost) -> List[dict]:
             )
     quoted = question.reply_to if question.reply_to_id is not None else None
     replying = (
-        f" (replying to {_author_name(quoted)}: \"{quoted.body[:REPLY_EXCERPT_LENGTH]}\")"
+        f' (replying to {_author_name(quoted)}: "{quoted.body[:REPLY_EXCERPT_LENGTH]}")'
         if quoted is not None
         else ""
     )
