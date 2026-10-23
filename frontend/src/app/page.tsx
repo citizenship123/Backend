@@ -19,7 +19,7 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { api } from '@/lib/api';
 import styles from './landing.module.css';
 
-const AUDIENCES = ['student', 'researcher', 'parent'] as const;
+const AUDIENCES = ['student', 'researcher'] as const;
 type Audience = (typeof AUDIENCES)[number];
 
 const PROCESS_STEPS = ['upload', 'verify', 'repeat'] as const;
