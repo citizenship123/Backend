@@ -65,11 +65,13 @@ export default function LandingPage() {
             <a href="#how">{t('landing.nav.how')}</a>
             <a href="#tools">{t('landing.nav.tools')}</a>
             <a href="#community">{t('landing.feature.groups.title')}</a>
-            <Link href="/login">{t('auth.login.submit')}</Link>
           </nav>
           <div className={styles.navActions}>
             <LanguageToggle />
             <ThemeToggle />
+            <Link href="/login" className={styles.navSignIn}>
+              {t('auth.login.submit')}
+            </Link>
             <Link href="/register" className={styles.navCta}>
               {t('auth.register.submit')} <ArrowRight aria-hidden="true" />
             </Link>

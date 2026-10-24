@@ -48,7 +48,7 @@ export function LanguageToggle() {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-50 mt-1 min-w-[10rem] overflow-hidden rounded-lg border bg-card py-1 shadow-lg"
+          className="absolute right-0 z-50 mt-1 min-w-[10rem] overflow-hidden rounded-lg border bg-card py-1 text-card-foreground shadow-lg"
         >
           {(Object.keys(LANGUAGES) as Language[]).map((code) => (
             <button
@@ -57,7 +57,7 @@ export function LanguageToggle() {
               role="menuitemradio"
               aria-checked={code === language}
               onClick={() => choose(code)}
-              className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition hover:bg-muted ${
+              className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-card-foreground transition hover:bg-muted ${
                 code === language ? 'font-medium text-primary' : ''
               }`}
             >
