@@ -61,6 +61,15 @@
 .navLinks a { color: #e9f1ff; font-size: 13px; font-weight: 550; white-space: nowrap; text-decoration: none; }
 .navLinks a:hover { text-decoration: underline; text-underline-offset: 5px; }
 .navActions { justify-content: flex-end; gap: 8px; }
+.navSignIn {
+  padding: 10px 7px;
+  color: #e9f1ff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.navSignIn:hover { text-decoration: underline; text-underline-offset: 5px; }
 .navCta {
   min-height: 43px;
   padding: 0 15px;
@@ -267,6 +276,9 @@
   .groupPreview { padding: 18px; }
   .ctaSection { grid-template-columns: 1fr; }
   .footer { flex-direction: column; min-height: 0; }
+}
+@media (max-width: 420px) {
+  .wordmark > span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .demoCard, .sourceExcerpt, .quizView { animation: none; }
