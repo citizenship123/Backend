@@ -6,6 +6,7 @@ OpenAI-compatible API, so services should call this module instead of
 hand-rolling httpx requests.
 """
 
+import asyncio
 import json
 import logging
 import logging.handlers
@@ -19,6 +20,29 @@ import httpx
 from ..config import settings
 
 logger = logging.getLogger(__name__)
+
+_MAX_ATTEMPTS = 4
+_RETRYABLE_STATUS = frozenset({429, 502, 503, 504})
+
+
+def _retry_delay(error: httpx.HTTPError, attempt: int) -> float:
+    if isinstance(error, httpx.HTTPStatusError):
+        try:
+            retry_after = float(error.response.headers.get("retry-after", ""))
+        except ValueError:
+            retry_after = None
+        if retry_after is not None and retry_after >= 0:
+            return min(retry_after, 15.0)
+    return min(2.0**attempt, 15.0)
+
+
+def _should_retry(error: httpx.HTTPError, attempt: int) -> bool:
+    if attempt + 1 >= _MAX_ATTEMPTS:
+        return False
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code in _RETRYABLE_STATUS
+    return isinstance(error, (httpx.ConnectError, httpx.RemoteProtocolError))
+
 
 # Dedicated JSONL log of call metadata only. User prompts and answers are private.
 _llm_log = logging.getLogger("ilm_ai.llm_calls")
@@ -115,13 +139,22 @@ def chat_completion_with_usage(
     started = time.perf_counter()
     try:
         with httpx.Client() as client:
-            response = client.post(
-                f"{settings.ai_api_base}/chat/completions",
-                headers=_build_headers(),
-                json=payload,
-                timeout=timeout,
-            )
-            response.raise_for_status()
+            for attempt in range(_MAX_ATTEMPTS):
+                try:
+                    response = client.post(
+                        f"{settings.ai_api_base}/chat/completions",
+                        headers=_build_headers(),
+                        json=payload,
+                        timeout=timeout,
+                    )
+                    response.raise_for_status()
+                    break
+                except httpx.HTTPError as error:
+                    if not _should_retry(error, attempt):
+                        raise
+                    delay = _retry_delay(error, attempt)
+                    logger.warning("AI provider temporarily unavailable; retrying in %.1fs", delay)
+                    time.sleep(delay)
             data = response.json()
     except httpx.HTTPError as e:
         _log_call(payload, round((time.perf_counter() - started) * 1000), error=type(e).__name__)
@@ -202,32 +235,44 @@ async def stream_chat_completion(
     total_tokens = 0
     try:
         async with httpx.AsyncClient() as client:
-            async with client.stream(
-                "POST",
-                f"{settings.ai_api_base}/chat/completions",
-                headers=_build_headers(),
-                json=payload,
-                timeout=timeout,
-            ) as response:
-                response.raise_for_status()
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    data = line[len("data: ") :].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        event = json.loads(data)
-                    except json.JSONDecodeError:
-                        continue
-                    if event.get("usage"):
-                        total_tokens = event["usage"].get("total_tokens", 0)
-                    choices = event.get("choices") or []
-                    if not choices:
-                        continue
-                    delta = (choices[0].get("delta") or {}).get("content")
-                    if delta:
-                        yield {"type": "delta", "text": delta}
+            for attempt in range(_MAX_ATTEMPTS):
+                emitted_text = False
+                try:
+                    async with client.stream(
+                        "POST",
+                        f"{settings.ai_api_base}/chat/completions",
+                        headers=_build_headers(),
+                        json=payload,
+                        timeout=timeout,
+                    ) as response:
+                        response.raise_for_status()
+                        async for line in response.aiter_lines():
+                            if not line.startswith("data: "):
+                                continue
+                            data = line[len("data: ") :].strip()
+                            if data == "[DONE]":
+                                break
+                            try:
+                                event = json.loads(data)
+                            except json.JSONDecodeError:
+                                continue
+                            if event.get("usage"):
+                                total_tokens = event["usage"].get("total_tokens", 0)
+                            choices = event.get("choices") or []
+                            if not choices:
+                                continue
+                            delta = (choices[0].get("delta") or {}).get("content")
+                            if delta:
+                                emitted_text = True
+                                yield {"type": "delta", "text": delta}
+                    break
+                except httpx.HTTPError as error:
+                    # Retrying after a delta would duplicate text in the user's answer.
+                    if emitted_text or not _should_retry(error, attempt):
+                        raise
+                    delay = _retry_delay(error, attempt)
+                    logger.warning("AI stream temporarily unavailable; retrying in %.1fs", delay)
+                    await asyncio.sleep(delay)
     except httpx.HTTPError as e:
         _log_call(payload, round((time.perf_counter() - started) * 1000), error=type(e).__name__)
         raise
