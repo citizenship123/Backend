@@ -23,6 +23,14 @@ def configured_provider(monkeypatch):
     monkeypatch.setattr(ai_client, "_log_call", lambda *_args, **_kwargs: None)
 
 
+def test_retry_helpers_keep_embedding_client_contract():
+    request = httpx.Request("POST", "https://provider.test/chat/completions")
+    response = httpx.Response(429, request=request, headers={"retry-after": "120"})
+    error = httpx.HTTPStatusError("throttled", request=request, response=response)
+    assert ai_client.is_transient_error(error)
+    assert ai_client.retry_delay(error, 0) == ai_client._MAX_RETRY_DELAY_SECONDS
+
+
 def test_stream_retries_429_before_first_token(monkeypatch):
     requests = []
 

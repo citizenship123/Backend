@@ -23,25 +23,28 @@ logger = logging.getLogger(__name__)
 
 _MAX_ATTEMPTS = 4
 _RETRYABLE_STATUS = frozenset({429, 502, 503, 504})
+_MAX_RETRY_DELAY_SECONDS = 15.0
 
 
-def _retry_delay(error: httpx.HTTPError, attempt: int) -> float:
+def retry_delay(error: httpx.HTTPError, attempt: int) -> float:
     if isinstance(error, httpx.HTTPStatusError):
         try:
             retry_after = float(error.response.headers.get("retry-after", ""))
         except ValueError:
             retry_after = None
         if retry_after is not None and retry_after >= 0:
-            return min(retry_after, 15.0)
-    return min(2.0**attempt, 15.0)
+            return min(retry_after, _MAX_RETRY_DELAY_SECONDS)
+    return min(2.0**attempt, _MAX_RETRY_DELAY_SECONDS)
 
 
-def _should_retry(error: httpx.HTTPError, attempt: int) -> bool:
-    if attempt + 1 >= _MAX_ATTEMPTS:
-        return False
+def is_transient_error(error: httpx.HTTPError) -> bool:
     if isinstance(error, httpx.HTTPStatusError):
         return error.response.status_code in _RETRYABLE_STATUS
     return isinstance(error, (httpx.ConnectError, httpx.RemoteProtocolError))
+
+
+def _should_retry(error: httpx.HTTPError, attempt: int) -> bool:
+    return attempt + 1 < _MAX_ATTEMPTS and is_transient_error(error)
 
 
 # Dedicated JSONL log of call metadata only. User prompts and answers are private.
@@ -152,7 +155,7 @@ def chat_completion_with_usage(
                 except httpx.HTTPError as error:
                     if not _should_retry(error, attempt):
                         raise
-                    delay = _retry_delay(error, attempt)
+                    delay = retry_delay(error, attempt)
                     logger.warning("AI provider temporarily unavailable; retrying in %.1fs", delay)
                     time.sleep(delay)
             data = response.json()
@@ -270,7 +273,7 @@ async def stream_chat_completion(
                     # Retrying after a delta would duplicate text in the user's answer.
                     if emitted_text or not _should_retry(error, attempt):
                         raise
-                    delay = _retry_delay(error, attempt)
+                    delay = retry_delay(error, attempt)
                     logger.warning("AI stream temporarily unavailable; retrying in %.1fs", delay)
                     await asyncio.sleep(delay)
     except httpx.HTTPError as e:
