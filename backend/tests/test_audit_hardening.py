@@ -393,7 +393,7 @@ def test_ai_client_does_not_retry_client_errors(monkeypatch, ai_key):
 
 
 def test_ai_client_gives_up_after_the_retry_budget(monkeypatch, ai_key):
-    post, calls = _fake_post([(429, {}, {}), (429, {}, {}), (200, OK_BODY, {})])
+    post, calls = _fake_post([(429, {}, {})] * ai_client._MAX_ATTEMPTS + [(200, OK_BODY, {})])
     monkeypatch.setattr(httpx.Client, "post", post)
 
     with pytest.raises(httpx.HTTPStatusError):
@@ -406,4 +406,4 @@ def test_retry_delay_is_capped():
         429, headers={"retry-after": "3600"}, request=httpx.Request("POST", "https://x")
     )
     error = httpx.HTTPStatusError("busy", request=response.request, response=response)
-    assert ai_client._retry_delay(error, 0) == ai_client._MAX_RETRY_DELAY_SECONDS
+    assert ai_client.retry_delay(error, 0) == ai_client._MAX_RETRY_DELAY_SECONDS
