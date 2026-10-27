@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+
 from app.ai import client as ai_client
 
 
