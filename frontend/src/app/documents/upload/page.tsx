@@ -18,13 +18,13 @@ import {
 import { errorMessage } from '@/lib/utils';
 
 const MAX_FILE_SIZE_MB = 50;
+const MAX_FILES = 10;
 const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'txt', 'md'];
 
 interface UploadedDocument {
   id: number;
-  title?: string | null;
+  title: string | null;
   original_filename: string;
-  total_chunks: number;
   status: string;
 }
 
@@ -32,7 +32,7 @@ export default function UploadPage() {
   const { t } = useI18n();
   const router = useRouter();
   const [mode, setMode] = useState<'file' | 'paste'>('file');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [pastedText, setPastedText] = useState('');
   const [title, setTitle] = useState('');
   const [topic, setTopic] = useState('');
@@ -40,7 +40,7 @@ export default function UploadPage() {
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [uploaded, setUploaded] = useState<UploadedDocument | null>(null);
+  const [uploaded, setUploaded] = useState<UploadedDocument[]>([]);
 
   useEffect(() => {
     void api.restoreSession().then((authenticated) => {
@@ -57,55 +57,75 @@ export default function UploadPage() {
     });
   }, [router]);
 
-  const validateAndSetFile = (selected: File | null) => {
+  const validateAndSetFiles = (selected: File[]) => {
     setError('');
-    if (!selected) {
-      setFile(null);
+    if (selected.length === 0) {
+      setFiles([]);
       return;
     }
-    const extension = selected.name.split('.').pop()?.toLowerCase() || '';
-    if (!ALLOWED_EXTENSIONS.includes(extension)) {
-      setError(`"${selected.name}" is not supported. Please pick a PDF, DOCX, TXT, or MD file.`);
-      setFile(null);
+    if (selected.length > MAX_FILES) {
+      setError(t('upload.tooMany', { count: MAX_FILES }));
+      setFiles([]);
       return;
     }
-    if (selected.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
-      const sizeMb = (selected.size / (1024 * 1024)).toFixed(1);
-      setError(`This file is ${sizeMb} MB — the maximum is ${MAX_FILE_SIZE_MB} MB.`);
-      setFile(null);
-      return;
+    for (const selectedFile of selected) {
+      const extension = selectedFile.name.split('.').pop()?.toLowerCase() || '';
+      if (!ALLOWED_EXTENSIONS.includes(extension)) {
+        setError(`"${selectedFile.name}" is not supported. Please pick PDF, DOCX, TXT, or MD files.`);
+        setFiles([]);
+        return;
+      }
+      if (selectedFile.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+        const sizeMb = (selectedFile.size / (1024 * 1024)).toFixed(1);
+        setError(`"${selectedFile.name}" is ${sizeMb} MB — the maximum is ${MAX_FILE_SIZE_MB} MB.`);
+        setFiles([]);
+        return;
+      }
     }
-    setFile(selected);
+    setFiles(selected);
+    if (selected.length > 1) setTitle('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
-    let payload = file;
+    let payloads = files;
     if (mode === 'paste') {
       if (pastedText.trim().length < 50) {
         setError(t('errors.pasteTooShort'));
         return;
       }
       const name = `${(title || 'pasted-notes').replace(/[\\/:*?"<>|]/g, '').trim() || 'pasted-notes'}.md`;
-      payload = new File([pastedText], name, { type: 'text/markdown' });
-    } else if (!file) {
+      payloads = [new File([pastedText], name, { type: 'text/markdown' })];
+    } else if (files.length === 0) {
       setError(t('errors.chooseFile'));
       return;
     }
 
     setLoading(true);
     try {
-      const document = await api.uploadDocument(
-        payload as File,
-        title || undefined,
-        undefined,
-        topic || undefined
+      const results = await Promise.allSettled(
+        payloads.map((payload) =>
+          api.uploadDocument(
+            payload,
+            payloads.length === 1 ? title || undefined : undefined,
+            undefined,
+            topic || undefined
+          )
+        )
       );
-      setUploaded(document);
-    } catch (err) {
-      setError(errorMessage(err, t('upload.failed')));
+      const documents = results.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : []
+      );
+      const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+
+      if (documents.length > 0) setUploaded(documents);
+      if (failures.length === results.length) {
+        setError(errorMessage(failures[0]?.reason, t('upload.failed')));
+      } else if (failures.length > 0) {
+        setError(t('upload.partialFailed', { count: failures.length }));
+      }
     } finally {
       setLoading(false);
     }
@@ -118,7 +138,13 @@ export default function UploadPage() {
           {t('upload.intro')}
         </p>
 
-        {uploaded ? (
+        {error && (
+          <div className="mb-6 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+
+        {uploaded.length > 0 ? (
           <Card className="p-5">
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-500/15 text-teal-700 dark:text-teal-300">
@@ -126,7 +152,11 @@ export default function UploadPage() {
               </span>
               <div>
                 <p className="font-medium">
-                  {t('upload.ready', { title: uploaded.title || uploaded.original_filename })}
+                  {uploaded.length === 1
+                    ? t('upload.ready', {
+                        title: uploaded[0].title || uploaded[0].original_filename,
+                      })
+                    : t('upload.readyMany', { count: uploaded.length })}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {t('upload.next')}
@@ -151,8 +181,8 @@ export default function UploadPage() {
               <SecondaryButton
                 className="h-10"
                 onClick={() => {
-                  setUploaded(null);
-                  setFile(null);
+                  setUploaded([]);
+                  setFiles([]);
                   setTitle('');
                 }}
               >
@@ -163,12 +193,6 @@ export default function UploadPage() {
           </Card>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-6 rounded-xl border bg-card p-5 shadow-sm">
-            {error && (
-              <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                {error}
-              </div>
-            )}
-
             <div className="flex gap-1 rounded-lg bg-muted p-1">
               {(
                 [
@@ -220,12 +244,12 @@ export default function UploadPage() {
                 onDrop={(e) => {
                   e.preventDefault();
                   setDragging(false);
-                  validateAndSetFile(e.dataTransfer.files?.[0] || null);
+                  validateAndSetFiles(Array.from(e.dataTransfer.files || []));
                 }}
                 className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed px-6 py-10 text-center transition ${
                   dragging
                     ? 'border-primary bg-primary/10'
-                    : file
+                    : files.length > 0
                       ? 'border-primary/50 bg-primary/5'
                       : 'border-border hover:border-primary/40'
                 }`}
@@ -233,16 +257,23 @@ export default function UploadPage() {
                 <input
                   type="file"
                   accept=".pdf,.docx,.txt,.md"
-                  onChange={(e) => validateAndSetFile(e.target.files?.[0] || null)}
+                  multiple
+                  onChange={(e) => validateAndSetFiles(Array.from(e.target.files || []))}
                   className="hidden"
                 />
-                {file ? (
+                {files.length > 0 ? (
                   <>
                     <FileText className="h-8 w-8 text-primary" aria-hidden />
-                    <span className="text-sm font-medium">{file.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {(file.size / (1024 * 1024)).toFixed(2)} MB — click to choose a different file
+                    <span className="text-sm font-medium">
+                      {t('upload.selected', { count: files.length })}
                     </span>
+                    <ul className="max-w-full space-y-1 text-xs text-muted-foreground">
+                      {files.map((selectedFile) => (
+                        <li key={`${selectedFile.name}-${selectedFile.size}`} className="truncate">
+                          {selectedFile.name} ({(selectedFile.size / (1024 * 1024)).toFixed(2)} MB)
+                        </li>
+                      ))}
+                    </ul>
                   </>
                 ) : (
                   <>
@@ -251,7 +282,7 @@ export default function UploadPage() {
                   {t('upload.drop')}
                 </span>
                     <span className="text-xs text-muted-foreground">
-                      PDF, DOCX, TXT, or MD — up to {MAX_FILE_SIZE_MB} MB
+                      PDF, DOCX, TXT, or MD — up to {MAX_FILE_SIZE_MB} MB each, {MAX_FILES} files
                     </span>
                   </>
                 )}
@@ -267,9 +298,13 @@ export default function UploadPage() {
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
+                disabled={mode === 'file' && files.length > 1}
                 placeholder={t('upload.titlePlaceholder')}
-                className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+                className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:opacity-60"
               />
+              {mode === 'file' && files.length > 1 && (
+                <p className="mt-1 text-xs text-muted-foreground">{t('upload.multiTitle')}</p>
+              )}
             </div>
 
             <div>
@@ -311,7 +346,7 @@ export default function UploadPage() {
 
             <button
               type="submit"
-              disabled={loading || (mode === 'file' ? !file : pastedText.trim().length < 50)}
+              disabled={loading || (mode === 'file' ? files.length === 0 : pastedText.trim().length < 50)}
               className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:opacity-60"
             >
               {loading ? (
@@ -322,7 +357,9 @@ export default function UploadPage() {
               ) : (
                 <>
                   <UploadCloud className="h-4 w-4" aria-hidden />
-                  {t('upload.submit')}
+                  {mode === 'file' && files.length > 1
+                    ? t('upload.submitMany', { count: files.length })
+                    : t('upload.submit')}
                 </>
               )}
             </button>
