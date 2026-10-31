@@ -6,7 +6,7 @@ A shared home for students and researchers: find study groups, ask questions, fi
 
 - **Community hub** — sign-in and registration lead to subject-based workspace discovery, with search and pagination.
 - **Workspace discussions** — owners and admins create topics; members write inside them. Mention `#ilmai` to start an AI conversation visible to the whole group.
-- **Lightweight by default** — static landing content, a 7.4 KB pre-sized logo (from an 895 KB source), batched discovery counts, bounded discussion pages, and no new dependencies. Community AI starts only when a member mentions `#ilmai` in a topic.
+- **Lightweight by default** — static  landing content, a 7.4 KB pre-sized logo (from an 895 KB source), batched discovery counts, bounded discussion pages, and no new dependencies. Community AI starts only when a member mentions `#ilmai` in a topic.
 
 - **📚 Personal Knowledge Base** - Upload PDFs, DOCX, TXT, MD; automatic chunking + embeddings; organize materials into your own named collections
 - **💬 AI Learning Companion** - Grounded RAG chat with exact citations, streaming responses, voice questions, and answers in English, Uzbek, or Russian
