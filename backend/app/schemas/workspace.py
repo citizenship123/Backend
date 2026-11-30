@@ -129,6 +129,9 @@ class WorkspacePostResponse(BaseModel):
     resolved: bool
     created_at: datetime
     can_manage: bool
+    # True when the caller wrote this message. Lets clients align a chat
+    # without exposing other members' user ids.
+    is_mine: bool = False
     # True when this message was sent to Ilm AI.
     asks_ai: bool = False
     # The message this one replies to (a member's reply, or the question an AI

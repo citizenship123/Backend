@@ -336,6 +336,31 @@ def test_ilmai_mention_is_answered_inline_in_the_same_mini_group(hub, test_user,
     assert service.db.query(WorkspacePost).filter_by(workspace_id=ws.id).count() == 0
 
 
+def test_is_mine_marks_only_the_callers_own_messages(hub, test_user, monkeypatch):
+    """Native clients align chat bubbles with `is_mine`; it must never leak ids."""
+    client, ws, _, member, _, _ = hub
+    _ai(monkeypatch)
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
+    group = owner.post(path, json={"body": "General", "kind": "topic"}).json()
+    assert group["is_mine"] is True
+    mine = owner.post(path, json={"body": "Hello", "parent_id": group["id"]}).json()
+    assert mine["is_mine"] is True
+
+    peer = client(member)
+    asked = peer.post(path, json={"body": "#ilmai what is entropy?", "parent_id": group["id"]})
+    assert asked.json()["is_mine"] is True
+
+    seen_by_peer = peer.get(path, params={"parent_id": group["id"]}).json()
+    by_id = {post["id"]: post for post in seen_by_peer}
+    assert by_id[mine["id"]]["is_mine"] is False
+    assert by_id[asked.json()["id"]]["is_mine"] is True
+    answer = next(post for post in seen_by_peer if post["kind"] == "ai")
+    # The AI's answer belongs to nobody, not to whoever asked.
+    assert answer["is_mine"] is False
+    assert all("author_id" not in post for post in seen_by_peer)
+
+
 def test_simultaneous_questions_each_get_their_own_context_and_answer(hub, test_user, monkeypatch):
     client, ws, _, member, _, service = hub
     db = service.db

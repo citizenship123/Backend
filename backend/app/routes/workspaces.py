@@ -529,6 +529,7 @@ def _post_response(post: WorkspacePost, membership: WorkspaceMember) -> Workspac
         resolved=post.resolved,
         created_at=_utc(post.created_at),
         can_manage=membership.can_manage or post.author_id == membership.user_id,
+        is_mine=post.kind not in AI_KINDS and post.author_id == membership.user_id,
         asks_ai=post.asks_ai,
         reply_to_id=post.reply_to_id,
         reply_to_author=_author_name(answered) if answered else None,
