@@ -1351,6 +1351,73 @@ Valid activity "type" values: read, practice, review, quiz, video, project, rest
 
         return plan_day
 
+    def mark_day_incomplete(self, user_id: int, plan_id: int, day_number: int) -> LearningPlanDay:
+        """Undo a completion.
+
+        Mirrors the ordering rule in `mark_day_completed`: days are completed in
+        order, so only the latest completed day can be undone. Undoing the last
+        day of a finished plan reopens the plan, and makes it active again only
+        when the user has no other active plan.
+        """
+        plan = (
+            self.db.query(LearningPlan)
+            .filter(LearningPlan.id == plan_id, LearningPlan.user_id == user_id)
+            .first()
+        )
+        if not plan:
+            raise LearningPlanError("Plan not found")
+
+        plan_day = (
+            self.db.query(LearningPlanDay)
+            .filter(
+                LearningPlanDay.plan_id == plan_id,
+                LearningPlanDay.day_number == day_number,
+            )
+            .first()
+        )
+        if not plan_day:
+            raise LearningPlanError("Day not found")
+        if not plan_day.is_completed:
+            return plan_day
+
+        later_completed = (
+            self.db.query(LearningPlanDay)
+            .filter(
+                LearningPlanDay.plan_id == plan_id,
+                LearningPlanDay.day_number > day_number,
+                LearningPlanDay.is_completed.is_(True),
+            )
+            .order_by(LearningPlanDay.day_number.desc())
+            .first()
+        )
+        if later_completed:
+            raise LearningPlanError(f"Undo day {later_completed.day_number} first")
+
+        plan_day.is_completed = False
+        plan_day.completed_at = None
+
+        if plan.is_completed:
+            plan.is_completed = False
+            plan.completed_at = None
+            other_active = (
+                self.db.query(LearningPlan.id)
+                .filter(
+                    LearningPlan.user_id == user_id,
+                    LearningPlan.id != plan.id,
+                    LearningPlan.is_active.is_(True),
+                    LearningPlan.is_completed.is_(False),
+                )
+                .first()
+            )
+            plan.is_active = other_active is None
+
+        self._update_plan_progress(plan)
+
+        self.db.commit()
+        self.db.refresh(plan_day)
+
+        return plan_day
+
     def _update_plan_progress(self, plan: LearningPlan) -> None:
         """Update plan completion percentage."""
         # Sessions run with autoflush=False, so pending day updates must be
