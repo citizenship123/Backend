@@ -11,14 +11,7 @@ from sqlalchemy import (
     DateTime,
 )
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import (
-    Float,
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    func,
-)
+from sqlalchemy import Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
@@ -163,6 +156,13 @@ class QuizQuestion(Base):
         """Get options as a dictionary."""
         return {"A": self.option_a, "B": self.option_b, "C": self.option_c, "D": self.option_d}
 
+    @property
+    def is_true_false(self) -> bool:
+        """Keep legacy boolean MCQs usable without disclosing their answer."""
+        return self.question_type == QuestionType.TRUE_FALSE or (
+            not any(self.options.values()) and self.correct_answer.lower() in {"true", "false"}
+        )
+
 
 class QuizAttempt(Base):
     """User's attempt at a quiz."""
@@ -220,6 +220,11 @@ class QuizAnswer(Base):
     """User's answer to a quiz question."""
 
     __tablename__ = "quiz_answers"
+    # One answer per question per attempt. Grading runs outside any row lock,
+    # so this is what stops two concurrent submissions from both being stored.
+    __table_args__ = (
+        UniqueConstraint("attempt_id", "question_id", name="uq_quiz_answers_attempt_question"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     attempt_id: Mapped[int] = mapped_column(

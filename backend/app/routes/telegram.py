@@ -10,7 +10,7 @@ Provides:
 
 import logging
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
@@ -24,7 +24,6 @@ from ..models.user import User
 from ..services.auth import get_current_user_required
 from ..services.link_codes import (
     LINK_CODE_TTL_SECONDS,
-    consume_link_code,
     create_link_code,
 )
 from ..services.telegram_bot import telegram_bot
@@ -39,26 +38,6 @@ router = APIRouter(prefix="/telegram", tags=["Telegram Bot"])
 # ============================================================================
 
 
-class WebhookRequest(BaseModel):
-    """Telegram webhook update payload."""
-
-    update_id: int
-    message: Optional[dict] = None
-    callback_query: Optional[dict] = None
-    edited_message: Optional[dict] = None
-    channel_post: Optional[dict] = None
-    edited_channel_post: Optional[dict] = None
-    inline_query: Optional[dict] = None
-    chosen_inline_result: Optional[dict] = None
-    shipping_query: Optional[dict] = None
-    pre_checkout_query: Optional[dict] = None
-    poll: Optional[dict] = None
-    poll_answer: Optional[dict] = None
-    my_chat_member: Optional[dict] = None
-    chat_member: Optional[dict] = None
-    chat_join_request: Optional[dict] = None
-
-
 class SetWebhookRequest(BaseModel):
     """Request to set the Telegram webhook."""
 
@@ -68,14 +47,6 @@ class SetWebhookRequest(BaseModel):
     )
 
 
-class LinkAccountRequest(BaseModel):
-    """Request to link a Telegram account with an Ilm AI account."""
-
-    telegram_id: str = Field(..., description="Telegram user ID")
-    link_code: str = Field(..., description="Unique linking code from the app")
-    user_email: Optional[str] = Field(None, description="User email for verification")
-
-
 class UpdatePreferencesRequest(BaseModel):
     """Request to update Telegram user preferences."""
 
@@ -83,7 +54,7 @@ class UpdatePreferencesRequest(BaseModel):
         default=None, max_length=10, description="Preferred language (en, uz, ru)"
     )
     reminder_time: Optional[str] = Field(
-        default=None, max_length=10, description="Daily reminder time in HH:MM format"
+        default=None, max_length=5, description="Daily reminder time in HH:MM format, UTC"
     )
     notifications_enabled: Optional[bool] = Field(
         default=None, description="Enable/disable notifications"
@@ -132,40 +103,49 @@ class TelegramUserResponse(BaseModel):
 async def telegram_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
-    db=Depends(get_db),
 ):
     """
     Telegram webhook endpoint.
 
     Receives updates from Telegram and processes them asynchronously.
     """
+    expected_secret = settings.telegram_webhook_secret
+    supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not expected_secret or not secrets.compare_digest(supplied_secret, expected_secret):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid webhook token.")
+
     try:
         # Get the update payload
         update_data = await request.json()
+        if not isinstance(update_data, dict) or not isinstance(update_data.get("update_id"), int):
+            raise HTTPException(status_code=400, detail="Invalid Telegram update.")
 
-        # Log the update for debugging
-        logger.debug(f"Received Telegram webhook update: {update_data.get('update_id')}")
+        logger.debug("Received Telegram webhook update: %s", update_data.get("update_id"))
 
         # Process the update in the background
-        background_tasks.add_task(process_telegram_update, update_data, db)
+        background_tasks.add_task(process_telegram_update, update_data)
 
         # Return immediately to acknowledge receipt
         return {"status": "ok"}
 
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Error processing Telegram webhook: {e}")
+        logger.exception("Telegram webhook request could not be read")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Telegram webhook processing failed.",
         ) from e
 
 
-async def process_telegram_update(update_data: dict, db: Session):
+async def process_telegram_update(update_data: dict):
     """Process a Telegram update in the background."""
     try:
         await telegram_bot.process_update(update_data)
-    except Exception as e:
-        logger.error(f"Error processing Telegram update: {e}")
+    except Exception:
+        # Background task: there is no caller left to report to, so the
+        # traceback in the log is the only record of a failed update.
+        logger.exception("Processing Telegram update %s failed", update_data.get("update_id"))
 
 
 # ============================================================================
@@ -173,10 +153,23 @@ async def process_telegram_update(update_data: dict, db: Session):
 # ============================================================================
 
 
+def require_superuser(current_user: User = Depends(get_current_user_required)) -> User:
+    """Dependency that restricts an endpoint to admin users."""
+    if not current_user.is_superuser:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required",
+        )
+    return current_user
+
+
 @router.get("/info", response_model=BotInfoResponse)
-async def get_bot_info():
+async def get_bot_info(_admin: User = Depends(require_superuser)):
     """
-    Get information about the Telegram bot.
+    Get information about the Telegram bot (admin only).
+
+    Each call makes two Telegram API requests and reveals the webhook URL, so
+    it is not open to anonymous callers.
 
     Returns bot details, webhook status, and configuration status.
     """
@@ -217,21 +210,11 @@ async def get_bot_info():
         )
 
     except Exception as e:
-        logger.error(f"Error getting bot info: {e}")
+        logger.exception("Fetching Telegram bot info failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Telegram bot information is unavailable.",
         ) from e
-
-
-def require_superuser(current_user: User = Depends(get_current_user_required)) -> User:
-    """Dependency that restricts an endpoint to admin users."""
-    if not current_user.is_superuser:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin privileges required",
-        )
-    return current_user
 
 
 @router.post("/webhook/set")
@@ -269,7 +252,7 @@ async def set_webhook(
         }
 
     except Exception as e:
-        logger.error(f"Error setting webhook: {e}")
+        logger.exception("Setting the Telegram webhook failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Telegram webhook configuration failed.",
@@ -298,7 +281,7 @@ async def delete_webhook(_admin: User = Depends(require_superuser)):
         }
 
     except Exception as e:
-        logger.error(f"Error deleting webhook: {e}")
+        logger.exception("Deleting the Telegram webhook failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Telegram webhook removal failed.",
@@ -308,63 +291,6 @@ async def delete_webhook(_admin: User = Depends(require_superuser)):
 # ============================================================================
 # Account Linking Endpoints
 # ============================================================================
-
-
-@router.post("/link")
-async def link_account(
-    request: LinkAccountRequest,
-    db=Depends(get_db),
-):
-    """
-    Link a Telegram account with an Ilm AI account using a one-time link code.
-
-    The user requests a link code from the web app (POST /link/generate-code,
-    authenticated), then redeems it here or by sending it to the bot.
-    """
-    user_id = consume_link_code(request.link_code)
-    if user_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired link code. Generate a new one in the Ilm AI app.",
-        )
-
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found.",
-        )
-
-    # Find or create the Telegram user
-    telegram_user = (
-        db.query(TelegramUser).filter(TelegramUser.telegram_id == request.telegram_id).first()
-    )
-
-    if telegram_user:
-        # Update the existing link
-        telegram_user.user_id = user.id
-        telegram_user.is_active = True
-        db.commit()
-        db.refresh(telegram_user)
-    else:
-        # Create new Telegram user
-        telegram_user = TelegramUser(
-            user_id=user.id,
-            telegram_id=request.telegram_id,
-            language_code=user.preferred_language or "en",
-        )
-        db.add(telegram_user)
-        db.commit()
-        db.refresh(telegram_user)
-
-    logger.info(f"Linked Telegram {request.telegram_id} to user {user.email}")
-
-    return {
-        "status": "success",
-        "message": "Account linked successfully",
-        "telegram_id": request.telegram_id,
-        "user_email": user.email,
-    }
 
 
 @router.post("/link/generate-code")
@@ -389,8 +315,10 @@ async def generate_link_code(
             bot = await telegram_bot.application.bot.get_me()
             bot_username = bot.username
             deep_link = f"https://t.me/{bot_username}?start={link_code}"
-        except Exception as e:
-            logger.warning(f"Could not resolve bot username for deep link: {e}")
+        except Exception:
+            # The code still works when typed into the bot; only the one-tap
+            # deep link is unavailable.
+            logger.warning("Could not resolve bot username for deep link", exc_info=True)
 
     return {
         "status": "success",
@@ -408,12 +336,12 @@ async def generate_link_code(
 @router.get("/link/me")
 async def get_my_link_status(
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Get the Telegram link status for the authenticated user."""
     telegram_user = (
         db.query(TelegramUser)
-        .filter(TelegramUser.user_id == current_user.id, TelegramUser.is_active == True)
+        .filter(TelegramUser.user_id == current_user.id, TelegramUser.is_active.is_(True))
         .first()
     )
 
@@ -430,7 +358,7 @@ async def get_my_link_status(
 @router.delete("/link/me")
 async def unlink_my_account(
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """Unlink the authenticated user's Telegram account."""
     telegram_user = db.query(TelegramUser).filter(TelegramUser.user_id == current_user.id).first()
@@ -452,7 +380,7 @@ async def unlink_my_account(
 # ============================================================================
 
 
-def _get_owned_telegram_user(telegram_id: str, current_user: User, db) -> TelegramUser:
+def _get_owned_telegram_user(telegram_id: str, current_user: User, db: Session) -> TelegramUser:
     """Load a TelegramUser, enforcing that it belongs to the caller."""
     telegram_user = db.query(TelegramUser).filter(TelegramUser.telegram_id == telegram_id).first()
 
@@ -471,7 +399,7 @@ def _get_owned_telegram_user(telegram_id: str, current_user: User, db) -> Telegr
 async def get_user_info(
     telegram_id: str,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
     Get Telegram user information and preferences (owner only).
@@ -507,7 +435,7 @@ async def update_preferences(
     telegram_id: str,
     request: UpdatePreferencesRequest,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
     Update Telegram user preferences (owner only).
@@ -526,10 +454,7 @@ async def update_preferences(
         telegram_user.language_code = request.language_code
 
     if request.reminder_time is not None:
-        # Validate HH:MM format
         try:
-            from datetime import datetime
-
             datetime.strptime(request.reminder_time, "%H:%M")
         except ValueError:
             raise HTTPException(
@@ -560,7 +485,7 @@ async def update_preferences(
 async def unlink_account(
     telegram_id: str,
     current_user: User = Depends(get_current_user_required),
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
 ):
     """
     Unlink a Telegram account from the Ilm AI account (owner only).
@@ -611,9 +536,9 @@ async def trigger_reminders():
     """Background task to send reminders."""
     try:
         sent = await telegram_bot.send_daily_reminders()
-        logger.info(f"Manually triggered sending of {sent} reminders")
-    except Exception as e:
-        logger.error(f"Error sending manual reminders: {e}")
+        logger.info("Manually triggered sending of %d reminders", sent)
+    except Exception:
+        logger.exception("Manually triggered reminders failed")
 
 
 # ============================================================================
@@ -631,5 +556,4 @@ async def telegram_health():
     return {
         "status": "healthy" if is_configured else "not_configured",
         "bot_configured": is_configured,
-        "webhook_url": settings.telegram_webhook_url,
     }

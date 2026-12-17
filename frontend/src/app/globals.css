@@ -4,49 +4,48 @@
 
 @layer base {
   :root {
-    /* Calm premium academic — warm paper, deep ink, indigo, teal accent */
-    --background: 40 33% 97%;
-    --foreground: 222 22% 15%;
-    --card: 42 40% 99%;
-    --card-foreground: 222 22% 15%;
-    --popover: 42 40% 99%;
-    --popover-foreground: 222 22% 15%;
-    --primary: 231 48% 45%;
-    --primary-foreground: 40 40% 98%;
-    --secondary: 40 22% 93%;
-    --secondary-foreground: 222 22% 20%;
-    --muted: 40 22% 94%;
-    --muted-foreground: 38 8% 42%;
-    --accent: 40 24% 92%;
-    --accent-foreground: 222 22% 20%;
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 224 76% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 214 36% 94%;
+    --secondary-foreground: 222 40% 18%;
+    --muted: 213 32% 95%;
+    --muted-foreground: 218 16% 40%;
+    --accent: 199 80% 93%;
+    --accent-foreground: 201 90% 22%;
     --destructive: 4 74% 51%;
-    --destructive-foreground: 40 40% 98%;
-    --border: 40 22% 88%;
-    --input: 40 22% 88%;
-    --ring: 231 48% 45%;
-    --radius: 0.625rem;
+    --destructive-foreground: 0 0% 100%;
+    --border: 214 28% 89%;
+    --input: 214 22% 82%;
+    --ring: 224 76% 48%;
+    --radius: 0.875rem;
   }
 
   .dark {
-    --background: 228 16% 11%;
-    --foreground: 40 20% 92%;
-    --card: 228 15% 14%;
-    --card-foreground: 40 20% 92%;
-    --popover: 228 15% 14%;
-    --popover-foreground: 40 20% 92%;
-    --primary: 230 62% 66%;
-    --primary-foreground: 228 30% 12%;
-    --secondary: 228 12% 20%;
-    --secondary-foreground: 40 20% 92%;
-    --muted: 228 12% 18%;
-    --muted-foreground: 40 9% 63%;
-    --accent: 228 12% 21%;
-    --accent-foreground: 40 20% 92%;
+    --background: 222 32% 8%;
+    --foreground: 214 32% 94%;
+    --card: 222 28% 12%;
+    --card-foreground: 214 32% 94%;
+    --popover: 222 28% 12%;
+    --popover-foreground: 214 32% 94%;
+    --primary: 217 91% 66%;
+    --primary-foreground: 222 47% 10%;
+    --secondary: 220 20% 18%;
+    --secondary-foreground: 214 32% 94%;
+    --muted: 220 20% 17%;
+    --muted-foreground: 215 14% 66%;
+    --accent: 200 40% 18%;
+    --accent-foreground: 199 80% 85%;
     --destructive: 4 62% 47%;
-    --destructive-foreground: 40 30% 96%;
-    --border: 228 12% 20%;
-    --input: 228 12% 22%;
-    --ring: 230 62% 64%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 18% 21%;
+    --input: 220 18% 26%;
+    --ring: 217 91% 66%;
   }
 }
 
@@ -62,20 +61,27 @@
   }
   body {
     @apply bg-background text-foreground transition-colors duration-200;
+    background-image:
+      radial-gradient(circle at 8% -10%, hsl(var(--primary) / 0.09), transparent 30rem),
+      radial-gradient(circle at 95% 5%, hsl(190 90% 50% / 0.07), transparent 26rem);
+    background-attachment: fixed;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
   }
-  /* Serif display for the biggest headings gives the "premium academic" voice. */
   h1,
   h2 {
-    @apply font-serif tracking-tight;
+    @apply font-sans tracking-tight;
   }
   input,
   textarea,
   select,
   button {
     @apply transition-colors duration-200;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: hsl(var(--muted-foreground) / 0.72);
   }
   ::selection {
     background: hsl(var(--primary));
@@ -99,6 +105,20 @@
   /* Tabular figures keep numeric data (stats, scores, prices) from shifting. */
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .auth-showcase {
+    background:
+      radial-gradient(circle at 15% 15%, hsl(190 90% 60% / 0.22), transparent 18rem),
+      radial-gradient(circle at 85% 80%, hsl(217 95% 62% / 0.28), transparent 22rem),
+      linear-gradient(145deg, hsl(222 62% 14%), hsl(224 66% 24%) 55%, hsl(222 55% 12%));
+    color: white;
+  }
+
+  .auth-form-card {
+    @apply border border-white/70 bg-card/80 shadow-2xl shadow-primary/10 backdrop-blur-xl dark:border-white/10;
   }
 }
 

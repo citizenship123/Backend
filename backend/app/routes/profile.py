@@ -20,7 +20,6 @@ from ..models.learning import KnowledgeGap, LearningGoal, LearningPlan
 from ..models.quiz import Quiz, QuizAttempt
 from ..models.telegram import TelegramStreak, TelegramUser
 from ..models.user import User
-from ..services import tiers
 from ..services.auth import get_current_user_required
 
 router = APIRouter(prefix="/profile", tags=["Profile"])
@@ -37,7 +36,6 @@ class ProfileStatsResponse(BaseModel):
     email: str
     full_name: Optional[str] = None
     member_since: Optional[datetime] = None
-    plan: str
     # Learning stats
     sessions_completed: int
     average_score: Optional[float] = None
@@ -57,8 +55,6 @@ class ProfileStatsResponse(BaseModel):
     # Telegram streak
     current_streak: Optional[int] = None
     best_streak: Optional[int] = None
-    # Usage vs plan limits
-    usage: Dict[str, Any]
 
 
 @router.get("/stats", response_model=ProfileStatsResponse)
@@ -166,7 +162,6 @@ async def profile_stats(
         email=current_user.email,
         full_name=current_user.full_name,
         member_since=current_user.created_at,
-        plan="premium" if current_user.is_premium else "free",
         sessions_completed=sessions_completed,
         average_score=average_score,
         best_score=best_score,
@@ -181,5 +176,4 @@ async def profile_stats(
         active_goal=active_goal,
         current_streak=streak.current_streak if streak else None,
         best_streak=streak.best_streak if streak else None,
-        usage=tiers.usage_summary(db, current_user),
     )

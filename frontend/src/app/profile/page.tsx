@@ -8,11 +8,12 @@ import {
   Brain,
   CalendarDays,
   CheckCircle2,
-  Crown,
   FileText,
   Flame,
   MessageSquareText,
   Pencil,
+  Send,
+  Settings,
   Sparkles,
   Tags,
   Target,
@@ -32,6 +33,8 @@ import {
   TrendChart,
 } from '@/components/ui';
 import { api, ProfileStats } from '@/lib/api';
+import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 function formatPercent(value?: number | null) {
   if (value === null || value === undefined) return '—';
@@ -52,39 +55,6 @@ function ProgressBar({ percentage }: { percentage: number }) {
         className="h-2 rounded-full bg-primary transition-all"
         style={{ width: `${Math.min(100, Math.max(0, percentage))}%` }}
       />
-    </div>
-  );
-}
-
-function UsageMeter({
-  label,
-  used,
-  limit,
-}: {
-  label: string;
-  used: number;
-  limit?: number | null;
-}) {
-  if (limit === null || limit === undefined) {
-    return (
-      <div>
-        <div className="mb-1.5 flex items-center justify-between text-sm">
-          <span className="font-medium">{label}</span>
-          <Badge tone="success">Unlimited</Badge>
-        </div>
-      </div>
-    );
-  }
-  const pct = limit > 0 ? (used / limit) * 100 : 0;
-  return (
-    <div>
-      <div className="mb-1.5 flex items-center justify-between text-sm">
-        <span className="font-medium">{label}</span>
-        <span className="text-xs text-muted-foreground">
-          {used} of {limit} used
-        </span>
-      </div>
-      <ProgressBar percentage={pct} />
     </div>
   );
 }
@@ -179,6 +149,7 @@ function GoalForm({
 }
 
 export default function ProfilePage() {
+  const { t } = useI18n();
   const [stats, setStats] = useState<ProfileStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -193,11 +164,11 @@ export default function ProfilePage() {
       setStats(data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load your profile stats.');
+      setError(errorMessage(err, t('profile.loadFailed')));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void fetchStats(true);
@@ -215,19 +186,18 @@ export default function ProfilePage() {
       setEditingGoal(false);
       await fetchStats();
     } catch (err) {
-      setGoalError(err instanceof Error ? err.message : 'Failed to save your goal.');
+      setGoalError(errorMessage(err, t('errors.goalSaveFailed')));
     } finally {
       setSavingGoal(false);
     }
   };
 
-  const isPremium = stats?.usage?.is_premium ?? stats?.plan?.toLowerCase() !== 'free';
   const memberSince = formatDate(stats?.member_since);
   const goal = stats?.active_goal;
   const goalTargetDate = formatDate(goal?.target_date);
 
   return (
-    <AppShell title="Profile & Progress">
+    <AppShell title={t('nav.profile')}>
       {loading ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -252,11 +222,11 @@ export default function ProfilePage() {
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
             <div>
               <p className="font-medium text-destructive">
-                Could not load your profile
+                {t('profile.loadFailed')}
               </p>
               <p className="mt-1 text-sm text-muted-foreground">{error}</p>
               <SecondaryButton className="mt-4" onClick={() => void fetchStats(true)}>
-                Try again
+                {t('profile.retry')}
               </SecondaryButton>
             </div>
           </div>
@@ -267,27 +237,27 @@ export default function ProfilePage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
               icon={BookOpenCheck}
-              label="Sessions completed"
+              label={t('profile.sessions')}
               value={stats.sessions_completed}
               hint="Finished quiz attempts"
             />
             <StatCard
               icon={TrendingUp}
-              label="Average score"
+              label={t('profile.average')}
               value={formatPercent(stats.average_score)}
               hint="Across all sessions"
               accent="bg-teal-500/15 text-teal-700 dark:text-teal-300"
             />
             <StatCard
               icon={Trophy}
-              label="Best score"
+              label={t('profile.best')}
               value={formatPercent(stats.best_score)}
               hint="Your personal record"
               accent="bg-amber-500/15 text-amber-600 dark:text-amber-400"
             />
             <StatCard
               icon={CheckCircle2}
-              label="Pass rate"
+              label={t('profile.passRate')}
               value={formatPercent(stats.pass_rate)}
               hint="Sessions above passing score"
             />
@@ -295,15 +265,15 @@ export default function ProfilePage() {
 
           {/* Activity stats */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard icon={FileText} label="Documents" value={stats.documents_count} />
+            <StatCard icon={FileText} label={t('docs.title')} value={stats.documents_count} />
             <StatCard
               icon={MessageSquareText}
-              label="Conversations"
+              label={t('profile.conversations')}
               value={stats.conversations_count}
             />
             <StatCard
               icon={Brain}
-              label="Open gaps"
+              label={t('profile.openGaps')}
               value={stats.knowledge_gaps_open}
               hint={`${stats.knowledge_gaps_resolved} resolved`}
               accent={
@@ -314,7 +284,7 @@ export default function ProfilePage() {
             />
             <StatCard
               icon={Flame}
-              label="Current streak"
+              label={t('profile.streak')}
               value={stats.current_streak ?? 0}
               hint={`Best streak: ${stats.best_streak ?? 0} days`}
               accent="bg-amber-500/15 text-amber-600 dark:text-amber-400"
@@ -325,7 +295,7 @@ export default function ProfilePage() {
           <Card className="p-5 sm:p-6">
             <div className="mb-4 flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-primary" aria-hidden />
-              <h2 className="font-serif text-lg font-medium">Knowledge score trend</h2>
+              <h2 className="text-lg font-semibold">{t('profile.trend')}</h2>
             </div>
             {stats.score_trend.length > 0 ? (
               <div>
@@ -344,9 +314,9 @@ export default function ProfilePage() {
                 <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-muted">
                   <TrendingUp className="h-5 w-5 text-muted-foreground" />
                 </span>
-                <p className="text-sm font-medium">No trend data yet</p>
+                <p className="text-sm font-medium">{t('profile.noTrend')}</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Complete quizzes to see your trend.
+                  {t('profile.noTrendHint')}
                 </p>
               </div>
             )}
@@ -358,7 +328,7 @@ export default function ProfilePage() {
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Target className="h-4 w-4 text-primary" aria-hidden />
-                  <h2 className="font-serif text-lg font-medium">Learning goal</h2>
+                  <h2 className="text-lg font-semibold">{t('profile.goal')}</h2>
                 </div>
                 {goal && (
                   <SecondaryButton
@@ -441,50 +411,34 @@ export default function ProfilePage() {
               )}
             </Card>
 
-            {/* Plan & usage */}
+            {/* Account */}
             <Card className="p-5 sm:p-6">
-              <div className="mb-4 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-primary" aria-hidden />
-                  <h2 className="font-serif text-lg font-medium">Plan &amp; usage</h2>
-                </div>
-                <Badge tone={isPremium ? 'warning' : 'default'}>
-                  {isPremium ? (
-                    <span className="inline-flex items-center gap-1">
-                      <Crown className="h-3 w-3" /> Premium
-                    </span>
-                  ) : (
-                    'Free'
-                  )}
-                </Badge>
+              <div className="mb-4 flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+                <h2 className="text-lg font-semibold">{t('profile.account')}</h2>
               </div>
 
               <div className="space-y-4">
-                {isPremium ? (
-                  <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">
-                    You have unlimited quizzes and document uploads. Enjoy!
-                  </p>
-                ) : null}
-                <UsageMeter
-                  label="Quizzes today"
-                  used={stats.usage.quizzes_today}
-                  limit={stats.usage.quiz_daily_limit}
-                />
-                <UsageMeter
-                  label="Documents"
-                  used={stats.usage.documents_count}
-                  limit={stats.usage.document_limit}
-                />
+                <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">
+                  {t('profile.accountHint')}
+                </p>
 
-                {!isPremium && (
+                <div className="flex flex-wrap gap-2">
                   <Link
-                    href="/pricing"
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
+                    href="/settings"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-semibold transition hover:bg-accent"
                   >
-                    <Crown className="h-4 w-4" aria-hidden />
-                    Upgrade to Premium
+                    <Settings className="h-4 w-4" aria-hidden />
+                    {t('nav.settings')}
                   </Link>
-                )}
+                  <Link
+                    href="/settings/telegram"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-semibold transition hover:bg-accent"
+                  >
+                    <Send className="h-4 w-4" aria-hidden />
+                    Telegram
+                  </Link>
+                </div>
 
                 {memberSince && (
                   <p className="flex items-center gap-1.5 border-t pt-4 text-xs text-muted-foreground">
@@ -500,7 +454,7 @@ export default function ProfilePage() {
           <Card className="p-5 sm:p-6">
             <div className="mb-4 flex items-center gap-2">
               <Tags className="h-4 w-4 text-primary" aria-hidden />
-              <h2 className="font-serif text-lg font-medium">Topics covered</h2>
+              <h2 className="text-lg font-semibold">{t('profile.topics')}</h2>
             </div>
             {stats.topics_covered.length > 0 ? (
               <div className="flex flex-wrap gap-2">
@@ -520,8 +474,8 @@ export default function ProfilePage() {
       ) : (
         <EmptyState
           icon={Sparkles}
-          title="No profile data yet"
-          description="Start learning and your stats will appear here."
+          title={t('profile.noData')}
+          description={t('profile.noDataHint')}
         />
       )}
     </AppShell>

@@ -12,13 +12,7 @@ from sqlalchemy import (
     DateTime,
 )
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import (
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    func,
-)
+from sqlalchemy import ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
@@ -27,9 +21,9 @@ if TYPE_CHECKING:
     from .conversation import Conversation
     from .document import Document
     from .learning import KnowledgeGap, LearningGoal, LearningPlan
-    from .payment import Subscription
     from .quiz import QuizAttempt
     from .telegram import TelegramUser
+    from .workspace import WorkspaceMember
 
 
 class UserRole(str, Enum):
@@ -38,6 +32,21 @@ class UserRole(str, Enum):
     FREE = "free"
     PREMIUM = "premium"
     ADMIN = "admin"
+
+
+class RefreshSession(Base):
+    """Hashed refresh token; consumed atomically on rotation."""
+
+    __tablename__ = "refresh_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_uuid: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.uuid", ondelete="CASCADE"), nullable=False, index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class User(Base):
@@ -66,6 +75,8 @@ class User(Base):
     # OAuth
     google_id: Mapped[Optional[str]] = mapped_column(String(255), unique=True, nullable=True)
     google_access_token: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    auth_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    password_reset_sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
     # Profile
     preferred_language: Mapped[str] = mapped_column(String(10), default="en")  # en, uz, ru
@@ -105,19 +116,17 @@ class User(Base):
     telegram_users: Mapped[list["TelegramUser"]] = relationship(
         "TelegramUser", back_populates="user", cascade="all, delete-orphan"
     )
-    subscription: Mapped[Optional["Subscription"]] = relationship(
-        "Subscription", back_populates="user", uselist=False, cascade="all, delete-orphan"
+    workspace_memberships: Mapped[list["WorkspaceMember"]] = relationship(
+        "WorkspaceMember",
+        back_populates="user",
+        foreign_keys="WorkspaceMember.user_id",
+        cascade="all, delete-orphan",
     )
-    payments: Mapped[list["Payment"]] = relationship(
-        "Payment", back_populates="user", cascade="all, delete-orphan"
-    )
+
+    @property
+    def has_password(self) -> bool:
+        """False for accounts created through Google that never set a password."""
+        return self.hashed_password is not None
 
     def __repr__(self) -> str:
         return f"<User(id={self.id}, email={self.email})>"
-
-    @property
-    def is_premium(self) -> bool:
-        """Check if user has premium access."""
-        return self.role == UserRole.PREMIUM or (
-            self.subscription and self.subscription.status == "active"
-        )

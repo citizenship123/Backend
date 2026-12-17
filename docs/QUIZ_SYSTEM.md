@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Ilm AI Quiz Generation System is a production-ready, RAG-based quiz generation platform powered by GPT-4o. It generates high-quality quizzes from uploaded documents with advanced features like adaptive difficulty, duplicate prevention, and detailed citations.
+The Ilm AI quiz system generates document-based questions and provides answer feedback and citations. The separate adaptive session API is currently unavailable.
 
 ## Architecture
 
@@ -44,7 +44,7 @@ The Ilm AI Quiz Generation System is a production-ready, RAG-based quiz generati
 - **Hard**: Synthesis and evaluation questions
 
 #### Adaptive Difficulty
-The system can automatically adjust difficulty based on user performance:
+The adaptive session logic is currently disabled because its generated questions were not persisted. Its intended thresholds were:
 - Increase difficulty after 3+ consecutive correct answers with >80% accuracy
 - Decrease difficulty after 2+ consecutive incorrect answers with <50% accuracy
 
@@ -162,20 +162,10 @@ Get user's quiz history with statistics.
 
 ### Adaptive Quiz
 
-#### `POST /api/v1/quizzes/adaptive/start`
-Start an adaptive quiz session.
-
-**Request Body:**
-```json
-{
-  "document_ids": [1, 2],
-  "initial_difficulty": "medium",
-  "language": "en"
-}
-```
-
-#### `POST /api/v1/quizzes/adaptive/{session_id}/answer`
-Submit an answer and get the next question with adjusted difficulty.
+The separate adaptive session endpoints currently return 501. The first
+generated question was never persisted, so an answer could not be graded.
+`POST /quizzes/generate` remains available with `adaptive_difficulty` for
+difficulty-aware question generation.
 
 ## Database Schema
 

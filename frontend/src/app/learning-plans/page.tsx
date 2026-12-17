@@ -11,17 +11,13 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { Badge, Card, EmptyState, PrimaryButton, Skeleton } from '@/components/ui';
-import { api } from '@/lib/api';
-
-function formatDate(value?: string | null) {
-  if (!value) return null;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-}
+import { api, LearningPlanSummary } from '@/lib/api';
+import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 export default function LearningPlansPage() {
-  const [plans, setPlans] = useState<any[]>([]);
+  const { t, formatDate } = useI18n();
+  const [plans, setPlans] = useState<LearningPlanSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,11 +25,11 @@ export default function LearningPlansPage() {
     let cancelled = false;
     (async () => {
       try {
-        const data = (await api.getLearningPlans(false)) as any[];
-        if (!cancelled) setPlans(Array.isArray(data) ? data : []);
+        const data = await api.getLearningPlans(false);
+        if (!cancelled) setPlans(data);
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : 'Failed to load learning plans.');
+          setError(errorMessage(e, t('plans.loadFailed')));
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -42,19 +38,19 @@ export default function LearningPlansPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [t]);
 
   const newPlanAction = (
     <Link href="/learning-plans/generate">
       <PrimaryButton>
         <Plus className="h-4 w-4" aria-hidden="true" />
-        New plan
+        {t('plans.new')}
       </PrimaryButton>
     </Link>
   );
 
   return (
-    <AppShell title="Learning Plans" actions={newPlanAction}>
+    <AppShell title={t('nav.learningPlan')} actions={newPlanAction}>
       <div className="mx-auto max-w-4xl">
         {loading ? (
           <div className="space-y-4">
@@ -67,7 +63,7 @@ export default function LearningPlansPage() {
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />
             <div>
               <p className="text-sm font-medium text-destructive">
-                Could not load your learning plans
+                {t('plans.loadFailed')}
               </p>
               <p className="mt-1 text-sm text-muted-foreground">{error}</p>
             </div>
@@ -75,13 +71,13 @@ export default function LearningPlansPage() {
         ) : plans.length === 0 ? (
           <EmptyState
             icon={CalendarDays}
-            title="No learning plans yet"
-            description="Generate a day-by-day study plan from your documents and goals, then track your progress one day at a time."
+            title={t('plans.empty')}
+            description={t('plans.emptyHint')}
             action={
               <Link href="/learning-plans/generate">
                 <PrimaryButton>
                   <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  Generate your first plan
+                  {t('plans.first')}
                 </PrimaryButton>
               </Link>
             }
@@ -90,18 +86,18 @@ export default function LearningPlansPage() {
           <div className="space-y-4">
             {plans.map((plan) => {
               const pct = Math.min(100, Math.max(0, Math.round(plan?.completion_percentage ?? 0)));
-              const started = formatDate(plan?.start_date);
+              const started = plan?.start_date ? formatDate(plan.start_date) : null;
               return (
                 <Link key={plan?.id} href={`/learning-plans/${plan?.id}`} className="block">
                   <Card className="p-5 transition hover:border-primary/40 hover:shadow-md">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <h2 className="flex flex-wrap items-center gap-2 font-serif text-lg font-medium">
-                          <span className="truncate">{plan?.title || 'Untitled plan'}</span>
+                          <span className="truncate">{plan?.title || t('plans.untitled')}</span>
                           {plan?.is_active ? (
-                            <Badge tone="success">Active</Badge>
+                            <Badge tone="success">{t('plans.active')}</Badge>
                           ) : (
-                            <Badge>Inactive</Badge>
+                            <Badge>{t('plans.inactive')}</Badge>
                           )}
                         </h2>
                         {plan?.description && (
@@ -116,7 +112,7 @@ export default function LearningPlansPage() {
                     <div className="mt-4">
                       <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground">
                         <span className="tabular-nums">
-                          Day {plan?.current_day ?? 1} of {plan?.total_days ?? '?'}
+                          {t('plans.day', { current: plan?.current_day ?? 1, total: plan?.total_days ?? '?' })}
                         </span>
                         <span className="font-medium tabular-nums text-foreground">{pct}%</span>
                       </div>
@@ -131,7 +127,7 @@ export default function LearningPlansPage() {
                     {started && (
                       <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
                         <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-                        Started {started}
+                        {t('plans.started', { date: started })}
                       </p>
                     )}
                   </Card>

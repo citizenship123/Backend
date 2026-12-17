@@ -12,7 +12,8 @@ export function AppLogo({ size = 36, className = '' }: { size?: number; classNam
       style={{ width: size, height: size }}
     >
       <Image
-        src="/logo.png"
+        src="/logo.webp"
+        unoptimized
         alt="Ilm AI"
         width={size}
         height={size}
@@ -23,11 +24,6 @@ export function AppLogo({ size = 36, className = '' }: { size?: number; classNam
   );
 }
 
-/**
- * Large, 3D-animated logo: a gentle vertical float, a subtle Y-axis rotation
- * (perspective), and a pulsing glow behind it. All motion is disabled under
- * prefers-reduced-motion.
- */
 export function AnimatedLogo({ size = 148, className = '' }: { size?: number; className?: string }) {
   return (
     <div className={className} style={{ perspective: 900 }}>
@@ -46,7 +42,8 @@ export function AnimatedLogo({ size = 148, className = '' }: { size?: number; cl
         <div className="al-glow absolute inset-2 rounded-full bg-primary/40 blur-2xl" aria-hidden="true" />
         <div className="al-spin relative">
           <Image
-            src="/logo.png"
+            src="/logo.webp"
+            unoptimized
             alt="Ilm AI"
             width={size}
             height={size}

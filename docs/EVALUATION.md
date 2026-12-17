@@ -47,8 +47,8 @@ The report lands at `backend/evaluation/EVALUATION_REPORT.md`.
 
 ## Runtime observability
 
-- **LLM call logging** — prompt, response, latency, and token usage are
-  logged for every model call (see the AI client service).
+- **LLM call logging** — latency, token usage, and error type are logged for
+  model calls; prompts and answers are excluded (see the AI client service).
 - **Sentry** — enabled when `SENTRY_DSN` is set; captures unhandled errors
   with environment and traces sampling from `SENTRY_TRACES_SAMPLE_RATE`.
 - **Message feedback** — every chat message stores `confidence_score`,

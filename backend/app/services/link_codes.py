@@ -1,9 +1,8 @@
 """
 Short-lived link codes for connecting Telegram accounts to Ilm AI accounts.
 
-Codes are stored in Redis so they work across API replicas. When Redis is
-unavailable (e.g. local development without docker), an in-process store is
-used as a fallback — good enough for a single-process dev server.
+Codes live in-process only when Redis is not configured. A configured Redis
+must be available so a code issued by one instance works on every replica.
 """
 
 import logging
@@ -12,6 +11,8 @@ import string
 import time
 from threading import Lock
 from typing import Dict, Optional, Tuple
+
+from fastapi import HTTPException
 
 from ..config import settings
 
@@ -29,10 +30,13 @@ _memory_lock = Lock()
 
 
 def _get_redis():
-    """Return a cached Redis client, or None if Redis is unreachable."""
+    """Return the configured Redis client, retrying after connection failures."""
     global _redis_client, _redis_checked
-    if _redis_checked:
+    if _redis_checked and (_redis_client is not None or not settings.redis_url):
         return _redis_client
+    if not settings.redis_url:
+        _redis_checked = True
+        return None
     try:
         import redis
 
@@ -44,8 +48,8 @@ def _get_redis():
         )
         client.ping()
         _redis_client = client
-    except Exception as e:
-        logger.warning(f"Redis unavailable for link codes, using in-memory store: {e}")
+    except Exception:
+        logger.exception("Redis unavailable for link codes")
         _redis_client = None
     _redis_checked = True
     return _redis_client
@@ -67,8 +71,12 @@ def create_link_code(user_id: int) -> str:
         try:
             client.setex(f"{_KEY_PREFIX}{code}", LINK_CODE_TTL_SECONDS, str(user_id))
             return code
-        except Exception as e:
-            logger.warning(f"Redis write failed for link code, using in-memory store: {e}")
+        except Exception:
+            logger.exception("Redis write failed for link code")
+            raise HTTPException(503, "Account linking is temporarily unavailable.")
+
+    if settings.redis_url:
+        raise HTTPException(503, "Account linking is temporarily unavailable.")
 
     with _memory_lock:
         _purge_expired_memory_codes()
@@ -88,8 +96,12 @@ def consume_link_code(code: str) -> Optional[int]:
             value = client.getdel(f"{_KEY_PREFIX}{code}")
             if value is not None:
                 return int(value)
-        except Exception as e:
-            logger.warning(f"Redis read failed for link code, checking in-memory store: {e}")
+        except Exception:
+            logger.exception("Redis read failed for link code")
+            raise HTTPException(503, "Account linking is temporarily unavailable.")
+
+    if settings.redis_url:
+        raise HTTPException(503, "Account linking is temporarily unavailable.")
 
     with _memory_lock:
         _purge_expired_memory_codes()

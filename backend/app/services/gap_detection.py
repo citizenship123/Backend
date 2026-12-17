@@ -34,13 +34,30 @@ def _severity(accuracy: float, sessions: int) -> str:
     return "low"
 
 
+GENERATED_TITLE_PREFIX = "Quiz: "
+
+
+def gap_topic(quiz: Quiz) -> str:
+    """The subject a quiz's results count towards.
+
+    A quiz made without an explicit topic is titled "Quiz: <document title>";
+    the gap is about the material, so the generated prefix is dropped.
+    """
+    if quiz.topic:
+        return quiz.topic
+    title = quiz.title or ""
+    if title.startswith(GENERATED_TITLE_PREFIX):
+        title = title[len(GENERATED_TITLE_PREFIX) :]
+    return title.strip() or "General"
+
+
 def analyze_completed_attempt(db: Session, attempt: QuizAttempt) -> None:
     """Update the user's knowledge gaps from a just-completed attempt."""
     try:
         quiz = db.query(Quiz).filter(Quiz.id == attempt.quiz_id).first()
         if not quiz:
             return
-        topic = quiz.topic or quiz.title or "General"
+        topic = gap_topic(quiz)
 
         # Accuracy on this topic across ALL of the user's completed attempts,
         # so the gap reflects consistent struggling, not one bad quiz.
@@ -55,11 +72,7 @@ def analyze_completed_attempt(db: Session, attempt: QuizAttempt) -> None:
             )
             .all()
         )
-        topic_rows = [
-            (answer, question)
-            for answer, question, q in rows
-            if (q.topic or q.title or "General") == topic
-        ]
+        topic_rows = [(answer, question) for answer, question, q in rows if gap_topic(q) == topic]
         if not topic_rows:
             return
 

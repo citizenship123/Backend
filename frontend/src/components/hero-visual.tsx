@@ -1,13 +1,16 @@
+'use client';
+
 import { BookOpenCheck, Brain, CalendarDays, MessageSquareText, Mic, Send } from 'lucide-react';
+import { useI18n } from '@/components/i18n-provider';
 import { AnimatedLogo } from '@/components/logo';
 
 const CHIPS = [
-  { label: 'Cited answers', Icon: MessageSquareText },
-  { label: 'Voice questions', Icon: Mic },
-  { label: 'Adaptive quizzes', Icon: BookOpenCheck },
-  { label: 'Study plans', Icon: CalendarDays },
-  { label: 'Telegram reminders', Icon: Send },
-  { label: 'Knowledge gaps', Icon: Brain },
+  { labelKey: 'landing.chip.cited', Icon: MessageSquareText },
+  { labelKey: 'landing.chip.voice', Icon: Mic },
+  { labelKey: 'landing.chip.quizzes', Icon: BookOpenCheck },
+  { labelKey: 'landing.chip.plans', Icon: CalendarDays },
+  { labelKey: 'landing.chip.telegram', Icon: Send },
+  { labelKey: 'landing.chip.gaps', Icon: Brain },
 ];
 
 const TWINKLES = [
@@ -29,6 +32,7 @@ const ORBIT_MS = 46000;
  * (kept upright by a counter-rotation). Purely visual; motion-safe.
  */
 export function HeroVisual() {
+  const { t } = useI18n();
   return (
     <div className="relative flex min-h-[480px] items-center justify-center overflow-hidden lg:min-h-[600px]">
       <style>{`
@@ -98,13 +102,13 @@ export function HeroVisual() {
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
         <div className="relative" style={{ width: CHIP_R * 2, height: CHIP_R * 2 }}>
           <div className="hv-orbit absolute inset-0">
-            {CHIPS.map(({ label, Icon }, i) => (
-              <div key={label} className="absolute inset-0" style={{ transform: `rotate(${i * 60}deg)` }}>
+            {CHIPS.map(({ labelKey, Icon }, i) => (
+              <div key={labelKey} className="absolute inset-0" style={{ transform: `rotate(${i * 60}deg)` }}>
                 <div className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2">
                   <div style={{ transform: `rotate(${-i * 60}deg)` }}>
                     <span className="hv-orbit-counter inline-flex items-center gap-2 whitespace-nowrap rounded-full border bg-card/90 px-4 py-2.5 text-sm font-medium text-foreground shadow-lg shadow-black/10 backdrop-blur">
                       <Icon className="h-4 w-4 text-primary" aria-hidden="true" />
-                      {label}
+                      {t(labelKey)}
                     </span>
                   </div>
                 </div>

@@ -2,25 +2,22 @@
 Embedding service for generating vector embeddings using Gemini or OpenAI.
 """
 
-import hashlib
 import logging
-import math
 import time
 from typing import List, Optional
 
 import httpx
-from fastapi import Depends
-from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..database import get_db
 
 logger = logging.getLogger(__name__)
 
 # Circuit breaker: once the embedding API rejects our credentials, stop
-# calling it for the lifetime of the process instead of failing once per
-# chunk (a 100-chunk document would otherwise make 100+ doomed HTTP calls).
-_api_auth_failed = False
+# calling it instead of failing once per chunk (a 100-chunk document would
+# otherwise make 100+ doomed HTTP calls). The breaker closes again after a
+# pause, so a corrected or re-enabled key is picked up without a restart.
+AUTH_FAILURE_PAUSE_SECONDS = 300.0
+_auth_rejected_until = 0.0  # time.monotonic() value; 0 means "not paused"
 
 
 class EmbeddingService:
@@ -33,63 +30,33 @@ class EmbeddingService:
         self.api_key = settings.ai_api_key
         self.api_base = settings.ai_api_base
 
-    def _api_usable(self) -> bool:
+    def is_available(self) -> bool:
         """Whether the embedding API is worth calling at all."""
-        return bool(self.api_key) and not _api_auth_failed
+        return bool(self.api_key) and time.monotonic() >= _auth_rejected_until
 
     @staticmethod
     def _record_api_failure(error: Exception) -> None:
-        """Disable further API calls when credentials are rejected."""
-        global _api_auth_failed
-        if (
-            isinstance(error, httpx.HTTPStatusError)
-            and error.response.status_code in (400, 401, 403)
-            and not _api_auth_failed
-        ):
-            _api_auth_failed = True
+        """Pause API calls for a while when credentials are rejected."""
+        global _auth_rejected_until
+        if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (401, 403):
+            _auth_rejected_until = time.monotonic() + AUTH_FAILURE_PAUSE_SECONDS
             logger.warning(
                 "Embedding API rejected the request (%s) — check your API key. "
-                "Falling back to hash-based embeddings until restart.",
+                "Pausing semantic embeddings for %d seconds.",
                 error.response.status_code,
+                AUTH_FAILURE_PAUSE_SECONDS,
             )
 
-    def _fallback_embedding(self, text: str) -> List[float]:
-        """
-        Deterministic, bounded, unit-normalised pseudo-embedding (no API call).
-
-        This is semantically weak — it only captures exact-text similarity, not
-        meaning — so it must NEVER be stored in the vector index as if it were a
-        real embedding (that silently poisons semantic search). Callers that
-        persist embeddings should use ``embed_texts_or_none`` instead. This exists
-        only so a missing API degrades to something numerically safe rather than
-        crashing. Earlier versions unpacked raw hash bytes as float32, producing
-        values up to ~1e38 that overflowed downstream cosine math.
-        """
-        hash_bytes = hashlib.sha256(text.encode("utf-8")).digest()
-        vec = [
-            ((hash_bytes[(i * 7) % len(hash_bytes)]) / 127.5) - 1.0 for i in range(self.dimension)
-        ]
-        norm = math.sqrt(sum(x * x for x in vec)) or 1.0
-        return [x / norm for x in vec]
-
-    def generate_embedding(self, text: str) -> List[float]:
-        """
-        Generate embedding vector for a single text.
-
-        Args:
-            text: The text to embed
-
-        Returns:
-            List of floats representing the embedding vector
-        """
-        if not self._api_usable():
-            return self._fallback_embedding(text)
-
+    def embed_query_or_none(self, text: str) -> Optional[List[float]]:
+        """Return a real vector, or None when the API is unavailable."""
+        if not self.is_available():
+            return None
         try:
             return self._call_embedding_api(text)
-        except Exception as e:
-            self._record_api_failure(e)
-            return self._fallback_embedding(text)
+        except Exception as error:
+            self._record_api_failure(error)
+            logger.warning("Query embedding unavailable: %s", type(error).__name__)
+            return None
 
     def _call_embedding_api(self, text_or_texts) -> List[float]:
         """Call the embedding API and return results."""
@@ -127,59 +94,25 @@ class EmbeddingService:
             return [item["embedding"] for item in items]
         return data["data"][0]["embedding"]
 
-    def generate_embeddings_batch(
-        self, texts: List[str], batch_size: int = 32
-    ) -> List[List[float]]:
-        """
-        Generate embeddings for multiple texts in batches.
-
-        Args:
-            texts: List of texts to embed
-            batch_size: Number of texts to process per batch
-
-        Returns:
-            List of embedding vectors
-        """
-        if not self._api_usable():
-            return [self._fallback_embedding(text) for text in texts]
-
-        all_embeddings = []
-
-        for i in range(0, len(texts), batch_size):
-            batch = texts[i : i + batch_size]
-            if not self._api_usable():
-                all_embeddings.extend(self._fallback_embedding(text) for text in batch)
-                continue
-            try:
-                batch_results = self._call_embedding_api(batch)
-                all_embeddings.extend(batch_results)
-            except Exception as e:
-                # Do NOT retry per-text via the API — if the batch failed, per-text
-                # calls will almost certainly fail too and multiply the latency.
-                self._record_api_failure(e)
-                all_embeddings.extend(self._fallback_embedding(text) for text in batch)
-
-        return all_embeddings
-
     def embed_texts_or_none(
         self, texts: List[str], batch_size: int = 32
     ) -> List[Optional[List[float]]]:
         """
         Embed texts for persistence in the vector index, returning ``None`` for
-        any text that could only be produced by the hash fallback.
+        any text the API could not embed.
 
-        Storing a real embedding for some chunks and a hash pseudo-embedding for
-        others makes them incomparable and silently corrupts retrieval, so when
-        the API is unavailable we persist ``None`` (the chunk stays searchable via
-        keyword fallback and can be re-embedded later) instead of fake vectors.
+        A stand-in vector would be incomparable with real ones and silently
+        corrupt retrieval, so when the API is unavailable we persist ``None``:
+        the chunk stays searchable via keyword fallback and can be re-embedded
+        later (scripts/reembed_chunks.py).
         """
-        if not self._api_usable():
+        if not self.is_available():
             return [None] * len(texts)
 
         results: List[Optional[List[float]]] = []
         for i in range(0, len(texts), batch_size):
             batch = texts[i : i + batch_size]
-            if not self._api_usable():
+            if not self.is_available():
                 results.extend([None] * len(batch))
                 continue
             try:
@@ -188,39 +121,6 @@ class EmbeddingService:
                 self._record_api_failure(e)
                 results.extend([None] * len(batch))
         return results
-
-    def compute_text_hash(self, text: str) -> str:
-        """
-        Compute a hash of the text for deduplication.
-
-        Args:
-            text: The text to hash
-
-        Returns:
-            SHA-256 hash of the text
-        """
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-    def truncate_text(self, text: str, max_tokens: int = 8000) -> str:
-        """
-        Truncate text to fit within token limit.
-
-        Args:
-            text: The text to truncate
-            max_tokens: Maximum number of tokens
-
-        Returns:
-            Truncated text
-        """
-        # Rough estimation: 1 token ≈ 4 characters for English
-        max_chars = max_tokens * 4
-        if len(text) <= max_chars:
-            return text
-        return text[:max_chars]
-
-    def get_embedding_dimension(self) -> int:
-        """Get the dimension of embedding vectors."""
-        return self.dimension
 
 
 def get_embedding_service() -> EmbeddingService:

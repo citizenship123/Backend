@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { LanguageToggle } from '@/components/language-toggle';
+import { useI18n } from '@/components/i18n-provider';
 import { api } from '@/lib/api';
 import { Card, PrimaryButton, SecondaryButton } from '@/components/ui';
 import {
@@ -15,6 +17,7 @@ import {
   Send,
   Unlink,
 } from 'lucide-react';
+import { errorMessage } from '@/lib/utils';
 
 interface LinkCode {
   link_code: string;
@@ -31,6 +34,7 @@ interface LinkStatus {
 
 export default function TelegramSettingsPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [status, setStatus] = useState<LinkStatus | null>(null);
   const [linkCode, setLinkCode] = useState<LinkCode | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
@@ -51,12 +55,13 @@ export default function TelegramSettingsPage() {
   }, []);
 
   useEffect(() => {
-    const token = api.getToken();
-    if (!token) {
-      router.push('/login');
-      return;
-    }
-    void fetchStatus().finally(() => setLoading(false));
+    void api.restoreSession().then((authenticated) => {
+      if (!authenticated) {
+        router.push('/login');
+        return;
+      }
+      void fetchStatus().finally(() => setLoading(false));
+    });
   }, [router, fetchStatus]);
 
   // While a code is displayed, poll link status and count down expiry
@@ -98,7 +103,7 @@ export default function TelegramSettingsPage() {
       setLinkCode(data);
       setSecondsLeft(data.expires_in);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to generate a link code');
+      setError(errorMessage(e, t('errors.linkCodeFailed')));
     } finally {
       setGenerating(false);
     }
@@ -110,7 +115,7 @@ export default function TelegramSettingsPage() {
       await api.unlinkTelegram();
       setStatus({ is_linked: false, telegram_username: null, telegram_id: null });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to unlink');
+      setError(errorMessage(e, t('errors.unlinkFailed')));
     }
   };
 
@@ -125,7 +130,7 @@ export default function TelegramSettingsPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">
         <Loader2 className="h-5 w-5 animate-spin text-primary" />
-        <span className="ml-3 text-sm font-medium">Loading settings</span>
+        <span className="ml-3 text-sm font-medium">{t('telegram.loading')}</span>
       </div>
     );
   }
@@ -139,9 +144,9 @@ export default function TelegramSettingsPage() {
             className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-foreground"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Back to dashboard
+            {t('telegram.back')}
           </Link>
-          <ThemeToggle />
+          <div className="flex items-center gap-1"><LanguageToggle /><ThemeToggle /></div>
         </div>
       </header>
 
@@ -151,9 +156,9 @@ export default function TelegramSettingsPage() {
             <Send className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
-            <h1 className="font-serif text-lg font-medium">Telegram</h1>
+            <h1 className="text-lg font-semibold">Telegram</h1>
             <p className="text-sm text-muted-foreground">
-              Get daily reminders, streaks, and quick quizzes in Telegram.
+              {t('telegram.description')}
             </p>
           </div>
         </div>
@@ -174,22 +179,22 @@ export default function TelegramSettingsPage() {
                 <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
               </span>
               <div>
-                <p className="font-serif text-lg font-medium">Telegram connected</p>
+                <p className="text-lg font-semibold">{t('telegram.connected')}</p>
                 <p className="text-sm text-muted-foreground">
                   {status.telegram_username
-                    ? `Linked to @${status.telegram_username}`
-                    : 'Your Telegram account is linked.'}
+                    ? t('telegram.linkedTo', { username: status.telegram_username })
+                    : t('telegram.linked')}
                 </p>
               </div>
             </div>
             <SecondaryButton onClick={handleUnlink} className="mt-6">
               <Unlink className="h-4 w-4" aria-hidden="true" />
-              Unlink account
+              {t('telegram.unlink')}
             </SecondaryButton>
           </Card>
         ) : linkCode ? (
           <Card className="p-5">
-            <p className="mb-1 text-sm font-medium">Your link code</p>
+            <p className="mb-1 text-sm font-medium">{t('telegram.code')}</p>
             <p className="mb-4 text-sm text-muted-foreground">
               Expires in {Math.floor(secondsLeft / 60)}:
               {String(secondsLeft % 60).padStart(2, '0')} — waiting for you to confirm in
@@ -202,7 +207,7 @@ export default function TelegramSettingsPage() {
               </code>
               <SecondaryButton onClick={handleCopy}>
                 <Copy className="h-4 w-4" aria-hidden="true" />
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? t('telegram.copied') : t('telegram.copy')}
               </SecondaryButton>
             </div>
 
@@ -214,7 +219,7 @@ export default function TelegramSettingsPage() {
                 className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
               >
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                Open in Telegram
+                {t('telegram.open')}
               </a>
             ) : (
               <p className="text-sm text-muted-foreground">
@@ -224,15 +229,14 @@ export default function TelegramSettingsPage() {
 
             <div className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Checking link status…
+              {t('telegram.checking')}
             </div>
           </Card>
         ) : (
           <Card className="p-5">
-            <p className="mb-1 font-serif text-lg font-medium">Connect your Telegram account</p>
+            <p className="mb-1 text-lg font-semibold">{t('telegram.connect')}</p>
             <p className="mb-6 text-sm text-muted-foreground">
-              Generate a one-time code, then open the bot (or send it the code) to finish
-              linking. The code expires after 5 minutes.
+              {t('telegram.connectHint')}
             </p>
             <PrimaryButton onClick={handleGenerate} disabled={generating}>
               {generating ? (
@@ -240,7 +244,7 @@ export default function TelegramSettingsPage() {
               ) : (
                 <Send className="h-4 w-4" aria-hidden="true" />
               )}
-              Connect Telegram
+              {t('telegram.connectButton')}
             </PrimaryButton>
           </Card>
         )}

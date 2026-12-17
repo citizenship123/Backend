@@ -13,8 +13,10 @@ import {
   Clock,
   Loader2,
   Timer,
+  Trophy,
 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
+import { useI18n } from '@/components/i18n-provider';
 import {
   Badge,
   Card,
@@ -23,10 +25,11 @@ import {
   Skeleton,
   StatCard,
 } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, type LearningPlanDay, type LearningPlanDetail } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 /** Fields may arrive as JSON strings or arrays — normalize defensively. */
-function parseJsonArray(value: unknown): any[] {
+function parseJsonArray(value: unknown): unknown[] {
   if (Array.isArray(value)) return value;
   if (typeof value === 'string' && value.trim()) {
     try {
@@ -39,6 +42,17 @@ function parseJsonArray(value: unknown): any[] {
   return [];
 }
 
+function describeSection(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return String(value);
+  const section = value as Record<string, unknown>;
+  const title = [section.title, section.section, section.document_title]
+    .find((part) => typeof part === 'string');
+  const label = typeof title === 'string' ? title : JSON.stringify(section);
+  return typeof section.pages === 'string' || typeof section.pages === 'number'
+    ? `${label} — pages ${section.pages}` : label;
+}
+
 function formatDate(value?: string | null) {
   if (!value) return null;
   const d = new Date(value);
@@ -47,11 +61,12 @@ function formatDate(value?: string | null) {
 }
 
 export default function LearningPlanDetailPage() {
+  const { t } = useI18n();
   const params = useParams<{ planId: string }>();
   const planId = Number(params?.planId);
 
-  const [plan, setPlan] = useState<any | null>(null);
-  const [days, setDays] = useState<any[]>([]);
+  const [plan, setPlan] = useState<LearningPlanDetail | null>(null);
+  const [days, setDays] = useState<LearningPlanDay[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [completingDay, setCompletingDay] = useState<number | null>(null);
@@ -59,7 +74,7 @@ export default function LearningPlanDetailPage() {
 
   const load = useCallback(async () => {
     if (!Number.isFinite(planId)) {
-      setError('Invalid plan.');
+      setError(t('errors.planInvalid'));
       setLoading(false);
       return;
     }
@@ -69,14 +84,14 @@ export default function LearningPlanDetailPage() {
         api.getLearningPlanDays(planId),
       ]);
       setPlan(planData);
-      setDays(Array.isArray(daysData) ? daysData : []);
+      setDays(daysData);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load this learning plan.');
+      setError(errorMessage(e, t('errors.planLoadFailed')));
     } finally {
       setLoading(false);
     }
-  }, [planId]);
+  }, [planId, t]);
 
   useEffect(() => {
     void load();
@@ -97,7 +112,7 @@ export default function LearningPlanDetailPage() {
       setDays((prev) =>
         prev.map((d) => (d?.day_number === dayNumber ? { ...d, is_completed: false } : d))
       );
-      setActionError(e instanceof Error ? e.message : 'Could not mark this day as complete.');
+      setActionError(errorMessage(e, t('errors.dayCompleteFailed')));
     } finally {
       setCompletingDay(null);
     }
@@ -128,7 +143,7 @@ export default function LearningPlanDetailPage() {
 
   if (loading) {
     return (
-      <AppShell title="Learning Plan">
+      <AppShell title={t('nav.learningPlan')}>
         <div className="mx-auto max-w-3xl">
           {backLink}
           <Skeleton className="h-48" />
@@ -144,7 +159,7 @@ export default function LearningPlanDetailPage() {
 
   if (error || !plan) {
     return (
-      <AppShell title="Learning Plan">
+      <AppShell title={t('nav.learningPlan')}>
         <div className="mx-auto max-w-3xl">
           {backLink}
           <EmptyState
@@ -166,7 +181,7 @@ export default function LearningPlanDetailPage() {
   }
 
   return (
-    <AppShell title="Learning Plan">
+    <AppShell title={t('nav.learningPlan')}>
       <div className="mx-auto max-w-3xl">
         {backLink}
 
@@ -181,7 +196,10 @@ export default function LearningPlanDetailPage() {
                 <p className="mt-1 text-sm text-muted-foreground">{plan.description}</p>
               )}
             </div>
-            {plan?.is_active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}
+            <div className="flex gap-2">
+              {plan?.ai_model && <Badge tone="info">AI personalized</Badge>}
+              {plan?.is_active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}
+            </div>
           </div>
           <div className="mt-5">
             <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground">
@@ -215,6 +233,16 @@ export default function LearningPlanDetailPage() {
           )}
         </div>
 
+        {pct === 100 && (
+          <Card className="mt-6 border-amber-400/40 bg-amber-400/10 p-6 text-center">
+            <Trophy className="mx-auto h-10 w-10 text-amber-500" aria-hidden="true" />
+            <h2 className="mt-3 text-xl font-semibold">Plan complete! 🎉</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              You showed up for every day. Take a moment to enjoy the win.
+            </p>
+          </Card>
+        )}
+
         {actionError && (
           <div className="mt-4 flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
@@ -237,8 +265,12 @@ export default function LearningPlanDetailPage() {
               const dayNumber = day?.day_number;
               const isCompleted = !!day?.is_completed;
               const isCurrent = currentDayNumber != null && dayNumber === currentDayNumber;
-              const activities = parseJsonArray(day?.activities);
-              const sections = parseJsonArray(day?.document_sections);
+              const isLocked = !isCompleted && !isCurrent;
+              const activities = day.activities ?? [];
+              const sectionValue = day.document_sections && typeof day.document_sections === 'object' &&
+                !Array.isArray(day.document_sections) && 'sections' in day.document_sections
+                ? day.document_sections.sections : day.document_sections;
+              const sections = parseJsonArray(sectionValue);
               const scheduled = formatDate(day?.scheduled_date);
               const busy = completingDay === dayNumber;
 
@@ -299,7 +331,7 @@ export default function LearningPlanDetailPage() {
 
                     {activities.length > 0 && (
                       <ul className="mt-3 space-y-2">
-                        {activities.map((activity: any, i: number) => (
+                        {activities.map((activity, i) => (
                           <li key={i} className="flex items-start gap-2 text-sm">
                             {activity?.type && (
                               <Badge tone="default">
@@ -309,7 +341,7 @@ export default function LearningPlanDetailPage() {
                               </Badge>
                             )}
                             <span className="min-w-0 flex-1 text-muted-foreground">
-                              {activity?.description || activity?.title || ''}
+                              {activity.description}
                               {activity?.duration ? ` (${activity.duration} min)` : ''}
                             </span>
                           </li>
@@ -324,18 +356,8 @@ export default function LearningPlanDetailPage() {
                           Reading
                         </p>
                         <ul className="space-y-1 text-xs text-muted-foreground">
-                          {sections.map((section: any, i: number) => (
-                            <li key={i} className="truncate">
-                              {typeof section === 'string'
-                                ? section
-                                : section?.title ||
-                                  section?.section ||
-                                  section?.document_title ||
-                                  JSON.stringify(section)}
-                              {typeof section === 'object' && section?.pages
-                                ? ` — pages ${section.pages}`
-                                : ''}
-                            </li>
+                          {sections.map((section, i) => (
+                            <li key={i} className="truncate">{describeSection(section)}</li>
                           ))}
                         </ul>
                       </div>
@@ -345,7 +367,7 @@ export default function LearningPlanDetailPage() {
                       <div className="mt-4">
                         <PrimaryButton
                           onClick={() => completeDay(dayNumber)}
-                          disabled={completingDay !== null}
+                          disabled={completingDay !== null || isLocked}
                         >
                           {busy ? (
                             <>
@@ -355,7 +377,7 @@ export default function LearningPlanDetailPage() {
                           ) : (
                             <>
                               <Check className="h-4 w-4" />
-                              Mark complete
+                              {isLocked ? `Complete day ${currentDayNumber} first` : 'Mark complete'}
                             </>
                           )}
                         </PrimaryButton>

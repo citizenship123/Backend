@@ -33,19 +33,7 @@ from .learning import (
     LearningPlanDayResponse,
     LearningPlanResponse,
 )
-from .payment import (
-    CancelSubscriptionRequest,
-    CheckoutSessionRequest,
-    CheckoutSessionResponse,
-    PaymentConfigResponse,
-    PaymentResponse,
-    PortalSessionResponse,
-    SubscriptionResponse,
-    UsageResponse,
-)
-from .quiz import (  # Generation; Quiz; Questions; Attempts; Answers; Statistics; Adaptive; Enums
-    AdaptiveQuizConfig,
-    AdaptiveQuizState,
+from .quiz import (  # Generation; Quiz; Questions; Attempts; Answers; Statistics; Enums
     QuestionType,
     QuizAnswerCreate,
     QuizAnswerDetailResponse,
@@ -70,6 +58,16 @@ from .quiz import (  # Generation; Quiz; Questions; Attempts; Answers; Statistic
 from .telegram import (
     TelegramUserResponse,
     TelegramWebhookUpdate,
+)
+from .workspace import (
+    JoinByCodeRequest,
+    MemberRoleUpdate,
+    SharedDocumentResponse,
+    WorkspaceCreate,
+    WorkspaceDetailResponse,
+    WorkspaceMemberResponse,
+    WorkspaceResponse,
+    WorkspaceUpdate,
 )
 
 __all__ = [
@@ -105,8 +103,6 @@ __all__ = [
     "QuizAnswerDetailResponse",
     "QuizStatisticsResponse",
     "UserQuizHistoryResponse",
-    "AdaptiveQuizConfig",
-    "AdaptiveQuizState",
     "QuizDifficulty",
     "QuestionType",
     # Learning
@@ -126,13 +122,13 @@ __all__ = [
     # Telegram
     "TelegramUserResponse",
     "TelegramWebhookUpdate",
-    # Payment
-    "PaymentConfigResponse",
-    "CheckoutSessionRequest",
-    "CheckoutSessionResponse",
-    "PortalSessionResponse",
-    "SubscriptionResponse",
-    "PaymentResponse",
-    "UsageResponse",
-    "CancelSubscriptionRequest",
+    # Workspace
+    "WorkspaceCreate",
+    "WorkspaceUpdate",
+    "WorkspaceResponse",
+    "WorkspaceDetailResponse",
+    "WorkspaceMemberResponse",
+    "JoinByCodeRequest",
+    "MemberRoleUpdate",
+    "SharedDocumentResponse",
 ]

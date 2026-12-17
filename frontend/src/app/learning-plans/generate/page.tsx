@@ -3,20 +3,16 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { api } from '@/lib/api';
+import { api, DocumentSummary } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { Card, PrimaryButton } from '@/components/ui';
 import { CalendarDays, FileText, Loader2, UploadCloud } from 'lucide-react';
-
-interface DocumentSummary {
-  id: number;
-  title: string | null;
-  original_filename: string;
-  status: string;
-}
+import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 export default function GenerateLearningPlanPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<number[]>([]);
   const [totalDays, setTotalDays] = useState(30);
@@ -34,13 +30,13 @@ export default function GenerateLearningPlanPage() {
 
     api
       .listDocuments({ limit: 100 })
-      .then((docs: any) => {
-        const completed = (docs as DocumentSummary[]).filter((d) => d.status === 'completed');
+      .then((docs) => {
+        const completed = docs.filter((d) => d.status === 'completed');
         setDocuments(completed);
         if (completed.length === 1) setSelectedDocIds([completed[0].id]);
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => setError(t('docs.loadFailed')));
+  }, [t]);
 
   const toggleDoc = (id: number) => {
     setSelectedDocIds((prev) =>
@@ -49,8 +45,12 @@ export default function GenerateLearningPlanPage() {
   };
 
   const handleGenerate = async () => {
-    setLoading(true);
     setError('');
+    if (!title.trim() && !focusAreas.trim() && selectedDocIds.length === 0) {
+      setError(t('planGen.required'));
+      return;
+    }
+    setLoading(true);
     try {
       const plan = (await api.generateLearningPlan({
         total_days: totalDays,
@@ -65,20 +65,20 @@ export default function GenerateLearningPlanPage() {
       // Land on the new plan itself (the dashboard no longer has plan tabs).
       router.push(plan?.id ? `/learning-plans/${plan.id}` : '/learning-plans');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate the plan. Try again.');
+      setError(errorMessage(err, t('planGen.failed')));
       setLoading(false);
     }
   };
 
   return (
-    <AppShell title="Create a learning plan">
+    <AppShell title={t('dashboard.createPlan')}>
       <div className="mx-auto max-w-3xl">
         <div className="mb-6 flex items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <CalendarDays className="h-5 w-5" aria-hidden="true" />
           </span>
           <p className="text-sm text-muted-foreground">
-            A day-by-day schedule built around your materials, goals, and available time.
+            {t('planGen.intro')}
           </p>
         </div>
 
@@ -91,27 +91,26 @@ export default function GenerateLearningPlanPage() {
 
           <div>
             <label className="mb-2 block text-sm font-medium">
-              What are you studying for?{' '}
-              <span className="font-normal text-muted-foreground">(optional)</span>
+              {t('planGen.studyFor')}
             </label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Biology final exam"
+              placeholder={t('planGen.studyPlaceholder')}
               className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
             />
           </div>
 
           <div>
             <label className="mb-2 block text-sm font-medium">
-              Tell the planner more{' '}
-              <span className="font-normal text-muted-foreground">(optional)</span>
+              {t('planGen.more')}{' '}
+              <span className="font-normal text-muted-foreground">{t('auth.optional')}</span>
             </label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. I struggle with the formulas, and my exam is at the end of the month."
+              placeholder={t('planGen.morePlaceholder')}
               rows={3}
               className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
             />
@@ -120,7 +119,7 @@ export default function GenerateLearningPlanPage() {
           <div className="grid gap-6 sm:grid-cols-2">
             <div>
               <label className="mb-2 block text-sm font-medium">
-                Plan length: <span className="text-primary">{totalDays} days</span>
+                {t('planGen.days')}: <span className="text-primary">{totalDays}</span>
               </label>
               <input
                 type="range"
@@ -133,7 +132,7 @@ export default function GenerateLearningPlanPage() {
             </div>
             <div>
               <label className="mb-2 block text-sm font-medium">
-                Study time: <span className="text-primary">{hoursPerDay}h / day</span>
+                {t('planGen.hours')}: <span className="text-primary">{hoursPerDay}</span>
               </label>
               <input
                 type="range"
@@ -149,20 +148,19 @@ export default function GenerateLearningPlanPage() {
 
           <div>
             <label className="mb-2 block text-sm font-medium">
-              Base it on your documents{' '}
-              <span className="font-normal text-muted-foreground">(recommended)</span>
+              {t('planGen.sources')}
             </label>
             {documents.length === 0 ? (
               <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-4">
                 <p className="text-sm text-muted-foreground">
-                  No documents yet — the plan will be a general template.
+                  {t('planGen.noSources')}
                 </p>
                 <Link
                   href="/documents/upload"
                   className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border bg-card px-4 text-sm font-medium shadow-sm transition hover:bg-accent"
                 >
                   <UploadCloud className="h-4 w-4" aria-hidden="true" />
-                  Upload
+                  {t('action.upload')}
                 </Link>
               </div>
             ) : (
@@ -192,13 +190,13 @@ export default function GenerateLearningPlanPage() {
 
           <div>
             <label className="mb-2 block text-sm font-medium">
-              Focus areas <span className="font-normal text-muted-foreground">(optional, comma-separated)</span>
+              {t('planGen.focus')} <span className="font-normal text-muted-foreground">{t('auth.optional')}</span>
             </label>
             <input
               type="text"
               value={focusAreas}
               onChange={(e) => setFocusAreas(e.target.value)}
-              placeholder="e.g. photosynthesis, cell division, revision"
+              placeholder={t('planGen.focusPlaceholder')}
               className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
             />
           </div>
@@ -207,12 +205,12 @@ export default function GenerateLearningPlanPage() {
             {loading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Building your plan — this can take up to half a minute…
+                {t('planGen.generating')}
               </>
             ) : (
               <>
                 <CalendarDays className="h-4 w-4" aria-hidden="true" />
-                Generate learning plan
+                {t('planGen.generate')}
               </>
             )}
           </PrimaryButton>

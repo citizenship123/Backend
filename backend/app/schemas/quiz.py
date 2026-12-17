@@ -135,11 +135,9 @@ class QuizQuestionResponse(BaseModel):
     option_b: Optional[str] = None
     option_c: Optional[str] = None
     option_d: Optional[str] = None
-    correct_answer: str
-    explanation: Optional[str] = None
+    is_true_false: bool
     source_chunk_id: Optional[int] = None
     source_page: Optional[int] = None
-    source_text: Optional[str] = None
     difficulty: QuizDifficulty
     points: int
     order_index: int
@@ -159,8 +157,7 @@ class QuizQuestionWithCitationResponse(BaseModel):
     option_b: Optional[str] = None
     option_c: Optional[str] = None
     option_d: Optional[str] = None
-    correct_answer: str
-    explanation: Optional[str] = None
+    is_true_false: bool
     difficulty: QuizDifficulty
     points: int
     order_index: int
@@ -333,32 +330,101 @@ class UserQuizHistoryResponse(BaseModel):
     performance_trend: List[Dict[str, Any]]
 
 
-# === Adaptive Quiz Schemas ===
+# === Attempt endpoints ===
 
 
-class AdaptiveQuizConfig(BaseModel):
-    """Configuration for adaptive quiz generation."""
+class AttemptStartedResponse(BaseModel):
+    """An attempt that was just started, or the in-progress one being resumed."""
 
-    initial_difficulty: QuizDifficulty = Field(default=QuizDifficulty.MEDIUM)
-    min_difficulty: QuizDifficulty = Field(default=QuizDifficulty.EASY)
-    max_difficulty: QuizDifficulty = Field(default=QuizDifficulty.HARD)
-    difficulty_step: float = Field(default=0.5, ge=0.1, le=1.0)
-    performance_threshold_high: float = Field(default=0.8, ge=0.6, le=1.0)
-    performance_threshold_low: float = Field(default=0.5, ge=0.0, le=0.7)
-    max_consecutive_same_difficulty: int = Field(default=3, ge=1, le=10)
+    id: int
+    user_id: int
+    quiz_id: int
+    status: str
+    started_at: datetime
+    time_limit_minutes: Optional[int] = None
 
 
-class AdaptiveQuizState(BaseModel):
-    """State tracking for adaptive quiz."""
+class AnswerSourceCitation(BaseModel):
+    """Where in the learner's material a question came from."""
 
-    current_difficulty: QuizDifficulty
-    questions_answered: int = 0
-    correct_answers: int = 0
-    consecutive_correct: int = 0
-    consecutive_incorrect: int = 0
-    difficulty_changes: int = 0
-    question_difficulty_history: List[QuizDifficulty] = []
-    question_results: List[bool] = []
+    chunk_id: Optional[int] = None
+    page: Optional[int] = None
+    text: Optional[str] = None
+
+
+class AttemptSummary(BaseModel):
+    id: int
+    quiz_id: int
+    quiz_title: str
+    status: str
+    score: float
+    total_points: int
+    earned_points: int
+    passed: bool
+    started_at: datetime
+    completed_at: Optional[datetime] = None
+    time_spent_seconds: Optional[int] = None
+
+
+class AttemptQuestionReview(BaseModel):
+    """One answered question with the learner's answer and the correct one."""
+
+    id: int
+    question_text: str
+    question_type: str
+    options: Optional[Dict[str, Optional[str]]] = None
+    user_answer: str
+    correct_answer: str
+    is_correct: bool
+    points_earned: int
+    max_points: int
+    explanation: Optional[str] = None
+    ai_feedback: Optional[str] = None
+    ai_confidence: Optional[float] = None
+    source_citation: Optional[AnswerSourceCitation] = None
+
+
+class AttemptReviewResponse(BaseModel):
+    attempt: AttemptSummary
+    questions: List[AttemptQuestionReview]
+
+
+class AnswerResultResponse(BaseModel):
+    """The graded outcome of one submitted answer."""
+
+    question_id: int
+    is_correct: bool
+    answer: str
+    correct_answer: Optional[str] = None
+    explanation: Optional[str] = None
+    source_citation: Optional[AnswerSourceCitation] = None
+    points_earned: int
+    ai_feedback: Optional[str] = None
+    ai_confidence: Optional[float] = None
+    attempt_completed: bool
+
+
+class BatchAnswerResult(BaseModel):
+    """Per-question outcome of a batch: either the grade or why it failed."""
+
+    question_id: int
+    is_correct: Optional[bool] = None
+    explanation: Optional[str] = None
+    error: Optional[str] = None
+
+
+class BatchAttemptState(BaseModel):
+    id: int
+    score: float
+    passed: bool
+    total_points: int
+    earned_points: int
+    completed_at: Optional[datetime] = None
+
+
+class BatchAnswerResponse(BaseModel):
+    results: List[BatchAnswerResult]
+    attempt: BatchAttemptState
 
 
 # Update forward references

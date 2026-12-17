@@ -3,32 +3,28 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { api, Quiz } from '@/lib/api';
+import { api, DocumentSummary, Quiz } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
+import { useI18n } from '@/components/i18n-provider';
 import { Card, PrimaryButton } from '@/components/ui';
 import { BookOpenCheck, FileText, Loader2, UploadCloud } from 'lucide-react';
-
-interface DocumentSummary {
-  id: number;
-  title: string | null;
-  original_filename: string;
-  status: string;
-}
+import { errorMessage } from '@/lib/utils';
 
 const DIFFICULTIES = [
-  { value: 'easy', label: 'Easy', hint: 'Recall the basics' },
-  { value: 'medium', label: 'Medium', hint: 'Apply what you learned' },
-  { value: 'hard', label: 'Hard', hint: 'Deep understanding' },
+  { value: 'easy', labelKey: 'quiz.easy', hintKey: 'quiz.easyHint' },
+  { value: 'medium', labelKey: 'quiz.medium', hintKey: 'quiz.mediumHint' },
+  { value: 'hard', labelKey: 'quiz.hard', hintKey: 'quiz.hardHint' },
 ];
 
 const QUESTION_TYPES = [
-  { value: 'mcq', label: 'Multiple choice' },
-  { value: 'short_answer', label: 'Short answer' },
-  { value: 'true_false', label: 'True / False' },
-  { value: 'fill_blank', label: 'Fill in the blank' },
+  { value: 'mcq', labelKey: 'quiz.mcq' },
+  { value: 'short_answer', labelKey: 'quiz.short' },
+  { value: 'true_false', labelKey: 'quiz.trueFalse' },
+  { value: 'fill_blank', labelKey: 'quiz.blank' },
 ];
 
 export default function GenerateQuizPage() {
+  const { t, language: interfaceLanguage } = useI18n();
   const router = useRouter();
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [documentsLoaded, setDocumentsLoaded] = useState(false);
@@ -42,6 +38,8 @@ export default function GenerateQuizPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => setLanguage(interfaceLanguage), [interfaceLanguage]);
+
   useEffect(() => {
     // Deep-linked from a gap or the chat ("Practice this topic") — prefill the
     // topic so the user can generate in one tap.
@@ -50,8 +48,7 @@ export default function GenerateQuizPage() {
 
     api
       .listDocuments({ limit: 100 })
-      .then((docs: any) => {
-        const all = docs as DocumentSummary[];
+      .then((all) => {
         const completed = all.filter((d) => d.status === 'completed');
         setDocuments(completed);
         setProcessingCount(
@@ -65,9 +62,9 @@ export default function GenerateQuizPage() {
           setSelectedDocIds([completed[0].id]);
         }
       })
-      .catch(() => setError('Could not load your documents. Refresh to try again.'))
+      .catch(() => setError(t('docs.loadFailed')))
       .finally(() => setDocumentsLoaded(true));
-  }, []);
+  }, [t]);
 
   // While a document is still processing, poll so it becomes selectable the
   // moment it's ready — no manual refresh needed.
@@ -76,14 +73,14 @@ export default function GenerateQuizPage() {
     const timer = setTimeout(() => {
       api
         .listDocuments({ limit: 100 })
-        .then((docs: any) => {
-          const all = docs as DocumentSummary[];
+        .then((all) => {
           setDocuments(all.filter((d) => d.status === 'completed'));
           setProcessingCount(
             all.filter((d) => d.status === 'pending' || d.status === 'processing').length
           );
         })
-        .catch(() => {});
+        // A failed poll is retried by the next timer; the list already shown stays valid.
+        .catch(() => undefined);
     }, 4000);
     return () => clearTimeout(timer);
   }, [processingCount]);
@@ -104,11 +101,11 @@ export default function GenerateQuizPage() {
 
   const handleGenerate = async () => {
     if (selectedDocIds.length === 0) {
-      setError('Pick at least one document to quiz yourself on.');
+      setError(t('quiz.selectDoc'));
       return;
     }
     if (questionTypes.length === 0) {
-      setError('Pick at least one question type.');
+      setError(t('quiz.selectType'));
       return;
     }
 
@@ -125,20 +122,20 @@ export default function GenerateQuizPage() {
       })) as Quiz;
       router.push(`/quizzes/${quiz.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate the quiz. Try again.');
+      setError(errorMessage(err, t('quiz.failed')));
       setLoading(false);
     }
   };
 
   return (
-    <AppShell title="Generate a quiz">
+    <AppShell title={t('dashboard.generateQuiz')}>
       <div className="mx-auto max-w-3xl">
         <div className="mb-6 flex items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <BookOpenCheck className="h-5 w-5" aria-hidden="true" />
           </span>
           <p className="text-sm text-muted-foreground">
-            The questions come straight from your uploaded materials.
+            {t('quiz.intro')}
           </p>
         </div>
 
@@ -150,34 +147,31 @@ export default function GenerateQuizPage() {
           )}
 
           <div>
-            <label className="mb-2 block text-sm font-medium">Your documents</label>
+            <label className="mb-2 block text-sm font-medium">{t('quiz.documents')}</label>
             {!documentsLoaded ? (
               <div className="flex items-center gap-2 rounded-lg border px-4 py-6 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Loading documents…
+                {t('quiz.loadingDocs')}
               </div>
             ) : documents.length === 0 && processingCount > 0 ? (
               <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-4 py-8 text-center">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden="true" />
                 <p className="text-sm text-muted-foreground">
-                  Your document{processingCount === 1 ? ' is' : 's are'} still being prepared.
-                  This page will update on its own — quizzes unlock as soon as
-                  {processingCount === 1 ? ' it is' : ' they are'} ready.
+                  {t('quiz.processing')}
                 </p>
               </div>
             ) : documents.length === 0 ? (
               <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-4 py-8 text-center">
                 <FileText className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
                 <p className="text-sm text-muted-foreground">
-                  You have no processed documents yet. Upload your study material first —
-                  quizzes are generated from it.
+                  {t('quiz.noDocs')}
                 </p>
                 <Link
                   href="/documents/upload"
                   className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
                 >
                   <UploadCloud className="h-4 w-4" aria-hidden="true" />
-                  Upload a document
+                  {t('dashboard.uploadDocument')}
                 </Link>
               </div>
             ) : (
@@ -207,7 +201,7 @@ export default function GenerateQuizPage() {
 
           <div>
             <label className="mb-2 block text-sm font-medium">
-              Number of questions: <span className="text-primary">{numQuestions}</span>
+              {t('quiz.count')}: <span className="text-primary">{numQuestions}</span>
             </label>
             <input
               type="range"
@@ -220,7 +214,7 @@ export default function GenerateQuizPage() {
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-medium">Difficulty</label>
+            <label className="mb-2 block text-sm font-medium">{t('quiz.difficulty')}</label>
             <div className="grid gap-2 sm:grid-cols-3">
               {DIFFICULTIES.map((d) => (
                 <button
@@ -232,27 +226,27 @@ export default function GenerateQuizPage() {
                       : 'hover:bg-accent'
                   }`}
                 >
-                  <span className="block text-sm font-semibold">{d.label}</span>
-                  <span className="block text-xs text-muted-foreground">{d.hint}</span>
+                  <span className="block text-sm font-semibold">{t(d.labelKey)}</span>
+                  <span className="block text-xs text-muted-foreground">{t(d.hintKey)}</span>
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-medium">Question types</label>
+            <label className="mb-2 block text-sm font-medium">{t('quiz.types')}</label>
             <div className="flex flex-wrap gap-2">
-              {QUESTION_TYPES.map((t) => (
+              {QUESTION_TYPES.map((questionType) => (
                 <button
-                  key={t.value}
-                  onClick={() => toggleQuestionType(t.value)}
+                  key={questionType.value}
+                  onClick={() => toggleQuestionType(questionType.value)}
                   className={`rounded-full border px-4 py-1.5 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10 ${
-                    questionTypes.includes(t.value)
+                    questionTypes.includes(questionType.value)
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'hover:bg-accent'
                   }`}
                 >
-                  {t.label}
+                  {t(questionType.labelKey)}
                 </button>
               ))}
             </div>
@@ -260,7 +254,7 @@ export default function GenerateQuizPage() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-2 block text-sm font-medium">Language</label>
+              <label className="mb-2 block text-sm font-medium">{t('quiz.language')}</label>
               <select
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
@@ -273,13 +267,13 @@ export default function GenerateQuizPage() {
             </div>
             <div>
               <label className="mb-2 block text-sm font-medium">
-                Topic <span className="font-normal text-muted-foreground">(optional)</span>
+                {t('quiz.topic')} <span className="font-normal text-muted-foreground">{t('auth.optional')}</span>
               </label>
               <input
                 type="text"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
-                placeholder="e.g. Photosynthesis"
+                placeholder={t('quiz.topicPlaceholder')}
                 className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
               />
             </div>
@@ -293,12 +287,12 @@ export default function GenerateQuizPage() {
             {loading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Creating your quiz — this takes a few seconds…
+                {t('quiz.generating')}
               </>
             ) : (
               <>
                 <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
-                Generate quiz
+                {t('dashboard.generateQuiz')}
               </>
             )}
           </PrimaryButton>

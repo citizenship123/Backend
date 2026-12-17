@@ -1,13 +1,11 @@
 // Use the build-time env var when present. Otherwise fall back by host so a
 // deployed build still reaches the hosted API even if NEXT_PUBLIC_API_URL was
 // never set on the platform — only local dev falls back to localhost.
-const FALLBACK_API =
+const API_URL =
   typeof window !== 'undefined' &&
   !/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
-    ? 'https://ilm-ai-api.onrender.com/api/v1'
-    : 'http://localhost:8000/api/v1';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || FALLBACK_API;
+    ? '/api/v1'
+    : process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 export interface User {
   id: number;
@@ -18,11 +16,12 @@ export interface User {
   is_verified: boolean;
   role: string;
   preferred_language: string;
+  /** False for Google-only accounts, which have no password to change. */
+  has_password: boolean;
 }
 
 export interface AuthResponse {
   access_token: string;
-  refresh_token: string;
   token_type: string;
   user: User;
 }
@@ -36,11 +35,9 @@ export interface QuizQuestion {
   option_b?: string | null;
   option_c?: string | null;
   option_d?: string | null;
-  correct_answer: string;
-  explanation?: string | null;
+  is_true_false: boolean;
   source_chunk_id?: number | null;
   source_page?: number | null;
-  source_text?: string | null;
   difficulty: string;
   points: number;
   order_index: number;
@@ -64,6 +61,91 @@ export interface Quiz {
   questions?: QuizQuestion[];
 }
 
+export type PostKind = 'topic' | 'question' | 'project' | 'update';
+
+export interface WorkspacePost {
+  id: number;
+  author_name: string;
+  kind: PostKind | 'ai' | 'ai_error';
+  body: string;
+  parent_id: number | null;
+  resolved: boolean;
+  created_at: string;
+  can_manage: boolean;
+  /** True when this message was sent to Ilm AI. */
+  asks_ai: boolean;
+  /** Set on an AI reply: the message it answers, with enough to quote it. */
+  reply_to_id: number | null;
+  reply_to_author: string | null;
+  reply_to_excerpt: string | null;
+  /** The file attached to the message, while it is still shared in the group. */
+  attachment: PostAttachment | null;
+}
+
+export interface PostAttachment {
+  id: number;
+  title: string | null;
+  original_filename: string;
+  file_type: string;
+  status: string;
+}
+
+/** One question to Ilm AI and its answer, as shown in the group's AI panel. */
+export interface WorkspaceAiExchange {
+  question: WorkspacePost;
+  /** null while the answer is still being generated. */
+  answer: WorkspacePost | null;
+  /** The mini-group it was asked in; null when asked from the AI panel. */
+  topic_id: number | null;
+  topic_name: string | null;
+}
+
+export type WorkspaceRole = 'owner' | 'admin' | 'member';
+export type WorkspaceVisibility = 'private' | 'public';
+
+export interface Workspace {
+  id: number;
+  uuid: string;
+  name: string;
+  description?: string | null;
+  subject?: string | null;
+  visibility: WorkspaceVisibility;
+  created_at: string;
+  member_count: number;
+  document_count: number;
+  /** null when browsing Discover and not yet a member */
+  my_role?: WorkspaceRole | null;
+  /** only sent to members who can manage the workspace */
+  join_code?: string | null;
+  join_code_enabled?: boolean | null;
+}
+
+export interface WorkspaceMember {
+  user_id: number;
+  full_name?: string | null;
+  email?: string | null;
+  avatar_url?: string | null;
+  role: WorkspaceRole;
+  joined_at: string;
+}
+
+export interface WorkspaceDetail extends Workspace {
+  members: WorkspaceMember[];
+}
+
+export interface SharedDocument {
+  id: number;
+  title?: string | null;
+  original_filename: string;
+  file_type: string;
+  status: string;
+  topic?: string | null;
+  created_at: string;
+  shared_by_id: number;
+  shared_by_name?: string | null;
+  is_mine: boolean;
+}
+
 export interface ScoreTrendPoint {
   date: string;
   average_score: number;
@@ -74,7 +156,6 @@ export interface ProfileStats {
   email: string;
   full_name?: string | null;
   member_since?: string | null;
-  plan: string;
   sessions_completed: number;
   average_score?: number | null;
   best_score?: number | null;
@@ -96,7 +177,6 @@ export interface ProfileStats {
   } | null;
   current_streak?: number | null;
   best_streak?: number | null;
-  usage: Usage;
 }
 
 export interface LearningGoal {
@@ -109,57 +189,163 @@ export interface LearningGoal {
   created_at: string;
 }
 
-export interface Usage {
-  plan: string;
-  is_premium: boolean;
-  quizzes_today: number;
-  quiz_daily_limit?: number | null;
-  documents_count: number;
-  document_limit?: number | null;
-  quiz_remaining_today?: number | null;
-  uploads_remaining?: number | null;
-}
-
-export interface Subscription {
-  status: string;
-  plan: string;
-  is_premium: boolean;
-  interval?: string | null;
-  amount: number;
-  currency: string;
-  current_period_end?: string | null;
-  days_until_renewal?: number | null;
-  cancel_at_period_end: boolean;
-  canceled_at?: string | null;
-}
-
-export interface PaymentRecord {
+/** The fields of a document that listing screens rely on. */
+export interface DocumentSummary {
   id: number;
-  amount: number;
-  currency: string;
+  title: string;
+  original_filename: string;
   status: string;
-  payment_type: string;
-  description?: string | null;
-  receipt_url?: string | null;
-  created_at: string;
-  paid_at?: string | null;
+}
+
+export interface LearningPlanDetail {
+  id: number;
+  title: string;
+  description: string | null;
+  total_days: number;
+  hours_per_day: number;
+  completion_percentage: number;
+  ai_model: string | null;
+  is_active: boolean;
+}
+
+/** A plan as shown in the plans list, with its schedule position. */
+export interface LearningPlanSummary extends LearningPlanDetail {
+  start_date: string | null;
+  current_day: number | null;
+}
+
+export interface LearningPlanDay {
+  id: number;
+  day_number: number;
+  title: string;
+  scheduled_date: string | null;
+  estimated_minutes: number;
+  is_completed: boolean;
+  activities: Array<{ type: string; duration: number; description: string }> | null;
+  document_sections: unknown;
+}
+
+export interface ChatCitation {
+  index: number;
+  document_id: number;
+  document_title: string;
+  page_number?: number;
+  section_title?: string | null;
+  content: string;
+}
+
+export interface UploadedDocument {
+  id: number;
+  title: string | null;
+  original_filename: string;
+  total_chunks: number;
+  status: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseLearningPlan(value: unknown): LearningPlanDetail {
+  if (!isRecord(value) || typeof value.id !== 'number' || typeof value.title !== 'string' ||
+      typeof value.total_days !== 'number' || typeof value.hours_per_day !== 'number' ||
+      typeof value.completion_percentage !== 'number' || typeof value.is_active !== 'boolean') {
+    throw new Error('Invalid learning plan response');
+  }
+  return {
+    id: value.id,
+    title: value.title,
+    description: typeof value.description === 'string' ? value.description : null,
+    total_days: value.total_days,
+    hours_per_day: value.hours_per_day,
+    completion_percentage: value.completion_percentage,
+    ai_model: typeof value.ai_model === 'string' ? value.ai_model : null,
+    is_active: value.is_active,
+  };
+}
+
+function parseLearningPlanSummaries(value: unknown): LearningPlanSummary[] {
+  if (!Array.isArray(value)) throw new Error('Invalid learning plans response');
+  return value.map((item: unknown) => ({
+    ...parseLearningPlan(item),
+    start_date: isRecord(item) && typeof item.start_date === 'string' ? item.start_date : null,
+    current_day: isRecord(item) && typeof item.current_day === 'number' ? item.current_day : null,
+  }));
+}
+
+function parseLearningPlanDays(value: unknown): LearningPlanDay[] {
+  if (!Array.isArray(value)) throw new Error('Invalid learning plan days response');
+  return value.map((day: unknown) => {
+    if (!isRecord(day) || typeof day.id !== 'number' || typeof day.day_number !== 'number' ||
+        typeof day.title !== 'string' || typeof day.is_completed !== 'boolean' ||
+        typeof day.estimated_minutes !== 'number') {
+      throw new Error('Invalid learning plan day response');
+    }
+    return {
+      id: day.id,
+      day_number: day.day_number,
+      title: day.title,
+      scheduled_date: typeof day.scheduled_date === 'string' ? day.scheduled_date : null,
+      estimated_minutes: day.estimated_minutes,
+      is_completed: day.is_completed,
+      activities: Array.isArray(day.activities) ? day.activities.flatMap((activity: unknown) => {
+        if (!isRecord(activity) || typeof activity.type !== 'string' ||
+            typeof activity.duration !== 'number' || typeof activity.description !== 'string') return [];
+        return [{ type: activity.type, duration: activity.duration, description: activity.description }];
+      }) : null,
+      document_sections: day.document_sections,
+    };
+  });
+}
+
+function parseCitations(value: unknown): ChatCitation[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): ChatCitation[] => {
+    if (!isRecord(entry) || typeof entry.document_id !== 'number' ||
+        typeof entry.index !== 'number' || typeof entry.content !== 'string') return [];
+    return [{
+      index: entry.index,
+      document_id: entry.document_id,
+      document_title: typeof entry.document_title === 'string' ? entry.document_title : 'Document',
+      page_number: typeof entry.page_number === 'number' ? entry.page_number : undefined,
+      section_title: typeof entry.section_title === 'string' ? entry.section_title : null,
+      content: entry.content,
+    }];
+  });
+}
+
+function parseStreamDone(value: Record<string, unknown>) {
+  if (typeof value.conversation_id !== 'number' || typeof value.message_id !== 'number' ||
+      typeof value.confidence !== 'string' || typeof value.model !== 'string' ||
+      typeof value.tokens_used !== 'number') {
+    throw new Error('Invalid chat stream response');
+  }
+  return {
+    citations: parseCitations(value.citations),
+    confidence: value.confidence,
+    model: value.model,
+    tokens_used: value.tokens_used,
+    conversation_id: value.conversation_id,
+    message_id: value.message_id,
+    knowledge_gap: isRecord(value.knowledge_gap) ? value.knowledge_gap : null,
+  };
 }
 
 class ApiClient {
   private token: string | null = null;
-  private refreshToken: string | null = null;
+  private sessionVersion = 0;
 
   constructor() {
     if (typeof window !== 'undefined') {
       this.token = sessionStorage.getItem('access_token');
-      // Remove credentials written by older builds. Refresh credentials now
-      // live in an HttpOnly cookie and are not readable by JavaScript.
+      // Refresh credentials live in an HttpOnly cookie and are shared by tabs.
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
     }
   }
 
   setToken(token: string | null) {
+    this.sessionVersion += 1;
     this.token = token;
     if (typeof window !== 'undefined') {
       if (token) {
@@ -170,66 +356,66 @@ class ApiClient {
     }
   }
 
-  setRefreshToken(token: string | null) {
-    this.refreshToken = token;
-    if (typeof window !== 'undefined') {
-      if (token) {
-        // Kept in memory only for compatibility with older API deployments.
-      } else {
-        this.refreshToken = null;
-      }
-    }
-  }
-
   getToken() {
     return this.token;
   }
 
-  getRefreshToken() {
-    return this.refreshToken;
+  /**
+   * Ask the API to start up. The free hosting plan puts it to sleep when idle,
+   * so pages a visitor sees before signing in call this to have it awake by
+   * the time they submit a form. Fire-and-forget: the result is not needed.
+   */
+  wakeBackend(): void {
+    if (typeof window === 'undefined') return;
+    const health = new URL('/health', new URL(API_URL, window.location.origin)).toString();
+    fetch(health, { mode: 'no-cors' }).catch(() => undefined);
   }
 
-  private isRefreshing = false;
-  private refreshPromise: Promise<boolean> | null = null;
+  async restoreSession() {
+    return !!this.token || this.tryRefreshToken();
+  }
+
+  private refreshOperation: { version: number; promise: Promise<boolean> } | null = null;
 
   private async tryRefreshToken(): Promise<boolean> {
-    if (this.isRefreshing && this.refreshPromise) {
-      return this.refreshPromise;
+    const version = this.sessionVersion;
+    if (this.refreshOperation?.version === version) {
+      return this.refreshOperation.promise;
     }
 
-    this.isRefreshing = true;
-    this.refreshPromise = (async () => {
+    const operation = { version, promise: Promise.resolve(false) };
+    operation.promise = (async () => {
       try {
         const response = await fetch(`${API_URL}/auth/refresh`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            this.refreshToken ? { refresh_token: this.refreshToken } : {}
-          ),
+          body: '{}',
         });
 
+        if (version !== this.sessionVersion) return false;
         if (!response.ok) {
           this.setToken(null);
-          this.setRefreshToken(null);
           return false;
         }
 
-        const data: AuthResponse = await response.json();
+        const data: unknown = await response.json();
+        if (version !== this.sessionVersion) return false;
+        if (!isRecord(data) || typeof data.access_token !== 'string' || !data.access_token) {
+          throw new Error('Invalid refresh response');
+        }
         this.setToken(data.access_token);
-        this.setRefreshToken(data.refresh_token);
         return true;
       } catch {
-        this.setToken(null);
-        this.setRefreshToken(null);
+        if (version === this.sessionVersion) this.setToken(null);
         return false;
       } finally {
-        this.isRefreshing = false;
-        this.refreshPromise = null;
+        if (this.refreshOperation === operation) this.refreshOperation = null;
       }
     })();
 
-    return this.refreshPromise;
+    this.refreshOperation = operation;
+    return operation.promise;
   }
 
   private async request<T>(
@@ -252,7 +438,9 @@ class ApiClient {
       credentials: 'include',
     });
 
-    if (response.status === 401) {
+    if (response.status === 401 && ![
+      '/auth/login', '/auth/register', '/auth/google',
+    ].includes(endpoint) && !endpoint.startsWith('/auth/password-reset/')) {
       const refreshed = await this.tryRefreshToken();
       if (refreshed) {
         headers['Authorization'] = `Bearer ${this.token}`;
@@ -283,7 +471,6 @@ class ApiClient {
       body: JSON.stringify({ email, password }),
     });
     this.setToken(response.access_token);
-    this.setRefreshToken(response.refresh_token);
     return response;
   }
 
@@ -293,14 +480,28 @@ class ApiClient {
       body: JSON.stringify({ email, password, full_name }),
     });
     this.setToken(response.access_token);
-    this.setRefreshToken(response.refresh_token);
     return response;
   }
 
+  async requestPasswordReset(email: string): Promise<void> {
+    await this.request('/auth/password-reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  async confirmPasswordReset(token: string, newPassword: string): Promise<void> {
+    await this.request('/auth/password-reset/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ token, new_password: newPassword }),
+    });
+  }
+
   async logout() {
+    // Invalidate refreshes started before logout, including responses that arrive later.
+    this.sessionVersion += 1;
     await this.request('/auth/logout', { method: 'POST' });
     this.setToken(null);
-    this.setRefreshToken(null);
     if (typeof window !== 'undefined') {
       // Clear per-user first-run state so it doesn't leak to the next account
       // signed in on a shared browser.
@@ -312,6 +513,22 @@ class ApiClient {
 
   async getCurrentUser(): Promise<User> {
     return this.request<User>('/auth/me');
+  }
+
+  /** Change profile fields; fields left out are not changed. */
+  async updateProfile(data: {
+    full_name?: string;
+    preferred_language?: 'en' | 'uz' | 'ru';
+  }): Promise<User> {
+    return this.request<User>('/auth/me', { method: 'PUT', body: JSON.stringify(data) });
+  }
+
+  /** Changes the password. Every session, including this one, is signed out. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.request('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
   }
 
   // Quiz endpoints
@@ -357,8 +574,14 @@ class ApiClient {
   }
 
   // Learning plan endpoints
-  async getLearningPlans(active_only = true) {
-    return this.request(`/learning/plans?active_only=${active_only}`);
+  async getLearningPlans(active_only = true): Promise<LearningPlanSummary[]> {
+    return parseLearningPlanSummaries(
+      await this.request<unknown>(`/learning/plans?active_only=${active_only}`)
+    );
+  }
+
+  async getActivePlan<T>(): Promise<T | null> {
+    return this.request<T | null>('/learning/active-plan');
   }
 
   async generateLearningPlan(data: {
@@ -370,10 +593,11 @@ class ApiClient {
     description?: string;
     focus_areas?: string[];
   }) {
-    return this.request('/learning/plans/generate', {
+    const response = await this.request<{ plan: unknown }>('/learning/plans/generate', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    return response.plan;
   }
 
   async getPlanProgress(planId: number) {
@@ -393,12 +617,16 @@ class ApiClient {
   }
 
   // Document management
-  async listDocuments(params?: { limit?: number; offset?: number; status?: string }) {
+  async listDocuments(params?: {
+    limit?: number;
+    offset?: number;
+    status?: string;
+  }): Promise<DocumentSummary[]> {
     const searchParams = new URLSearchParams();
     if (params?.limit) searchParams.set('limit', params.limit.toString());
     if (params?.offset) searchParams.set('offset', params.offset.toString());
     if (params?.status) searchParams.set('status', params.status);
-    return this.request(`/documents?${searchParams.toString()}`);
+    return this.request<DocumentSummary[]>(`/documents?${searchParams.toString()}`);
   }
 
   async deleteDocument(documentId: number): Promise<void> {
@@ -412,7 +640,7 @@ class ApiClient {
     if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
 
     let response = await fetch(url, { headers });
-    if (response.status === 401 && this.refreshToken) {
+    if (response.status === 401) {
       const refreshed = await this.tryRefreshToken();
       if (refreshed) {
         headers['Authorization'] = `Bearer ${this.token}`;
@@ -434,19 +662,36 @@ class ApiClient {
     language?: string;
   }): Promise<{
     answer: string;
-    sources: any[];
-    citations: any[];
+    sources: unknown[];
+    citations: ChatCitation[];
     confidence: string;
     model: string;
     tokens_used: number;
     conversation_id: number;
     message_id: number;
-    knowledge_gap?: any;
+    knowledge_gap?: Record<string, unknown> | null;
   }> {
-    return this.request('/chat', {
+    const response = await this.request<unknown>('/chat', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    if (!isRecord(response) || typeof response.answer !== 'string' ||
+        typeof response.confidence !== 'string' || typeof response.model !== 'string' ||
+        typeof response.tokens_used !== 'number' ||
+        typeof response.conversation_id !== 'number' || typeof response.message_id !== 'number') {
+      throw new Error('Invalid chat response');
+    }
+    return {
+      answer: response.answer,
+      sources: Array.isArray(response.sources) ? response.sources : [],
+      citations: parseCitations(response.citations),
+      confidence: response.confidence,
+      model: response.model,
+      tokens_used: response.tokens_used,
+      conversation_id: response.conversation_id,
+      message_id: response.message_id,
+      knowledge_gap: isRecord(response.knowledge_gap) ? response.knowledge_gap : null,
+    };
   }
 
   // Streaming chat via Server-Sent Events
@@ -459,15 +704,7 @@ class ApiClient {
     },
     handlers: {
       onDelta: (text: string) => void;
-      onDone: (meta: {
-        citations: any[];
-        confidence: string;
-        model: string;
-        tokens_used: number;
-        conversation_id: number;
-        message_id: number;
-        knowledge_gap?: any;
-      }) => void;
+      onDone: (meta: ReturnType<typeof parseStreamDone>) => void;
       // Lets the caller cancel an in-flight stream (the "Stop generating" button).
       signal?: AbortSignal;
     }
@@ -486,7 +723,7 @@ class ApiClient {
 
     let response = await makeRequest();
 
-    if (response.status === 401 && this.refreshToken) {
+    if (response.status === 401) {
       const refreshed = await this.tryRefreshToken();
       if (refreshed) {
         response = await makeRequest();
@@ -515,18 +752,19 @@ class ApiClient {
         for (const rawEvent of events) {
           for (const line of rawEvent.split('\n')) {
             if (!line.startsWith('data: ')) continue;
-            let event: any;
+            let event: unknown;
             try {
               event = JSON.parse(line.slice(6));
             } catch {
               continue;
             }
-            if (event.type === 'delta') {
+            if (!isRecord(event)) continue;
+            if (event.type === 'delta' && typeof event.text === 'string') {
               handlers.onDelta(event.text);
             } else if (event.type === 'done') {
-              handlers.onDone(event);
+              handlers.onDone(parseStreamDone(event));
             } else if (event.type === 'error') {
-              throw new Error(event.detail || 'Streaming failed');
+              throw new Error(typeof event.detail === 'string' ? event.detail : 'Streaming failed');
             }
           }
         }
@@ -574,7 +812,7 @@ class ApiClient {
 
     let response = await makeRequest();
 
-    if (response.status === 401 && this.refreshToken) {
+    if (response.status === 401) {
       const refreshed = await this.tryRefreshToken();
       if (refreshed) {
         response = await makeRequest();
@@ -590,48 +828,52 @@ class ApiClient {
   }
 
   // Document upload (uses FormData, handled separately from JSON requests)
+  /** POST multipart form data, refreshing the session once if it has expired. */
+  private async postForm(endpoint: string, formData: FormData): Promise<unknown> {
+    const send = () =>
+      fetch(`${API_URL}${endpoint}`, {
+        method: 'POST',
+        // No Content-Type: the browser sets the multipart boundary itself.
+        headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+        body: formData,
+      });
+
+    let response = await send();
+    if (response.status === 401 && (await this.tryRefreshToken())) {
+      response = await send();
+    }
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: 'Upload failed' }));
+      throw new Error(error.detail || 'Upload failed');
+    }
+    return response.json();
+  }
+
   async uploadDocument(
     file: File,
     title?: string,
     description?: string,
     topic?: string
-  ): Promise<any> {
-    const url = `${API_URL}/documents/upload`;
+  ): Promise<UploadedDocument> {
     const formData = new FormData();
     formData.append('file', file);
     if (title) formData.append('title', title);
     if (description) formData.append('description', description);
     if (topic) formData.append('topic', topic);
 
-    const headers: Record<string, string> = {};
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
+    const payload = await this.postForm('/documents/upload', formData);
+    if (!isRecord(payload) || typeof payload.id !== 'number' ||
+        typeof payload.original_filename !== 'string' ||
+        typeof payload.total_chunks !== 'number' || typeof payload.status !== 'string') {
+      throw new Error('Invalid document upload response');
     }
-
-    let response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
-
-    if (response.status === 401 && this.refreshToken) {
-      const refreshed = await this.tryRefreshToken();
-      if (refreshed) {
-        headers['Authorization'] = `Bearer ${this.token}`;
-        response = await fetch(url, {
-          method: 'POST',
-          headers,
-          body: formData,
-        });
-      }
-    }
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Upload failed' }));
-      throw new Error(error.detail || 'Upload failed');
-    }
-
-    return response.json();
+    return {
+      id: payload.id,
+      title: typeof payload.title === 'string' ? payload.title : null,
+      original_filename: payload.original_filename,
+      total_chunks: payload.total_chunks,
+      status: payload.status,
+    };
   }
 
   // === Telegram ===
@@ -667,7 +909,6 @@ class ApiClient {
       body: JSON.stringify({ token: idToken }),
     });
     this.setToken(response.access_token);
-    this.setRefreshToken(response.refresh_token);
     return response;
   }
 
@@ -706,12 +947,12 @@ class ApiClient {
 
   // === Learning plan detail ===
 
-  async getLearningPlan(planId: number): Promise<any> {
-    return this.request(`/learning/plans/${planId}`);
+  async getLearningPlan(planId: number): Promise<LearningPlanDetail> {
+    return parseLearningPlan(await this.request<unknown>(`/learning/plans/${planId}`));
   }
 
-  async getLearningPlanDays(planId: number): Promise<any[]> {
-    return this.request(`/learning/plans/${planId}/days`);
+  async getLearningPlanDays(planId: number): Promise<LearningPlanDay[]> {
+    return parseLearningPlanDays(await this.request<unknown>(`/learning/plans/${planId}/days`));
   }
 
   // === Documents: collections/topics ===
@@ -723,53 +964,179 @@ class ApiClient {
   async updateDocument(
     documentId: number,
     data: { title?: string; description?: string; topic?: string }
-  ): Promise<any> {
+  ): Promise<Record<string, unknown>> {
     return this.request(`/documents/${documentId}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
   }
 
-  // === Payments & subscription ===
-
-  async getPaymentConfig(): Promise<{
-    publishable_key: string | null;
-    premium_price_id: string | null;
-    payments_enabled: boolean;
-    currency: string;
-  }> {
-    return this.request('/payments/config');
+  async listWorkspacePosts(workspaceId: number, parentId?: number, before?: number, kind?: PostKind): Promise<WorkspacePost[]> {
+    const q = new URLSearchParams();
+    if (parentId !== undefined) q.set('parent_id', String(parentId));
+    if (before !== undefined) q.set('before', String(before));
+    if (kind !== undefined) q.set('kind', kind);
+    return this.request(`/workspaces/${workspaceId}/posts?${q}`);
   }
 
-  async getUsage(): Promise<Usage> {
-    return this.request<Usage>('/payments/usage');
+  async createWorkspacePost(
+    workspaceId: number,
+    data: { body: string; kind: PostKind; parent_id?: number; ask_ai?: boolean }
+  ): Promise<WorkspacePost> {
+    return this.request(`/workspaces/${workspaceId}/posts`, { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async createCheckoutSession(): Promise<{ checkout_url: string; session_id: string }> {
-    return this.request('/payments/checkout', { method: 'POST', body: JSON.stringify({}) });
+  /** Post a file into a mini-group; it is also shared with the whole group. */
+  async uploadWorkspacePostFile(
+    workspaceId: number,
+    miniGroupId: number,
+    file: File,
+    body?: string
+  ): Promise<WorkspacePost> {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (body) formData.append('body', body);
+    const payload = await this.postForm(
+      `/workspaces/${workspaceId}/posts/${miniGroupId}/files`,
+      formData
+    );
+    return payload as WorkspacePost;
   }
 
-  async openBillingPortal(): Promise<{ portal_url: string }> {
-    return this.request('/payments/portal', { method: 'POST' });
+  /** Upload a file from this device straight into the group's shared documents. */
+  async uploadWorkspaceDocument(workspaceId: number, file: File): Promise<SharedDocument> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const payload = await this.postForm(`/workspaces/${workspaceId}/documents/upload`, formData);
+    return payload as SharedDocument;
   }
 
-  async getSubscription(): Promise<Subscription> {
-    return this.request<Subscription>('/payments/subscription');
+  async listWorkspaceAiChat(workspaceId: number, before?: number): Promise<WorkspaceAiExchange[]> {
+    const q = new URLSearchParams();
+    if (before !== undefined) q.set('before', String(before));
+    return this.request(`/workspaces/${workspaceId}/ai-chat?${q}`);
   }
 
-  async cancelSubscription(reason?: string): Promise<Subscription> {
-    return this.request<Subscription>('/payments/subscription/cancel', {
-      method: 'POST',
-      body: JSON.stringify({ reason }),
+  async resolveWorkspacePost(workspaceId: number, postId: number, resolved: boolean): Promise<WorkspacePost> {
+    return this.request(`/workspaces/${workspaceId}/posts/${postId}`, { method: 'PATCH', body: JSON.stringify({ resolved }) });
+  }
+
+  async deleteWorkspacePost(workspaceId: number, postId: number): Promise<void> {
+    return this.request(`/workspaces/${workspaceId}/posts/${postId}`, { method: 'DELETE' });
+  }
+
+  // === Workspaces ===
+
+  async listWorkspaces(): Promise<Workspace[]> {
+    return this.request('/workspaces');
+  }
+
+  async discoverWorkspaces(params?: {
+    subject?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<Workspace[]> {
+    const q = new URLSearchParams();
+    if (params?.subject) q.set('subject', params.subject);
+    if (params?.search) q.set('search', params.search);
+    if (params?.limit) q.set('limit', String(params.limit));
+    if (params?.offset) q.set('offset', String(params.offset));
+    const qs = q.toString();
+    return this.request(`/workspaces/discover${qs ? `?${qs}` : ''}`);
+  }
+
+  async listWorkspaceSubjects(): Promise<{ subject: string; workspaces: number }[]> {
+    return this.request('/workspaces/subjects');
+  }
+
+  async createWorkspace(data: {
+    name: string;
+    description?: string;
+    subject?: string;
+    visibility?: WorkspaceVisibility;
+  }): Promise<Workspace> {
+    return this.request('/workspaces', { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async getWorkspace(workspaceId: number): Promise<WorkspaceDetail> {
+    return this.request(`/workspaces/${workspaceId}`);
+  }
+
+  async updateWorkspace(
+    workspaceId: number,
+    data: {
+      name?: string;
+      description?: string;
+      subject?: string;
+      visibility?: WorkspaceVisibility;
+      join_code_enabled?: boolean;
+    }
+  ): Promise<Workspace> {
+    return this.request(`/workspaces/${workspaceId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
     });
   }
 
-  async resumeSubscription(): Promise<Subscription> {
-    return this.request<Subscription>('/payments/subscription/resume', { method: 'POST' });
+  async joinWorkspaceWithCode(code: string): Promise<Workspace> {
+    return this.request('/workspaces/join', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
   }
 
-  async getBillingHistory(): Promise<PaymentRecord[]> {
-    return this.request<PaymentRecord[]>('/payments/history');
+  async joinPublicWorkspace(workspaceId: number): Promise<Workspace> {
+    return this.request(`/workspaces/${workspaceId}/join`, { method: 'POST' });
+  }
+
+  async rotateWorkspaceJoinCode(workspaceId: number): Promise<Workspace> {
+    return this.request(`/workspaces/${workspaceId}/join-code/rotate`, { method: 'POST' });
+  }
+
+  async leaveWorkspace(workspaceId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}/leave`, { method: 'POST' });
+  }
+
+  async deleteWorkspace(workspaceId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}`, { method: 'DELETE' });
+  }
+
+  async listWorkspaceMembers(workspaceId: number): Promise<WorkspaceMember[]> {
+    return this.request(`/workspaces/${workspaceId}/members`);
+  }
+
+  async updateWorkspaceMemberRole(
+    workspaceId: number,
+    userId: number,
+    role: WorkspaceRole
+  ): Promise<WorkspaceMember> {
+    return this.request(`/workspaces/${workspaceId}/members/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  }
+
+  async removeWorkspaceMember(workspaceId: number, userId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}/members/${userId}`, { method: 'DELETE' });
+  }
+
+  async transferWorkspaceOwnership(workspaceId: number, userId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}/members/${userId}/transfer-ownership`, {
+      method: 'POST',
+    });
+  }
+
+  async listWorkspaceDocuments(workspaceId: number): Promise<SharedDocument[]> {
+    return this.request(`/workspaces/${workspaceId}/documents`);
+  }
+
+  async shareDocumentToWorkspace(workspaceId: number, documentId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}/documents/${documentId}`, { method: 'POST' });
+  }
+
+  async unshareDocumentFromWorkspace(workspaceId: number, documentId: number): Promise<void> {
+    await this.request(`/workspaces/${workspaceId}/documents/${documentId}`, { method: 'DELETE' });
   }
 }
 

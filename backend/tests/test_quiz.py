@@ -6,7 +6,6 @@ Tests cover:
 - Question validation and duplicate detection
 - Answer evaluation (MCQ, True/False, Short Answer)
 - Quiz attempts and completion
-- Adaptive difficulty
 - Statistics and history
 """
 
@@ -15,6 +14,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -30,11 +30,7 @@ from app.models.quiz import (
     QuizQuestion,
 )
 from app.models.user import User
-from app.schemas.quiz import (
-    AdaptiveQuizConfig,
-    AdaptiveQuizState,
-    QuizGenerateRequest,
-)
+from app.schemas.quiz import QuizGenerateRequest
 from app.services.quiz import GeneratedQuestion, QuizGenerationContext, QuizService
 
 # === Test Fixtures ===
@@ -132,9 +128,7 @@ def test_document(test_db, test_user):
 @pytest.fixture
 def mock_embedding_service():
     """Create mock embedding service."""
-    mock = MagicMock()
-    mock.generate_embedding.return_value = [0.1] * 1536  # Mock embedding vector
-    return mock
+    return MagicMock()
 
 
 @pytest.fixture
@@ -162,7 +156,7 @@ def mock_retrieval_service(test_db, test_document):
                         "score": 0.9 - i * 0.1,
                         "page_number": chunk.page_number,
                         "section_title": chunk.section_title,
-                        "language": chunk.language,
+                        "language": "en",
                         "metadata": {},
                     },
                 )
@@ -177,19 +171,13 @@ def mock_retrieval_service(test_db, test_document):
 @pytest.fixture
 def quiz_service(test_db, mock_embedding_service, mock_retrieval_service):
     """Create quiz service instance."""
-    with patch("openai.OpenAI") as mock_openai:
-        # Mock OpenAI client
-        mock_client = MagicMock()
-        mock_openai.return_value = mock_client
-
-        # Create service
-        service = QuizService(
-            db=test_db,
-            embedding_service=mock_embedding_service,
-            retrieval_service=mock_retrieval_service,
-        )
-        service.api_key = None
-        yield service
+    service = QuizService(
+        db=test_db,
+        embedding_service=mock_embedding_service,
+        retrieval_service=mock_retrieval_service,
+    )
+    service.api_key = None
+    return service
 
 
 # === Quiz Generation Tests ===
@@ -197,6 +185,28 @@ def quiz_service(test_db, mock_embedding_service, mock_retrieval_service):
 
 class TestQuizGeneration:
     """Tests for quiz generation functionality."""
+
+    @pytest.mark.parametrize(
+        "options, valid",
+        [
+            (None, False),
+            ({"A": "Yes", "B": "No"}, False),
+            ({"A": "One", "B": "Two", "C": "Three", "D": "Four"}, True),
+        ],
+    )
+    def test_mcq_requires_visible_choices(self, quiz_service, options, valid):
+        question = quiz_service._parse_generated_question(
+            {
+                "question_text": "Choose one",
+                "question_type": "multiple_choice",
+                "correct_answer": "A",
+                "options": options,
+            },
+            chunks=[],
+            documents=[],
+            context=QuizGenerationContext(),
+        )
+        assert (question is not None) is valid
 
     def test_generate_quiz_basic(self, quiz_service, test_user, test_document):
         """Test basic quiz generation."""
@@ -403,6 +413,18 @@ class TestDuplicateDetection:
 class TestAnswerEvaluation:
     """Tests for answer evaluation."""
 
+    def test_legacy_optionless_boolean_mcq(self, quiz_service):
+        question = QuizQuestion(
+            quiz_id=1,
+            question_text="Is the child's variable changed?",
+            question_type=QuestionType.MCQ,
+            correct_answer="false",
+            difficulty=QuizDifficulty.MEDIUM,
+            points=1,
+        )
+        assert quiz_service._evaluate_answer(question, "false")[0] is True
+        assert quiz_service._evaluate_answer(question, "true")[0] is False
+
     def test_evaluate_mcq_answer(self, quiz_service, test_db, test_user):
         """Test MCQ answer evaluation."""
         # Create quiz question
@@ -551,12 +573,11 @@ class TestQuizAttempts:
         attempt = quiz_service.start_attempt(test_user.id, quiz.id)
 
         # Submit answer
-        answer_data = type("obj", (object,), {"answer": "A"})()
         result = quiz_service.submit_answer(
             user_id=test_user.id,
             attempt_id=attempt.id,
             question_id=question.id,
-            answer_data=answer_data,
+            answer_text="A",
         )
 
         assert result["is_correct"] is True
@@ -600,13 +621,21 @@ class TestQuizAttempts:
 
         # Submit answers
         for q in questions:
-            answer_data = type("obj", (object,), {"answer": "A"})()
             quiz_service.submit_answer(
                 user_id=test_user.id,
                 attempt_id=attempt.id,
                 question_id=q.id,
-                answer_data=answer_data,
+                answer_text="A",
             )
+            if q is questions[0]:
+                with pytest.raises(HTTPException) as exc:
+                    quiz_service.submit_answer(
+                        user_id=test_user.id,
+                        attempt_id=attempt.id,
+                        question_id=q.id,
+                        answer_text="B",
+                    )
+                assert exc.value.status_code == 409
 
         # Refresh attempt
         test_db.refresh(attempt)
@@ -618,64 +647,6 @@ class TestQuizAttempts:
 
 
 # === Adaptive Difficulty Tests ===
-
-
-class TestAdaptiveDifficulty:
-    """Tests for adaptive difficulty functionality."""
-
-    def test_adjust_difficulty_increase(self, quiz_service):
-        """Test difficulty increase based on performance."""
-        config = AdaptiveQuizConfig(
-            performance_threshold_high=0.8,
-            performance_threshold_low=0.5,
-        )
-
-        state = AdaptiveQuizState(
-            current_difficulty=QuizDifficulty.EASY,
-            questions_answered=4,
-            correct_answers=4,
-            consecutive_correct=4,
-            consecutive_incorrect=0,
-        )
-
-        new_difficulty = quiz_service._adjust_difficulty(state, config)
-        assert new_difficulty == QuizDifficulty.MEDIUM
-
-    def test_adjust_difficulty_decrease(self, quiz_service):
-        """Test difficulty decrease based on performance."""
-        config = AdaptiveQuizConfig(
-            performance_threshold_high=0.8,
-            performance_threshold_low=0.5,
-        )
-
-        state = AdaptiveQuizState(
-            current_difficulty=QuizDifficulty.HARD,
-            questions_answered=4,
-            correct_answers=1,
-            consecutive_correct=0,
-            consecutive_incorrect=4,
-        )
-
-        new_difficulty = quiz_service._adjust_difficulty(state, config)
-        assert new_difficulty == QuizDifficulty.MEDIUM
-
-    def test_adjust_difficulty_maintain(self, quiz_service):
-        """Test difficulty maintained when performance is moderate."""
-        config = AdaptiveQuizConfig(
-            performance_threshold_high=0.8,
-            performance_threshold_low=0.5,
-        )
-
-        state = AdaptiveQuizState(
-            current_difficulty=QuizDifficulty.MEDIUM,
-            questions_answered=4,
-            correct_answers=2,
-            consecutive_correct=1,
-            consecutive_incorrect=1,
-        )
-
-        new_difficulty = quiz_service._adjust_difficulty(state, config)
-        assert new_difficulty == QuizDifficulty.MEDIUM
 
 
 # === Statistics Tests ===

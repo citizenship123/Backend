@@ -16,6 +16,9 @@ import {
 } from 'lucide-react';
 import { api, Quiz, QuizQuestion } from '@/lib/api';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { LanguageToggle } from '@/components/language-toggle';
+import { useI18n } from '@/components/i18n-provider';
+import { errorMessage } from '@/lib/utils';
 
 type Feedback = {
   is_correct: boolean;
@@ -24,9 +27,22 @@ type Feedback = {
   ai_feedback?: string | null;
   points_earned: number;
   attempt_completed: boolean;
+  source_citation?: { page?: number | null; text?: string | null } | null;
+};
+
+type SavedAnswer = {
+  id: number;
+  user_answer: string;
+  is_correct: boolean;
+  correct_answer: string;
+  explanation?: string | null;
+  ai_feedback?: string | null;
+  points_earned: number;
+  source_citation?: { page?: number | null; text?: string | null } | null;
 };
 
 export default function QuizRunPage() {
+  const { t } = useI18n();
   const params = useParams<{ quizId: string }>();
   const router = useRouter();
   const quizId = Number(params.quizId);
@@ -49,20 +65,36 @@ export default function QuizRunPage() {
       setQuiz(quizData);
       const attempt = (await api.startQuizAttempt(quizId)) as { id: number };
       setAttemptId(attempt.id);
+      const saved = (await api.getQuizAttempt(attempt.id)) as { questions: SavedAnswer[] };
+      const previousAnswers = Object.fromEntries(
+        saved.questions.map((question) => [question.id, question.user_answer])
+      );
+      setAnswers(previousAnswers);
+      setFeedback(
+        Object.fromEntries(
+          saved.questions.map((question) => [
+            question.id,
+            { ...question, attempt_completed: false },
+          ])
+        )
+      );
+      const orderedQuestions = [...(quizData.questions || [])].sort(
+        (a, b) => a.order_index - b.order_index
+      );
+      const nextIndex = orderedQuestions.findIndex((question) => !(question.id in previousAnswers));
+      setCurrentIndex(nextIndex < 0 ? 0 : nextIndex);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load quiz');
+      setError(errorMessage(err, t('errors.quizLoadFailed')));
     } finally {
       setLoading(false);
     }
-  }, [quizId]);
+  }, [quizId, t]);
 
   useEffect(() => {
-    const token = api.getToken();
-    if (!token) {
-      router.push('/login');
-      return;
-    }
-    void loadQuiz();
+    void api.restoreSession().then((authenticated) => {
+      if (!authenticated) router.push('/login');
+      else void loadQuiz();
+    });
   }, [router, loadQuiz]);
 
   const questions = useMemo(() => {
@@ -120,20 +152,28 @@ export default function QuizRunPage() {
         return next;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit answer');
+      setError(errorMessage(err, t('errors.answerSubmitFailed')));
     } finally {
       setSubmitting(false);
     }
   };
 
   const optionsFor = (question: QuizQuestion) => {
-    return [
+    const choices = [
       ['A', question.option_a],
       ['B', question.option_b],
       ['C', question.option_c],
       ['D', question.option_d],
     ].filter((entry): entry is [string, string] => Boolean(entry[1]));
+    if (question.is_true_false) {
+      return [
+        ['true', t('quizRun.true')],
+        ['false', t('quizRun.false')],
+      ];
+    }
+    return choices;
   };
+  const currentOptions = currentQuestion ? optionsFor(currentQuestion) : [];
 
   if (loading) {
     return (
@@ -156,9 +196,9 @@ export default function QuizRunPage() {
               className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Back to dashboard
+              {t('quizRun.back')}
             </Link>
-            <ThemeToggle />
+            <div className="flex items-center gap-1"><LanguageToggle /><ThemeToggle /></div>
           </div>
         </header>
         <main className="mx-auto max-w-3xl px-4 py-10">
@@ -173,7 +213,7 @@ export default function QuizRunPage() {
               <Trophy className="h-8 w-8" aria-hidden="true" />
             </span>
             <h1 className="mt-4 font-serif text-2xl font-medium">
-              {passed ? 'Well done!' : 'Good effort — keep practicing!'}
+              {passed ? t('quizRun.wellDone') : t('quizRun.keepPracticing')}
             </h1>
             <p className="mt-1 text-muted-foreground">{quiz.title}</p>
             <p className="mt-6 font-serif text-5xl font-semibold tabular-nums">{scorePercent}%</p>
@@ -257,9 +297,9 @@ export default function QuizRunPage() {
           </Link>
           <div className="flex items-center gap-3">
             <span className="text-sm tabular-nums text-muted-foreground">
-              {completedCount}/{questions.length} answered
+              {t('quizRun.answered', { done: completedCount, total: questions.length })}
             </span>
-            <ThemeToggle />
+            <div className="flex items-center gap-1"><LanguageToggle /><ThemeToggle /></div>
           </div>
         </div>
       </header>
@@ -296,7 +336,15 @@ export default function QuizRunPage() {
 
               {['mcq', 'true_false'].includes(currentQuestion.question_type) ? (
                 <div className="space-y-3">
-                  {optionsFor(currentQuestion).map(([key, label]) => (
+                  {currentOptions.length === 0 && (
+                    <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+                      {t('quizRun.missingChoices')}{' '}
+                      <Link href="/quizzes/generate" className="font-semibold underline underline-offset-2">
+                        {t('quizRun.createQuiz')}
+                      </Link>
+                    </p>
+                  )}
+                  {currentOptions.map(([key, label]) => (
                     <button
                       key={key}
                       type="button"
@@ -313,7 +361,7 @@ export default function QuizRunPage() {
                           answerValue === key ? 'border-primary bg-primary text-primary-foreground' : ''
                         }`}
                       >
-                        {key}
+                        {key === 'true' ? '✓' : key === 'false' ? '✕' : key}
                       </span>
                       {label}
                     </button>
@@ -326,7 +374,7 @@ export default function QuizRunPage() {
                   disabled={Boolean(feedback[currentQuestion.id])}
                   rows={6}
                   className="w-full rounded-lg border bg-background p-4 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
-                  placeholder="Write your answer…"
+                  placeholder={t('quizRun.answerPlaceholder')}
                 />
               )}
 
@@ -344,11 +392,11 @@ export default function QuizRunPage() {
                     ) : (
                       <XCircle className="mr-2 h-5 w-5 text-destructive" aria-hidden="true" />
                     )}
-                    {feedback[currentQuestion.id].is_correct ? 'Correct' : 'Not quite'}
+                    {feedback[currentQuestion.id].is_correct ? t('quizRun.correct') : t('quizRun.notQuite')}
                   </div>
                   {!feedback[currentQuestion.id].is_correct && (
                     <p className="mt-2 text-sm">
-                      Correct answer: {feedback[currentQuestion.id].correct_answer}
+                      {t('quizRun.correctAnswer', { answer: feedback[currentQuestion.id].correct_answer || '' })}
                     </p>
                   )}
                   {(feedback[currentQuestion.id].ai_feedback ||
@@ -358,10 +406,10 @@ export default function QuizRunPage() {
                         feedback[currentQuestion.id].explanation}
                     </p>
                   )}
-                  {currentQuestion.source_text && (
+                  {feedback[currentQuestion.id].source_citation?.text && (
                     <p className="mt-3 border-t pt-3 text-xs leading-5 text-muted-foreground">
-                      Source{currentQuestion.source_page ? `, page ${currentQuestion.source_page}` : ''}:{' '}
-                      {currentQuestion.source_text}
+                      Source{feedback[currentQuestion.id].source_citation?.page ? `, page ${feedback[currentQuestion.id].source_citation?.page}` : ''}:{' '}
+                      {feedback[currentQuestion.id].source_citation?.text}
                     </p>
                   )}
                 </div>
@@ -400,7 +448,7 @@ export default function QuizRunPage() {
                       ) : (
                         <Send className="h-4 w-4" aria-hidden="true" />
                       )}
-                      Submit
+                      {t('quizRun.submit')}
                     </button>
                   )}
                   <button
@@ -411,7 +459,7 @@ export default function QuizRunPage() {
                     disabled={currentIndex === questions.length - 1}
                     className="inline-flex h-10 items-center rounded-lg border bg-card px-4 text-sm font-medium shadow-sm transition hover:bg-accent hover:text-accent-foreground disabled:opacity-40"
                   >
-                    Next
+                    {t('quizRun.next')}
                   </button>
                 </div>
               </div>
@@ -420,7 +468,7 @@ export default function QuizRunPage() {
         </section>
 
         <aside className="h-fit rounded-xl border bg-card p-4 shadow-sm">
-          <h2 className="font-serif text-lg font-medium">Questions</h2>
+          <h2 className="text-lg font-semibold">{t('quizRun.questions')}</h2>
           <div className="mt-4 grid grid-cols-6 gap-2 sm:grid-cols-8 lg:grid-cols-4">
             {questions.map((question, index) => (
               <button

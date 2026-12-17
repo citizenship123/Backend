@@ -26,24 +26,29 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..database import get_db
 from ..models.document import DocumentStatus
 from ..models.user import User
 from ..schemas.document import DocumentListResponse, DocumentResponse
-from ..services import tiers
 from ..services.auth import get_current_user_required
-from ..services.document import DocumentService, get_document_service
+from ..services.document import (
+    DocumentService,
+    _s3_client,
+    _s3_key,
+    get_document_service,
+)
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 logger = logging.getLogger(__name__)
 
 
 @router.post("/upload", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
-async def upload_document(
+def upload_document(
     file: UploadFile = File(..., description="The file to upload"),
     title: Optional[str] = Form(None, description="Optional document title"),
     description: Optional[str] = Form(None, description="Optional document description"),
@@ -57,7 +62,6 @@ async def upload_document(
 
     Supported file types: PDF, DOCX, TXT, MD
     Maximum file size: 50MB (configurable)
-    Free tier: up to 5 documents.
 
     The document will be processed automatically:
     1. Text extraction
@@ -66,7 +70,6 @@ async def upload_document(
 
     Returns the processed document with metadata.
     """
-    tiers.enforce_upload_quota(db, current_user)
     try:
         document = document_service.upload_document(
             file=file,
@@ -95,7 +98,8 @@ async def list_documents(
     document_service: DocumentService = Depends(get_document_service),
 ):
     """
-    List the authenticated user's documents.
+    List documents the user can read: their own uploads plus anything shared
+    into a workspace they belong to.
 
     Can filter by status (processing, completed, failed).
     Results are paginated with limit and offset.
@@ -113,14 +117,15 @@ async def list_topics(
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
 ):
-    """List the user's collections (distinct topics) with document counts."""
+    """List the collections (distinct topics) the user can read, with counts."""
     from sqlalchemy import func
 
     from ..models.document import Document
+    from ..services.access import readable_documents
 
     rows = (
         db.query(Document.topic, func.count(Document.id))
-        .filter(Document.user_id == current_user.id)
+        .filter(readable_documents(current_user.id))
         .group_by(Document.topic)
         .all()
     )
@@ -146,7 +151,9 @@ async def update_document(
     document_service: DocumentService = Depends(get_document_service),
     db: Session = Depends(get_db),
 ):
-    """Update a document's title, description, or collection/topic."""
+    """Update a document's title, description, or collection/topic.
+
+    Only the uploader can edit a document, even once it is shared."""
     document = document_service.get_document(document_id, current_user.id)
     if not document:
         raise HTTPException(
@@ -173,9 +180,9 @@ async def get_document(
     """
     Get details of a specific document.
 
-    Returns 404 if the document doesn't exist or doesn't belong to the user.
+    Returns 404 if the document doesn't exist or the user cannot read it.
     """
-    document = document_service.get_document(document_id, current_user.id)
+    document = document_service.get_readable_document(document_id, current_user.id)
     if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -185,7 +192,7 @@ async def get_document(
 
 
 @router.get("/{document_id}/file")
-async def get_document_file(
+def get_document_file(
     document_id: int,
     current_user: User = Depends(get_current_user_required),
     document_service: DocumentService = Depends(get_document_service),
@@ -194,14 +201,14 @@ async def get_document_file(
     Serve the original uploaded file so it can be viewed in the browser
     (PDFs render natively; text files display inline; other types download).
     """
-    document = document_service.get_document(document_id, current_user.id)
+    document = document_service.get_readable_document(document_id, current_user.id)
     if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found",
         )
 
-    if not document.storage_path or not os.path.exists(document.storage_path):
+    if not document.storage_path:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="The original file is no longer available in storage.",
@@ -211,19 +218,35 @@ async def get_document_file(
     media_type = document.mime_type or "application/octet-stream"
     # Text-based formats are viewable in the browser; everything else too if
     # the browser supports it (e.g. PDF). "inline" lets the browser decide.
-    return FileResponse(
-        document.storage_path,
-        media_type=media_type,
-        content_disposition_type="inline",
-        # RFC 5987 encoding keeps non-ASCII filenames (uz/ru) intact
-        headers={
-            "Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}",
-        },
-    )
+    headers = {"Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}"}
+    if document.storage_path.startswith("s3://"):
+        try:
+            body = _s3_client().get_object(
+                Bucket=settings.aws_s3_bucket_name,
+                Key=_s3_key(document.storage_path),
+            )["Body"]
+        except Exception as exc:
+            logger.exception("Document object read failed for document %s", document.id)
+            if getattr(exc, "response", {}).get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+                raise HTTPException(
+                    404, "The original file is no longer available in storage."
+                ) from exc
+            raise HTTPException(503, "Document storage is temporarily unavailable.") from exc
+
+        def stream_object():
+            try:
+                yield from body.iter_chunks(chunk_size=64 * 1024)
+            finally:
+                body.close()
+
+        return StreamingResponse(stream_object(), media_type=media_type, headers=headers)
+    if not os.path.exists(document.storage_path):
+        raise HTTPException(404, "The original file is no longer available in storage.")
+    return FileResponse(document.storage_path, media_type=media_type, headers=headers)
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_document(
+def delete_document(
     document_id: int,
     current_user: User = Depends(get_current_user_required),
     document_service: DocumentService = Depends(get_document_service),
@@ -256,7 +279,7 @@ async def get_document_chunks(
     Returns the text chunks that were extracted from the document,
     along with their metadata (page numbers, section titles, etc.).
     """
-    document = document_service.get_document(document_id, current_user.id)
+    document = document_service.get_readable_document(document_id, current_user.id)
     if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

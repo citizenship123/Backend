@@ -1,16 +1,17 @@
 # Render Blueprint for the Ilm AI backend API.
 # Deploy: Render dashboard -> New -> Blueprint -> select this repo.
-# Then set the two secret env vars (GEMINI_API_KEY, DATABASE_URL) in the dashboard.
+# Configure the required secret env vars before deploying.
 services:
   - type: web
     name: ilm-ai-api
     runtime: python
     plan: free
+    branch: production
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /health
-    autoDeploy: true
+    healthCheckPath: /health/ready
+    autoDeployTrigger: checksPass
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.7"
@@ -18,6 +19,8 @@ services:
         value: production
       - key: APP_DEBUG
         value: "false"
+      - key: FRONTEND_URL
+        value: https://ilm-ai-green.vercel.app
       - key: AI_PROVIDER
         value: gemini
       - key: GEMINI_MODEL
@@ -26,9 +29,9 @@ services:
         value: gemini-embedding-001
       - key: VECTOR_DIMENSION
         value: "768"
-      # "*" so Render's *.onrender.com host passes the TrustedHost check.
+      # Add any custom API host here as a comma-separated value.
       - key: ALLOWED_HOSTS
-        value: "*"
+        value: ilm-ai-api.onrender.com,api.ilm-ai.com
       # Generated once by Render and kept stable across deploys.
       - key: SECRET_KEY
         generateValue: true
@@ -38,6 +41,36 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: DATABASE_URL
+        sync: false
+      - key: STORAGE_TYPE
+        value: s3
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: AWS_S3_BUCKET_NAME
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        value: 755238738058-r4aa6o6oaq491f1gl8tpiuncp0kte7hg.apps.googleusercontent.com
+      - key: EMAIL_PROVIDER
+        value: gmail
+      # Password-reset mail is sent from this mailbox. The OAuth client and
+      # refresh token below must have been granted gmail.send by this same
+      # account, or Gmail refuses the send.
+      - key: EMAIL_FROM
+        value: Ilm AI <samadjonsayfullayev3106@gmail.com>
+      - key: GMAIL_SENDER_EMAIL
+        value: samadjonsayfullayev3106@gmail.com
+      # Keep the sender's OAuth credentials as Render secrets.
+      - key: GMAIL_OAUTH_CLIENT_ID
+        sync: false
+      - key: GMAIL_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_OAUTH_REFRESH_TOKEN
         sync: false
       # Optional: only needed for a custom (non-*.vercel.app) frontend domain.
       - key: CORS_ORIGINS

@@ -5,7 +5,7 @@ Document schemas for request/response validation.
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DocumentCreate(BaseModel):
@@ -35,7 +35,13 @@ class DocumentResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    model_config = ConfigDict(from_attributes=True)
+    # The library lists documents shared into the user's workspaces alongside
+    # their own, so the client needs to know which are theirs to edit or delete.
+    owner_id: int = Field(validation_alias="user_id")
+    workspace_id: Optional[int] = None
+    workspace_name: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 
 class DocumentChunkResponse(BaseModel):

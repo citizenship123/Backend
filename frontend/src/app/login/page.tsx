@@ -3,24 +3,42 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Loader2, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { AppLogo, AnimatedLogo } from '@/components/logo';
+import { LanguageToggle } from '@/components/language-toggle';
+import { useI18n } from '@/components/i18n-provider';
+import { AppLogo } from '@/components/logo';
 import { api } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
-const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+const GOOGLE_CLIENT_ID =
+  process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+  '755238738058-r4aa6o6oaq491f1gl8tpiuncp0kte7hg.apps.googleusercontent.com';
+
+let googleInitialized = false;
+let handleGoogleCredential: ((response: { credential: string }) => void) | null = null;
+
+/** The part of Google Identity Services this page calls. */
+interface GoogleIdentity {
+  accounts: {
+    id: {
+      initialize(options: {
+        client_id: string;
+        callback: (response: { credential: string }) => void;
+      }): void;
+      renderButton(
+        parent: HTMLElement,
+        options: { theme: string; size: string; width: number; text: string }
+      ): void;
+    };
+  };
+}
 
 declare global {
   interface Window {
-    google?: any;
+    google?: GoogleIdentity;
   }
 }
-
-const HIGHLIGHTS = [
-  'Grounded answers with citations from your own materials',
-  'Quizzes that reveal your knowledge gaps',
-  'Adaptive, day-by-day learning plans',
-];
 
 function BrandMark() {
   return <AppLogo size={40} />;
@@ -28,6 +46,7 @@ function BrandMark() {
 
 export default function LoginPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -36,23 +55,32 @@ export default function LoginPage() {
   const [slow, setSlow] = useState(false);
   const googleButtonRef = useRef<HTMLDivElement>(null);
 
+  // Start waking the API now, so it is ready when the form is submitted.
+  useEffect(() => api.wakeBackend(), []);
+
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return;
 
+    handleGoogleCredential = async (response) => {
+      setError('');
+      try {
+        await api.loginWithGoogle(response.credential);
+        router.push('/dashboard');
+      } catch (err) {
+        setError(errorMessage(err, t('auth.googleFailed')));
+      }
+    };
+
     const initGoogle = () => {
       if (!window.google || !googleButtonRef.current) return;
-      window.google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: async (response: { credential: string }) => {
-          setError('');
-          try {
-            await api.loginWithGoogle(response.credential);
-            router.push('/dashboard');
-          } catch (err) {
-            setError(err instanceof Error ? err.message : 'Google sign-in failed');
-          }
-        },
-      });
+      if (!googleInitialized) {
+        window.google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: (response: { credential: string }) => handleGoogleCredential?.(response),
+        });
+        googleInitialized = true;
+      }
+      googleButtonRef.current.replaceChildren();
       window.google.accounts.id.renderButton(googleButtonRef.current, {
         theme: 'outline',
         size: 'large',
@@ -63,14 +91,21 @@ export default function LoginPage() {
 
     if (window.google) {
       initGoogle();
-      return;
+      return () => {
+        handleGoogleCredential = null;
+      };
     }
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
     script.onload = initGoogle;
     document.head.appendChild(script);
-  }, [router]);
+    return () => {
+      handleGoogleCredential = null;
+      script.onload = null;
+      if (!window.google) script.remove();
+    };
+  }, [router, t]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,12 +115,11 @@ export default function LoginPage() {
     // The free-tier backend may be cold-starting; reassure after a few seconds.
     const slowTimer = setTimeout(() => setSlow(true), 4000);
     try {
-      // api.login() updates the ApiClient's in-memory token (not just
-      // localStorage), so the redirect to /dashboard stays authenticated.
+      // The dashboard introduces the study loop on first login.
       await api.login(email, password);
       router.push('/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(errorMessage(err, t('auth.error')));
     } finally {
       clearTimeout(slowTimer);
       setLoading(false);
@@ -94,63 +128,48 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="min-h-dvh bg-background text-foreground">
-      <div className="mx-auto grid min-h-dvh w-full max-w-6xl lg:grid-cols-2">
-        {/* Left: brand story (desktop) */}
-        <section className="relative hidden flex-col justify-between border-r bg-card/40 p-12 lg:flex">
-          <Link href="/" className="flex items-center gap-2.5">
+    <main className="relative min-h-dvh overflow-hidden bg-background text-foreground">
+      <div
+        className="absolute inset-0 bg-[#0f1f4d]"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 15% 15%, rgba(34, 211, 238, .26), transparent 28%), radial-gradient(circle at 85% 5%, rgba(59, 130, 246, .45), transparent 32%), linear-gradient(135deg, #0b1739 0%, #12296b 50%, #1d4ed8 100%)',
+        }}
+        aria-hidden="true"
+      />
+      <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-5 py-5 sm:px-8 sm:py-7">
+        <header className="flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-2.5 text-white">
             <BrandMark />
-            <span className="font-serif text-lg font-semibold tracking-tight">
-              Ilm <span className="text-primary">AI</span>
+            <span className="text-lg font-bold tracking-[-0.035em]">
+              Ilm <span className="text-cyan-200">AI</span>
             </span>
           </Link>
-
-          <div>
-            <AnimatedLogo className="mb-8" size={132} />
-            <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
-              Continue from the material you already uploaded.
-            </h1>
-            <p className="mt-5 max-w-md text-base leading-7 text-muted-foreground">
-              Your private workspace keeps documents, quizzes, learning plans, and citations
-              connected — so studying picks up right where you left off.
-            </p>
-            <ul className="mt-8 space-y-3">
-              {HIGHLIGHTS.map((item) => (
-                <li key={item} className="flex items-start gap-3 text-sm text-foreground">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300">
-                    <Check className="h-3 w-3" />
-                  </span>
-                  {item}
-                </li>
-              ))}
-            </ul>
+          <div className="flex items-center gap-1.5 rounded-xl bg-white/95 p-1 shadow-lg shadow-black/10 dark:bg-card/95">
+            <LanguageToggle />
+            <ThemeToggle />
           </div>
+        </header>
 
-          <p className="text-xs text-muted-foreground">Private by default · Your materials stay yours</p>
-        </section>
-
-        {/* Right: sign-in form */}
-        <section className="flex items-center justify-center p-6 sm:p-10">
-          <div className="w-full max-w-sm">
-            <div className="mb-8 flex items-center justify-between lg:justify-end">
-              <Link href="/" className="flex items-center gap-2 lg:hidden">
-                <BrandMark />
-                <span className="font-serif text-lg font-semibold tracking-tight">
-                  Ilm <span className="text-primary">AI</span>
-                </span>
-              </Link>
-              <ThemeToggle />
+        <section className="flex flex-1 items-center justify-center py-8 sm:py-10">
+          <div className="w-full max-w-[460px]">
+            <div className="mb-7 text-center text-white sm:mb-8">
+              <p className="text-sm font-medium text-cyan-200">Ilm AI</p>
+              <h1 className="mx-auto mt-2 max-w-lg text-3xl font-semibold leading-tight tracking-[-0.035em] sm:text-4xl">
+                {t('auth.login.storyTitle')}
+              </h1>
             </div>
 
-            <div className="mb-6">
-              <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
-              <p className="mt-2 text-sm text-muted-foreground">
-                New to Ilm AI?{' '}
-                <Link href="/register" className="font-semibold text-primary hover:opacity-80">
-                  Create an account
-                </Link>
-              </p>
-            </div>
+            <div className="rounded-[28px] border border-white/70 bg-card p-6 shadow-[0_32px_80px_-28px_rgba(22,18,77,0.5)] dark:border-white/10 sm:p-9">
+              <div className="mb-7">
+                <h2 className="text-2xl font-semibold tracking-tight">{t('auth.login.title')}</h2>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {t('auth.login.new')}{' '}
+                  <Link href="/register" className="font-semibold text-primary hover:opacity-80">
+                    {t('auth.login.create')}
+                  </Link>
+                </p>
+              </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
@@ -163,7 +182,7 @@ export default function LoginPage() {
               )}
 
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">Email</span>
+                <span className="mb-1.5 block text-sm font-medium">{t('auth.email')}</span>
                 <span className="relative block">
                   <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
@@ -172,14 +191,19 @@ export default function LoginPage() {
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="h-11 w-full rounded-lg border bg-background pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
+                    className="h-12 w-full rounded-xl border bg-muted/45 pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:bg-background focus:ring-4 focus:ring-primary/10"
                     placeholder="you@example.com"
                   />
                 </span>
               </label>
 
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">Password</span>
+                <span className="mb-1.5 flex items-center justify-between text-sm font-medium">
+                  {t('auth.password')}
+                  <Link href="/forgot-password" className="text-primary hover:underline">
+                    {t('auth.forgotPassword')}
+                  </Link>
+                </span>
                 <span className="relative block">
                   <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
@@ -188,13 +212,13 @@ export default function LoginPage() {
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="h-11 w-full rounded-lg border bg-background pl-10 pr-10 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
-                    placeholder="Enter your password"
+                    className="h-12 w-full rounded-xl border bg-muted/45 pl-10 pr-10 text-sm outline-none transition focus:border-primary focus:bg-background focus:ring-4 focus:ring-primary/10"
+                    placeholder={t('auth.passwordPlaceholder')}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                     className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -205,15 +229,15 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-primary to-blue-500 text-sm font-semibold text-white shadow-lg shadow-primary/25 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/30 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-                {loading ? 'Signing in…' : 'Sign in'}
+                {loading ? t('auth.login.submitting') : t('auth.login.submit')}
               </button>
 
               {slow && (
                 <p className="text-center text-xs text-muted-foreground">
-                  Waking the server — the first sign-in after a while can take up to a minute.
+                  {t('auth.login.slow')}
                 </p>
               )}
             </form>
@@ -222,12 +246,20 @@ export default function LoginPage() {
               <>
                 <div className="my-5 flex items-center gap-3">
                   <span className="h-px flex-1 bg-border" />
-                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">or</span>
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('auth.or')}</span>
                   <span className="h-px flex-1 bg-border" />
                 </div>
                 <div ref={googleButtonRef} className="flex justify-center" />
               </>
             )}
+
+              <div className="mt-7 flex items-center justify-center gap-2 border-t pt-5 text-xs text-muted-foreground">
+                <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                <Link href="/privacy" className="hover:underline">
+                  {t('auth.privacy')}
+                </Link>
+              </div>
+            </div>
           </div>
         </section>
       </div>

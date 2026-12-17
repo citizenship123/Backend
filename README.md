@@ -1,8 +1,12 @@
-# Ilm AI - Intelligent Learning Management System
+# Ilm AI — Student and Research Hub
 
-A comprehensive RAG-based educational platform with AI-powered quiz generation, personalized learning plans, and document-based Q&A.
+A shared home for students and researchers: find study groups, ask questions, find project collaborators, and work from shared sources. AI study tools support the group alongside private learning.
 
 ## Features
+
+- **Community hub** — sign-in and registration lead to subject-based workspace discovery, with search and pagination.
+- **Workspace discussions** — owners and admins create topics; members write inside them. Mention `#ilmai` to start an AI conversation visible to the whole group.
+- **Lightweight by default** — static landing content, a 7.4 KB pre-sized logo (from an 895 KB source), batched discovery counts, bounded discussion pages, and no new dependencies. Community AI starts only when a member mentions `#ilmai` in a topic.
 
 - **📚 Personal Knowledge Base** - Upload PDFs, DOCX, TXT, MD; automatic chunking + embeddings; organize materials into your own named collections
 - **💬 AI Learning Companion** - Grounded RAG chat with exact citations, streaming responses, voice questions, and answers in English, Uzbek, or Russian
@@ -11,8 +15,9 @@ A comprehensive RAG-based educational platform with AI-powered quiz generation, 
 - **📈 Learning Plan Generator** - Agentic day-by-day plans mapped to your documents, goal, and target date; adapts as you complete sessions
 - **👤 Profile & Progress** - Sessions completed, knowledge score trend, topics covered, streaks, and learning goal with target date
 - **📱 Telegram Bot** - Daily reminders at your chosen time, on-demand 5-question quizzes, streak celebrations
-- **💳 Free & Premium Tiers** - Free: 3 quiz sessions/day, 5 documents. Premium via Stripe Checkout: unlimited everything, activated instantly by webhook
-- **🔭 Observability** - Every LLM call logged (prompt, response, latency, tokens), Sentry error tracking, human evaluation harness
+- **📱 Android and iPhone app** - Expo/React Native client for groups, discussions, AI chat, documents, and study tools
+- **🆓 Free for everyone** - No paywall; document uploads are limited by the configured storage plan
+- **🔭 Observability** - LLM call metadata (latency, token counts, error type), Sentry error tracking, human evaluation harness
 
 ## Architecture
 
@@ -24,9 +29,8 @@ graph LR
     end
     subgraph Server
         NG[Nginx] --> API[FastAPI]
-        API --> PG[(PostgreSQL)]
-        API --> RD[(Redis)]
-        API --> FS[(File storage)]
+        API --> PG[(Neon PostgreSQL: metadata and chunks)]
+        API --> FS[(Neon private Object Storage: originals)]
     end
     subgraph AI
         LLM[Gemini / OpenAI<br/>chat completions]
@@ -36,7 +40,6 @@ graph LR
     TG -->|webhook| NG
     API -->|RAG · quiz · planner agents| LLM
     API -->|document ingestion| EMB
-    API -->|checkout + webhooks| STR[Stripe]
 ```
 
 **Document ingestion:** upload → extract text → chunk → embed → store (chunks + embeddings in PostgreSQL).
@@ -47,10 +50,9 @@ graph LR
 
 ### Backend
 - **FastAPI** (Python 3.11)
-- **PostgreSQL** with **pgvector** for vector storage
+- **PostgreSQL** with JSON-stored embeddings and application-side similarity ranking
 - **SQLAlchemy** ORM with Alembic migrations
 - **Gemini or OpenAI** (OpenAI-compatible API) for chat + embeddings
-- **Redis** for caching
 
 ### Frontend
 - **Next.js 14** with App Router
@@ -65,29 +67,36 @@ graph LR
 
 ## Quick Start
 
+### Mobile app
+
+See [mobile/README.md](mobile/README.md) for Android/iPhone development and build instructions. The mobile authentication routes must be deployed to the backend before signing in with the app.
+
 ### Prerequisites
 
 - Python 3.11+
 - Node.js 18+
 - Docker & Docker Compose
-- PostgreSQL 15+ (with pgvector extension)
+- PostgreSQL 15+
 
 ### Using Docker Compose (Recommended)
 
 ```bash
 # Clone the repository
-git clone https://github.com/ssamadjon3106/PROJECTS.git
+git clone https://github.com/ssamadjon3106/ilm-ai.git
 cd ilm-ai
 
 # Copy environment files
 cp .env.example .env
 cp frontend/.env.example frontend/.env
+# Set SECRET_KEY and JWT_SECRET_KEY (32+ characters), POSTGRES_PASSWORD
+# (a unique URL-safe value), and the private Neon Object Storage bucket and
+# scoped S3-compatible credentials in .env.
 
 # Start all services
 docker compose up -d
 
-# The API will be available at http://localhost:8000
-# The frontend will be available at http://localhost:3000
+# The frontend will be available at http://localhost
+# The API will be available at http://localhost/api/v1
 ```
 
 ### Manual Setup
@@ -102,7 +111,7 @@ python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 
 # Install dependencies
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 
 # Copy environment file
 cp .env.example .env
@@ -162,28 +171,51 @@ ilm-ai/
 ## API Documentation
 
 Once the backend is running, visit:
-- Swagger UI: http://localhost:8000/docs
-- ReDoc: http://localhost:8000/redoc
+- Swagger UI: `http://localhost:8000/docs` when `APP_ENV=development`. The schema and docs are not served in production (including the Docker stack, which runs with `APP_ENV=production`).
+- ReDoc: `http://localhost/redoc` (Docker) or `http://localhost:8000/redoc` (manual)
 
 ### Endpoint overview (`/api/v1`)
 
 | Area | Endpoints |
 |---|---|
 | Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/google`, `POST /auth/refresh`, `GET/PUT /auth/me` |
+| Community | `GET /workspaces/discover`, `GET/POST /workspaces`, `POST /workspaces/join`, `POST /workspaces/{id}/join`, `GET/POST /workspaces/{id}/posts`, `PATCH/DELETE /workspaces/{id}/posts/{post_id}` |
 | Documents | `POST /documents/upload`, `GET /documents`, `GET /documents/topics`, `PATCH /documents/{id}`, `DELETE /documents/{id}`, `GET /documents/{id}/chunks` |
 | Chat | `POST /chat`, `POST /chat/stream` (SSE), `POST /chat/transcribe`, `GET/DELETE /chat/conversations…` |
-| Quizzes | `POST /quizzes/generate`, `POST /quizzes/{id}/attempts`, `POST /quizzes/attempts/{id}/answers`, `GET /quizzes/history`, `POST /quizzes/adaptive/start` |
+| Quizzes | `POST /quizzes/generate`, `POST /quizzes/{id}/attempts`, `POST /quizzes/attempts/{id}/answers`, `GET /quizzes/history` |
 | Learning | `POST /learning/plans/generate`, `GET /learning/plans/{id}/days`, `POST /learning/plans/{id}/days/{n}/complete`, `GET /learning/knowledge-gaps`, `GET/POST/PUT /learning/goals` |
 | Profile | `GET /profile/stats` |
-| Payments | `POST /payments/checkout`, `POST /payments/webhook`, `GET /payments/subscription`, `POST /payments/subscription/cancel`, `GET /payments/history`, `GET /payments/usage` |
 | Telegram | `POST /telegram/webhook`, `POST /telegram/link/generate-code`, `GET/DELETE /telegram/link/me` |
+
+## Community behavior and rollout
+
+Run `alembic upgrade head` from `backend` before serving the new discussion API. Migration
+`e5a6b7c8d9f0` adds `workspace_posts`; existing documents and memberships are preserved.
+
+Public visibility makes a group discoverable; its discussion and documents still require
+membership. Private groups remain invitation-only. Posts contain at most 4,000 characters.
+Only owners and admins create topics; members reply inside topics and shared AI threads.
+Older root posts remain readable history and cannot receive new replies. Authors retain posts
+after leaving but lose group access; remaining admins can moderate them. Deleting a topic
+deletes its messages and AI threads; deleting a workspace
+also deletes its discussions, while preserving uploaded documents.
+
+Discussion reads default to 20 records (maximum 50) and accept `parent_id` for replies and
+`before` for an older-ID cursor. With the composite feed index, database retrieval is
+O(log N + k) for k returned posts under normal B-tree lookup assumptions; response assembly
+uses O(k) time and memory. Discovery uses four queries per populated page, with O(k) response
+assembly and memory; count aggregation still depends on matching memberships/documents.
+Refreshing retrieves new replies; there is no background polling, email, or push delivery.
+
+Community labels support English, Uzbek, and Russian. Existing study-tool screens have
+partial localization. No public deployment or global adoption is implied by local tests.
 
 ## Evaluation
 
 The human evaluation harness (rubric + collection + rating + report tooling for the
 required 50 rated companion responses) lives in [`backend/evaluation/`](backend/evaluation/) —
-see [docs/EVALUATION.md](docs/EVALUATION.md). LLM calls are logged to `backend/logs/llm_calls.jsonl`
-with prompt, response, latency, and token counts.
+see [docs/EVALUATION.md](docs/EVALUATION.md). LLM call metadata is logged to
+`backend/logs/llm_calls.jsonl`; prompts and answers are excluded.
 
 ## Environment Variables
 
@@ -205,15 +237,24 @@ GEMINI_API_KEY=your-gemini-key
 # JWT
 JWT_SECRET_KEY=your-jwt-secret
 
-# Redis
-REDIS_URL=redis://localhost:6379/0
+# Durable document originals in production (Neon Object Storage)
+STORAGE_TYPE=s3
+S3_ENDPOINT_URL=https://your-neon-branch-storage-endpoint
+AWS_S3_BUCKET_NAME=ilm-ai-documents
+AWS_REGION=your-neon-storage-region
+AWS_ACCESS_KEY_ID=your-neon-storage-access-key
+AWS_SECRET_ACCESS_KEY=your-neon-storage-secret-key
 
 # Optional integrations
 TELEGRAM_BOT_TOKEN=...
-STRIPE_SECRET_KEY=sk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-STRIPE_PREMIUM_PRICE_ID=price_...
 GOOGLE_CLIENT_ID=...          # Google OAuth sign-in
+EMAIL_PROVIDER=gmail          # HTTPS delivery on Render Free
+EMAIL_FROM="Ilm AI <your-address@gmail.com>"
+GMAIL_SENDER_EMAIL=your-address@gmail.com
+GMAIL_OAUTH_CLIENT_ID=...     # separate from the public Google sign-in client
+GMAIL_OAUTH_CLIENT_SECRET=...
+GMAIL_OAUTH_REFRESH_TOKEN=... # gmail.send scope only
+FRONTEND_URL=https://ilm-ai-green.vercel.app
 SENTRY_DSN=...
 ```
 
@@ -225,6 +266,21 @@ See [.env.example](.env.example) for the full list.
 NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=...   # same client ID as the backend, enables the Google button
 ```
+
+Production startup checks access to the configured private Neon Object Storage
+bucket. Create it on the production Neon branch and configure a credential with
+access to that bucket. Set the S3-compatible endpoint and credentials on Render
+before merging a release. Existing local-file database records are not moved;
+recover their originals from a surviving instance or backup before it is replaced.
+
+The existing Ilm AI Google OAuth Web client already authorizes
+`https://ilm-ai-green.vercel.app`. Its public client ID is the default in both
+apps; set `GOOGLE_CLIENT_ID` on Render and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` on
+Vercel only to use a different client. Password recovery supports Brevo and
+Gmail HTTPS APIs. Configure one provider and its sender credentials on Render
+as described in [DEPLOY.md](DEPLOY.md). Password reset links expire after 30
+minutes and can be used once. The API returns 503 if email delivery is not
+configured.
 
 ## Development
 
@@ -272,14 +328,39 @@ cp .env.example .env      # fill in real secrets — never commit .env
 ```
 
 `deploy.sh` runs `docker compose -f docker-compose.yml -f docker-compose.prod.yml`
-which brings up PostgreSQL (pgvector), Redis, the API (with Alembic migrations),
+which brings up PostgreSQL, the API (with Alembic migrations),
 the Next.js frontend, and Nginx (rate limiting, security headers, SSE streaming
 support) on port 80. Point your domain at the server and terminate TLS with
 your provider of choice (e.g. Cloudflare, Caddy, or certbot in front of Nginx).
 
-After deploying, set the external webhooks:
+After deploying, set the external webhook:
 - **Telegram**: `TELEGRAM_WEBHOOK_URL=https://<domain>/api/v1/telegram/webhook` (set automatically on startup in production)
-- **Stripe**: add `https://<domain>/api/v1/payments/webhook` in the Stripe dashboard and copy the signing secret into `STRIPE_WEBHOOK_SECRET`
+
+### Branches and releases
+
+- `development` is the default integration branch. Start feature branches from it
+  and open pull requests back to it. Push and verify changes here first.
+- `production` contains released code. Render and Vercel track this branch for
+  live deployments. Render waits for CI checks to pass. Release with a pull request from `development` to `production`
+  after CI and preview checks pass; do not develop directly on it.
+- `main` is retained for history and is no longer the release branch.
+
+Before merging a release, check backend tests (including PostgreSQL migration
+regression), lint, frontend types/build, security scans, and the preview. After
+merging, verify both hosting deployments and API health. Keep database migrations
+backward compatible; roll back application code without blindly downgrading data.
+Bring emergency fixes back into `development` immediately.
+
+Branches alone do not isolate data. Development must use local/test databases
+and credentials. A Vercel preview configured against the live API still accesses
+production data; use a separate staging API/database before testing real writes.
+New production uploads use Neon Object Storage. Existing originals stored on Render's local
+disk remain at risk until copied to durable storage; database chunks alone
+cannot restore an original file.
+
+GitHub branch protection is not currently available on this private repository's
+plan. Until it is enabled, PRs and successful checks are a required team convention,
+not a server-enforced merge restriction. Do not bypass them with direct release pushes.
 
 ### CI/CD
 
@@ -300,3 +381,24 @@ MIT License - see LICENSE file for details.
 3. Make your changes
 4. Run tests and linting
 5. Submit a pull request
+
+### Ask Ilm AI in a community
+
+Write `#ilmai` inside a topic, for example: `#ilmai explain processes and threads`.
+This opens a shared AI thread in the left sidebar. All workspace members can read and continue
+it without repeating the mention. Mentions are case-insensitive; `#ilmaix` does not trigger it.
+The existing configured AI provider receives the topic title, AI thread starter, up to four
+preceding messages in that AI thread, and the current message. This does not
+search uploaded documents, other communities, or private chats. Review AI answers for accuracy.
+
+Generation uses a 60-second HTTP timeout, a 1,500-token output budget, and no automatic
+retries. A member with five posts in the previous minute must wait before another AI
+request; ordinary topic messages remain available. The original message is committed
+before generation. Provider failure produces a visible failure reply, so users can retry
+inside the AI thread. No background queue is used;
+an interrupted server request can leave the original message without an AI reply.
+Visible community views refresh every 10 seconds; manual Refresh remains available.
+
+### Community chat layout
+
+Community pages use a full-height chat layout with a community switcher, topic navigation, a shared AI thread list, and a member sidebar. General shows topics and older read-only roots. Desktop Enter sends and Shift+Enter inserts a newline; mobile uses the send button. Visible views refresh every 10 seconds. Shared documents, invitations, member management, and leave/delete actions are under Resources.

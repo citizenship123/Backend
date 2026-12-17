@@ -1,116 +1,277 @@
-import Link from "next/link";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { HeroVisual } from "@/components/hero-visual";
-import { AppLogo } from "@/components/logo";
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
+  ArrowUpRight,
   BookOpenCheck,
-  CalendarDays,
+  Check,
   FileText,
-  MessageSquareText,
+  MessageCircle,
+  Smartphone,
   Sparkles,
-} from "lucide-react";
+} from 'lucide-react';
+import { AppLogo } from '@/components/logo';
+import { useI18n } from '@/components/i18n-provider';
+import { LanguageToggle } from '@/components/language-toggle';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { api } from '@/lib/api';
+import styles from './landing.module.css';
 
-const features = [
-  {
-    icon: FileText,
-    title: "Personal knowledge base",
-    copy: "Upload PDFs, notes, transcripts, and text. Ilm AI organizes them into searchable study material.",
-  },
-  {
-    icon: MessageSquareText,
-    title: "Grounded companion chat",
-    copy: "Ask in English, Uzbek, or Russian and get answers tied back to your own source sections.",
-  },
-  {
-    icon: BookOpenCheck,
-    title: "Practice mode",
-    copy: "Generate mixed quizzes from selected material with explanations and saved performance history.",
-  },
-  {
-    icon: CalendarDays,
-    title: "Adaptive planning",
-    copy: "Turn goals, target dates, and knowledge gaps into practical day-by-day learning plans.",
-  },
-];
+const AUDIENCES = ['student', 'researcher'] as const;
+type Audience = (typeof AUDIENCES)[number];
 
-export default function Home() {
+const PROCESS_STEPS = ['upload', 'verify', 'repeat'] as const;
+const TOOL_ITEMS = ['citations', 'quiz', 'gaps', 'plan', 'group', 'telegram'] as const;
+type ToolItem = (typeof TOOL_ITEMS)[number];
+
+/** Public product page. The sample interaction never sends demo content to the API. */
+export default function LandingPage() {
+  const router = useRouter();
+  const { t } = useI18n();
+  const [audience, setAudience] = useState<Audience>('student');
+  const [showQuiz, setShowQuiz] = useState(false);
+  const [showSource, setShowSource] = useState(false);
+  const [quizAnswer, setQuizAnswer] = useState<'correct' | 'wrong' | null>(null);
+  const [activeTool, setActiveTool] = useState<ToolItem>('citations');
+
+  useEffect(() => {
+    if (api.getToken()) {
+      router.replace('/dashboard');
+      return;
+    }
+    api.wakeBackend();
+  }, [router]);
+
+  const selectAudience = (next: Audience) => {
+    setAudience(next);
+    setShowQuiz(false);
+    setShowSource(false);
+    setQuizAnswer(null);
+  };
+
+  const sample = (field: string) => t(`landing.sample.${audience}.${field}`);
+
   return (
-    <main className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-20 border-b border-border/80 bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-2.5">
-            <AppLogo size={36} />
-            <span className="font-serif text-lg font-semibold tracking-tight">
-              Ilm <span className="text-primary">AI</span>
-            </span>
+    <main className={styles.page}>
+      <div className={styles.blueWorld}>
+        <header className={styles.nav}>
+          <Link href="/" className={styles.wordmark} aria-label="Ilm AI">
+            <AppLogo size={38} />
+            <span>Ilm <strong>AI</strong></span>
           </Link>
-          <nav className="flex items-center gap-2">
-            <ThemeToggle />
-            <Link
-              href="/login"
-              className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-            >
-              Sign in
-            </Link>
-            <Link
-              href="/register"
-              className="inline-flex items-center rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background hover:opacity-90"
-            >
-              Start
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Link>
+          <nav className={styles.navLinks} aria-label={t('landing.nav.label')}>
+            <a href="#how">{t('landing.nav.how')}</a>
+            <a href="#tools">{t('landing.nav.tools')}</a>
+            <a href="#community">{t('landing.feature.groups.title')}</a>
           </nav>
-        </div>
-      </header>
-
-      <section className="mx-auto grid max-w-7xl gap-10 px-4 pb-16 pt-10 sm:px-6 lg:grid-cols-[0.95fr_1.05fr] lg:px-8 lg:pb-20 lg:pt-14">
-        <div className="flex flex-col justify-center">
-          <div className="mb-5 inline-flex w-fit items-center gap-2 rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-sm font-medium text-primary">
-            <Sparkles className="h-4 w-4" />
-            Study from your own materials
-          </div>
-          <h1 className="max-w-3xl text-4xl font-semibold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
-            Ilm AI turns your documents into a working study system.
-          </h1>
-          <p className="mt-5 max-w-2xl text-lg leading-8 text-muted-foreground">
-            Bring textbooks, notes, reports, or transcripts. Get grounded answers, practice questions,
-            knowledge-gap feedback, and a plan that fits your deadline.
-          </p>
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Link
-              href="/register"
-              className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 hover:opacity-90"
-            >
-              Create account
-              <ArrowRight className="ml-2 h-4 w-4" />
+          <div className={styles.navActions}>
+            <LanguageToggle />
+            <ThemeToggle />
+            <Link href="/login" className={styles.navSignIn}>
+              {t('auth.login.submit')}
             </Link>
-            <Link
-              href="/login"
-              className="inline-flex h-11 items-center justify-center rounded-md border border-border bg-background px-5 text-sm font-semibold text-foreground hover:bg-accent hover:text-accent-foreground"
-            >
-              Open workspace
+            <Link href="/register" className={styles.navCta}>
+              {t('auth.register.submit')} <ArrowRight aria-hidden="true" />
             </Link>
           </div>
-        </div>
+        </header>
 
-        <HeroVisual />
+        <section className={styles.hero} aria-labelledby="landing-title">
+          <div className={styles.heroCopy}>
+            <p className={styles.heroKicker}><span />{t('landing.hero.kicker')}</p>
+            <h1 id="landing-title">
+              {t('landing.hero.line1')}<br />
+              {t('landing.hero.line2')}<br />
+              <em>{t('landing.hero.line3')}</em>
+            </h1>
+            <p className={styles.heroDescription}>{t('landing.hero.copy')}</p>
+            <div className={styles.heroActions}>
+              <a href="#demo" className={styles.heroButton}>
+                {t('landing.hero.explore')} <ArrowUpRight aria-hidden="true" />
+              </a>
+              <span>{t('landing.hero.exampleHint')}</span>
+              <a href="/download/ilm-ai.apk" download className={styles.androidButton}>
+                <Smartphone aria-hidden="true" />
+                <span>
+                  <strong>{t('landing.hero.android')}</strong>
+                  <small>{t('landing.hero.androidSize')}</small>
+                </span>
+              </a>
+            </div>
+            <div className={styles.audienceLine} aria-label={t('landing.audience.label')}>
+              {AUDIENCES.map((item) => <span key={item}>{t(`landing.audience.${item}`)}</span>)}
+            </div>
+          </div>
+
+          <div id="demo" className={styles.demoArea} aria-label={t('landing.demo.label')}>
+            <div className={styles.demoOrbit} aria-hidden="true" />
+            <div className={styles.demoCard}>
+              <div className={styles.demoHeader}>
+                <div className={styles.assistantIdentity}>
+                  <AppLogo size={40} />
+                  <div>
+                    <strong>{t('landing.demo.assistant')}</strong>
+                    <span>{t('landing.demo.subtitle')}</span>
+                  </div>
+                </div>
+                <span className={styles.readyStatus}><span />{t('landing.demo.status')}</span>
+              </div>
+
+              <div className={styles.audienceTabs} role="group" aria-label={t('landing.audience.label')}>
+                {AUDIENCES.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={audience === item}
+                    onClick={() => selectAudience(item)}
+                  >
+                    {t(`landing.audience.${item}`)}
+                  </button>
+                ))}
+              </div>
+
+              <div className={styles.demoBody} aria-live="polite">
+                <div className={styles.documentChip}>
+                  <span className={styles.documentIcon}><FileText aria-hidden="true" /></span>
+                  <div><strong>{sample('document')}</strong><span>{t('landing.demo.selectedSource')}</span></div>
+                  <Check aria-hidden="true" className={styles.documentCheck} />
+                </div>
+
+                {!showQuiz ? (
+                  <>
+                    <div className={styles.userQuestion}>
+                      <small>{t('landing.demo.youAsked')}</small>
+                      <p>{sample('question')}</p>
+                    </div>
+                    <div className={styles.aiAnswer}>
+                      <div className={styles.aiLabel}><Sparkles aria-hidden="true" /> Ilm AI</div>
+                      <p>{sample('answer')}</p>
+                      <button
+                        type="button"
+                        className={styles.sourceButton}
+                        aria-expanded={showSource}
+                        aria-controls="landing-source-excerpt"
+                        onClick={() => setShowSource((current) => !current)}
+                      >
+                        <FileText aria-hidden="true" /> {sample('source')}
+                        <ArrowUpRight aria-hidden="true" />
+                      </button>
+                    </div>
+                    {showSource && (
+                      <div id="landing-source-excerpt" className={styles.sourceExcerpt}>
+                        <strong>{t('landing.demo.fromSource')}</strong>
+                        <p>{sample('excerpt')}</p>
+                        <small>{sample('document')} · {sample('source')}</small>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className={styles.quizView}>
+                    <div className={styles.quizTop}>
+                      <span>{t('landing.demo.quickPractice')}</span>
+                      <button type="button" onClick={() => { setShowQuiz(false); setQuizAnswer(null); }}>
+                        {t('landing.demo.backToAnswer')}
+                      </button>
+                    </div>
+                    <h2>{sample('quizQuestion')}</h2>
+                    <div className={styles.quizChoices}>
+                      {(['wrong', 'correct'] as const).map((choice) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          data-result={quizAnswer === choice ? choice : undefined}
+                          aria-pressed={quizAnswer === choice}
+                          onClick={() => setQuizAnswer(choice)}
+                        >
+                          {sample(choice === 'correct' ? 'quizCorrect' : 'quizWrong')}
+                        </button>
+                      ))}
+                    </div>
+                    <p role="status">
+                      {quizAnswer === null
+                        ? t('landing.demo.chooseAnswer')
+                        : t(`landing.demo.feedback.${quizAnswer}`)}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className={styles.demoFooter}>
+                <button type="button" onClick={() => { setShowQuiz(true); setShowSource(false); setQuizAnswer(null); }}>
+                  {t('landing.demo.turnIntoQuiz')} <ArrowRight aria-hidden="true" />
+                </button>
+                <span>{t('landing.demo.loop')}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section id="how" className={styles.howSection} aria-labelledby="how-title">
+        <div className={styles.howCopy}>
+          <span className={styles.sectionTag}>{t('landing.how.kicker')}</span>
+          <h2 id="how-title">{t('landing.how.title')}</h2>
+          <p>{t('landing.how.copy')}</p>
+        </div>
+        <div className={styles.howSteps}>
+          {PROCESS_STEPS.map((step, index) => (
+            <article key={step}>
+              <span>{String(index + 1).padStart(2, '0')}</span>
+              <h3>{t(`landing.process.${step}.title`)}</h3>
+              <p>{t(`landing.process.${step}.copy`)}</p>
+            </article>
+          ))}
+        </div>
       </section>
 
-      <section className="border-y border-border bg-background/70">
-        <div className="mx-auto grid max-w-7xl gap-4 px-4 py-10 sm:px-6 md:grid-cols-2 lg:grid-cols-4 lg:px-8">
-          {features.map((feature) => {
-            const Icon = feature.icon;
-            return (
-              <article key={feature.title} className="rounded-lg border border-border bg-card p-5">
-                <Icon className="h-5 w-5 text-primary" />
-                <h2 className="mt-4 text-base font-semibold text-foreground">{feature.title}</h2>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{feature.copy}</p>
-              </article>
-            );
-          })}
+      <section id="tools" className={styles.toolsSection} aria-labelledby="tools-title">
+        <div className={styles.toolsIntro}>
+          <span className={styles.sectionTag}>{t('landing.tools.kicker')}</span>
+          <h2 id="tools-title">{t('landing.tools.title')}</h2>
+          <p>{t('landing.footer.copy')}</p>
+        </div>
+        <div className={styles.toolExplorer}>
+          <div className={styles.toolList} role="group" aria-label={t('landing.nav.tools')}>
+            {TOOL_ITEMS.map((tool) => (
+              <button key={tool} type="button" aria-pressed={activeTool === tool} onClick={() => setActiveTool(tool)}>
+                {t(`landing.tool.${tool}.title`)} <ArrowRight aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+          <div className={styles.toolDetail} aria-live="polite">
+            <span className={styles.toolIcon}>{activeTool === 'group' ? <MessageCircle aria-hidden="true" /> : <BookOpenCheck aria-hidden="true" />}</span>
+            <h3>{t(`landing.tool.${activeTool}.title`)}</h3>
+            <p>{t(`landing.tool.${activeTool}.copy`)}</p>
+          </div>
         </div>
       </section>
+
+      <section id="community" className={styles.communitySection} aria-labelledby="community-title">
+        <div>
+          <span className={styles.sectionTag}>{t('landing.community.kicker')}</span>
+          <h2 id="community-title">{t('landing.feature.groups.title')}</h2>
+          <p>{t('landing.feature.groups.copy')}</p>
+          <p>{t('landing.feature.ai.copy')}</p>
+        </div>
+        <div className={styles.groupPreview}>
+          <div className={styles.groupHeader}><span>OS</span><div><strong>Operating Systems</strong><small>{t('landing.mode.group.title')}</small></div></div>
+          <div className={styles.groupQuestion}><strong>#ilmai</strong><p>{t('landing.demo.question')}</p></div>
+          <div className={styles.groupAnswer}><strong>Ilm AI</strong><p>{t('landing.demo.answer')}</p><small>{t('landing.demo.source')}</small></div>
+        </div>
+      </section>
+
+      <section className={styles.ctaSection} aria-labelledby="cta-title">
+        <div><h2 id="cta-title">{t('landing.cta.title')}</h2><p>{t('landing.cta.copy')}</p></div>
+        <div><span>{t('landing.cta.fact')}</span><Link href="/register">{t('auth.register.submit')} <ArrowRight aria-hidden="true" /></Link></div>
+      </section>
+
+      <footer className={styles.footer}>
+        <div className={styles.footerBrand}><AppLogo size={36} /><strong>Ilm AI</strong><p>{t('landing.footer.copy')}</p></div>
+        <nav aria-label={t('landing.nav.label')}><a href="#how">{t('landing.nav.how')}</a><a href="#tools">{t('landing.nav.tools')}</a><Link href="/login">{t('auth.login.submit')}</Link><Link href="/privacy">{t('auth.privacy')}</Link></nav>
+      </footer>
     </main>
   );
 }

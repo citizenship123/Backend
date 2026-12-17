@@ -1,18 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail, Target, UserRound } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { AppLogo, AnimatedLogo } from '@/components/logo';
+import { LanguageToggle } from '@/components/language-toggle';
+import { useI18n } from '@/components/i18n-provider';
+import { AppLogo } from '@/components/logo';
 import { api } from '@/lib/api';
-
-const HIGHLIGHTS = [
-  'Grounded answers with citations from your own materials',
-  'Quizzes that reveal your knowledge gaps',
-  'Adaptive, day-by-day learning plans',
-];
+import { errorMessage } from '@/lib/utils';
 
 function BrandMark() {
   return <AppLogo size={40} />;
@@ -20,6 +17,10 @@ function BrandMark() {
 
 export default function RegisterPage() {
   const router = useRouter();
+  const { t } = useI18n();
+  // Start waking the API now, so it is ready when the form is submitted.
+  useEffect(() => api.wakeBackend(), []);
+
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -40,18 +41,17 @@ export default function RegisterPage() {
     setError('');
 
     if (formData.password !== formData.confirmPassword) {
-      setError('Passwords do not match');
+      setError(t('auth.passwordMismatch'));
       return;
     }
     if (formData.password.length < 8) {
-      setError('Password must be at least 8 characters');
+      setError(t('auth.passwordTooShort'));
       return;
     }
 
     setLoading(true);
     try {
-      // api.register() updates the ApiClient's in-memory token (not just
-      // localStorage), so the redirect to /dashboard stays authenticated.
+      // api.register() updates the ApiClient's in-memory token.
       await api.register(formData.email, formData.password, formData.fullName);
       // Seed the first-run guide with what they want to learn (used to
       // personalise the dashboard and prefill the study-plan focus).
@@ -61,67 +61,65 @@ export default function RegisterPage() {
       localStorage.removeItem('ilm_onboarding_dismissed');
       router.push('/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(errorMessage(err, t('auth.error')));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <main className="min-h-dvh bg-background text-foreground">
-      <div className="mx-auto grid min-h-dvh w-full max-w-6xl lg:grid-cols-2">
+    <main className="relative min-h-dvh overflow-hidden bg-transparent text-foreground">
+      <div className="mx-auto grid min-h-dvh w-full max-w-[1400px] lg:grid-cols-2">
         {/* Left: brand story (desktop) */}
-        <section className="relative hidden flex-col justify-between border-r bg-card/40 p-12 lg:flex">
+        <section className="auth-showcase relative m-4 hidden overflow-hidden rounded-3xl border border-white/10 p-12 shadow-2xl lg:flex lg:flex-col lg:justify-between">
           <Link href="/" className="flex items-center gap-2.5">
             <BrandMark />
-            <span className="font-serif text-lg font-semibold tracking-tight">
-              Ilm <span className="text-primary">AI</span>
+            <span className="text-lg font-bold tracking-[-0.035em] text-white">
+              Ilm <span className="text-cyan-300">AI</span>
             </span>
           </Link>
 
           <div>
-            <AnimatedLogo className="mb-8" size={132} />
             <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
-              Build a private study workspace around your own sources.
+              {t('auth.register.storyTitle')}
             </h1>
-            <p className="mt-5 max-w-md text-base leading-7 text-muted-foreground">
-              Start with a document, then grow your study loop with quizzes, gap reports, plans,
-              and Telegram reminders — all connected in one private workspace.
+            <p className="mt-5 max-w-md text-base leading-7 text-white/70">
+              {t('auth.register.storyCopy')}
             </p>
             <ul className="mt-8 space-y-3">
-              {HIGHLIGHTS.map((item) => (
-                <li key={item} className="flex items-start gap-3 text-sm text-foreground">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300">
+              {['auth.highlightGroups', 'auth.highlightReplies', 'auth.highlightSources'].map((key) => (
+                <li key={key} className="flex items-start gap-3 text-sm text-white/90">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-teal-300 ring-1 ring-white/10">
                     <Check className="h-3 w-3" />
                   </span>
-                  {item}
+                  {t(key)}
                 </li>
               ))}
             </ul>
           </div>
 
-          <p className="text-xs text-muted-foreground">Private by default · Your materials stay yours</p>
+          <p className="text-xs text-white/55">{t('auth.privacy')}</p>
         </section>
 
         {/* Right: sign-up form */}
-        <section className="flex items-center justify-center p-6 sm:p-10">
-          <div className="w-full max-w-sm">
+        <section className="relative flex items-center justify-center p-4 sm:p-10">
+          <div className="auth-form-card my-4 w-full max-w-md rounded-3xl p-6 sm:p-8">
             <div className="mb-8 flex items-center justify-between lg:justify-end">
               <Link href="/" className="flex items-center gap-2 lg:hidden">
                 <BrandMark />
-                <span className="font-serif text-lg font-semibold tracking-tight">
+                <span className="text-lg font-bold tracking-[-0.035em]">
                   Ilm <span className="text-primary">AI</span>
                 </span>
               </Link>
-              <ThemeToggle />
+              <div className="flex items-center gap-1"><LanguageToggle /><ThemeToggle /></div>
             </div>
 
             <div className="mb-6">
-              <h2 className="text-2xl font-semibold tracking-tight">Create account</h2>
+              <h2 className="text-2xl font-semibold tracking-tight">{t('auth.register.title')}</h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                Already registered?{' '}
+                {t('auth.register.already')}{' '}
                 <Link href="/login" className="font-semibold text-primary hover:opacity-80">
-                  Sign in
+                  {t('auth.register.signIn')}
                 </Link>
               </p>
             </div>
@@ -137,7 +135,7 @@ export default function RegisterPage() {
               )}
 
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">Full name</span>
+                <span className="mb-1.5 block text-sm font-medium">{t('auth.register.fullName')}</span>
                 <span className="relative block">
                   <UserRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
@@ -147,15 +145,15 @@ export default function RegisterPage() {
                     value={formData.fullName}
                     onChange={handleChange}
                     className="h-11 w-full rounded-lg border bg-background pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
-                    placeholder="Your name"
+                    placeholder={t('auth.register.namePlaceholder')}
                   />
                 </span>
               </label>
 
               <label className="block">
                 <span className="mb-1.5 block text-sm font-medium">
-                  What do you want to learn?{' '}
-                  <span className="font-normal text-muted-foreground">(optional)</span>
+                  {t('auth.register.goal')}{' '}
+                  <span className="font-normal text-muted-foreground">{t('auth.optional')}</span>
                 </span>
                 <span className="relative block">
                   <Target className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -165,13 +163,13 @@ export default function RegisterPage() {
                     value={formData.goal}
                     onChange={handleChange}
                     className="h-11 w-full rounded-lg border bg-background pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
-                    placeholder="e.g. Organic chemistry, IELTS, calculus"
+                    placeholder={t('auth.register.goalPlaceholder')}
                   />
                 </span>
               </label>
 
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">Email</span>
+                <span className="mb-1.5 block text-sm font-medium">{t('auth.email')}</span>
                 <span className="relative block">
                   <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
@@ -188,7 +186,7 @@ export default function RegisterPage() {
               </label>
 
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">Password</span>
+                <span className="mb-1.5 block text-sm font-medium">{t('auth.password')}</span>
                 <span className="relative block">
                   <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
@@ -199,12 +197,12 @@ export default function RegisterPage() {
                     value={formData.password}
                     onChange={handleChange}
                     className="h-11 w-full rounded-lg border bg-background pl-10 pr-10 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
-                    placeholder="At least 8 characters"
+                    placeholder={t('auth.passwordMinimum')}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                     className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -213,7 +211,7 @@ export default function RegisterPage() {
               </label>
 
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">Confirm password</span>
+                <span className="mb-1.5 block text-sm font-medium">{t('auth.register.confirm')}</span>
                 <span className="relative block">
                   <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input
@@ -224,7 +222,7 @@ export default function RegisterPage() {
                     value={formData.confirmPassword}
                     onChange={handleChange}
                     className="h-11 w-full rounded-lg border bg-background pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
-                    placeholder="Repeat password"
+                    placeholder={t('auth.register.repeat')}
                   />
                 </span>
               </label>
@@ -235,7 +233,7 @@ export default function RegisterPage() {
                 className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-                Create account
+                {t('auth.register.submit')}
               </button>
             </form>
           </div>

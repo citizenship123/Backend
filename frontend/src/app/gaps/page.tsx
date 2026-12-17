@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -15,8 +15,10 @@ import {
   Target,
 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
+import { useI18n } from '@/components/i18n-provider';
 import { Badge, Card, SecondaryButton, Skeleton, StatCard } from '@/components/ui';
 import { api } from '@/lib/api';
+import { errorMessage } from '@/lib/utils';
 
 type Severity = 'low' | 'medium' | 'high' | 'critical';
 
@@ -132,6 +134,7 @@ function formatDate(value?: string | null) {
 }
 
 function GapCard({ gap }: { gap: KnowledgeGap }) {
+  const { t } = useI18n();
   const evidence = parseEvidence(gap.evidence);
   const sections = parseSections(gap.recommended_sections);
   const detectedAt = formatDate(gap.detected_at);
@@ -143,7 +146,7 @@ function GapCard({ gap }: { gap: KnowledgeGap }) {
         {gap.is_resolved ? (
           <Badge tone="success">
             <span className="inline-flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3" aria-hidden /> Mastered
+              <CheckCircle2 className="h-3 w-3" aria-hidden /> {t('gaps.mastered')}
             </span>
           </Badge>
         ) : (
@@ -248,27 +251,28 @@ function GapCard({ gap }: { gap: KnowledgeGap }) {
 }
 
 export default function GapsPage() {
+  const { t } = useI18n();
   const [gaps, setGaps] = useState<KnowledgeGap[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<'open' | 'resolved'>('open');
 
-  const fetchGaps = async () => {
+  const fetchGaps = useCallback(async () => {
     setLoading(true);
     try {
       const data = (await api.getKnowledgeGaps(false)) as KnowledgeGap[];
       setGaps(Array.isArray(data) ? data : []);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load your knowledge gaps.');
+      setError(errorMessage(err, t('errors.gapsLoadFailed')));
     } finally {
       setLoading(false);
     }
-  };
+  }, [t]);
 
   useEffect(() => {
     void fetchGaps();
-  }, []);
+  }, [fetchGaps]);
 
   const openGaps = useMemo(
     () =>
@@ -288,7 +292,7 @@ export default function GapsPage() {
   const visibleGaps = view === 'open' ? openGaps : resolvedGaps;
 
   return (
-    <AppShell title="Knowledge Gaps Report">
+    <AppShell title={t('nav.gaps')}>
       <div className="space-y-6">
         <p className="text-sm text-muted-foreground">
           This report updates after every quiz session — I analyze your answers to find weak
@@ -329,16 +333,16 @@ export default function GapsPage() {
             <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-teal-500/15">
               <Sparkles className="h-6 w-6 text-teal-700 dark:text-teal-300" aria-hidden />
             </span>
-            <h3 className="font-serif text-lg font-medium">No gaps detected yet</h3>
+            <h3 className="text-lg font-semibold">{t('gaps.noGaps')}</h3>
             <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-              Take a few quizzes and I&apos;ll analyze your weak spots.
+              {t('gaps.noGapsHint')}
             </p>
             <Link
               href="/quizzes/generate"
               className="mt-5 inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
             >
               <BookOpenCheck className="h-4 w-4" aria-hidden />
-              Generate a quiz
+              {t('dashboard.generateQuiz')}
             </Link>
           </Card>
         ) : (
@@ -347,7 +351,7 @@ export default function GapsPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <StatCard
                 icon={Brain}
-                label="Open gaps"
+                label={t('gaps.open')}
                 value={openGaps.length}
                 accent={
                   openGaps.length > 0
@@ -357,21 +361,21 @@ export default function GapsPage() {
               />
               <StatCard
                 icon={CheckCircle2}
-                label="Resolved"
+                label={t('gaps.resolved')}
                 value={resolvedGaps.length}
                 accent="bg-teal-500/15 text-teal-700 dark:text-teal-300"
               />
               <StatCard
                 icon={Target}
-                label="Most severe topic"
+                label={t('gaps.severe')}
                 value={
                   mostSevere ? (
                     <span className="text-lg">{mostSevere.topic}</span>
                   ) : (
-                    <span className="text-lg text-muted-foreground">None</span>
+                    <span className="text-lg text-muted-foreground">{t('gaps.none')}</span>
                   )
                 }
-                hint={mostSevere ? `${mostSevere.severity} severity` : 'All clear'}
+                hint={mostSevere ? mostSevere.severity : t('gaps.allClear')}
                 accent="bg-amber-500/15 text-amber-600 dark:text-amber-400"
               />
             </div>
@@ -387,7 +391,7 @@ export default function GapsPage() {
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Needs work ({openGaps.length})
+                {t('gaps.needsWork')} ({openGaps.length})
               </button>
               <button
                 type="button"
@@ -398,7 +402,7 @@ export default function GapsPage() {
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Mastered ({resolvedGaps.length})
+                {t('gaps.mastered')} ({resolvedGaps.length})
               </button>
             </div>
 
@@ -414,7 +418,7 @@ export default function GapsPage() {
                 <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-teal-500/15">
                   <CheckCircle2 className="h-5 w-5 text-teal-600 dark:text-teal-400" />
                 </span>
-                <p className="text-sm font-medium">Nothing needs work right now</p>
+                <p className="text-sm font-medium">{t('gaps.nothing')}</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Every detected gap has been mastered. Keep quizzing to stay sharp.
                 </p>
@@ -424,7 +428,7 @@ export default function GapsPage() {
                 <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-muted">
                   <Target className="h-5 w-5 text-muted-foreground" />
                 </span>
-                <p className="text-sm font-medium">No mastered gaps yet</p>
+                <p className="text-sm font-medium">{t('gaps.noMastered')}</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Resolve open gaps by improving your quiz scores on those topics.
                 </p>

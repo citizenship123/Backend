@@ -12,17 +12,19 @@ Features:
 
 import hashlib
 import json
-import random
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+import httpx
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import and_, desc, func, or_
+from sqlalchemy import desc, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from ..ai import EmbeddingService, chat_completion, get_embedding_service
+from ..ai import AIClientError, EmbeddingService, chat_completion, get_embedding_service
 from ..config import settings
 from ..database import get_db
 from ..models.document import Document, DocumentChunk, DocumentStatus
@@ -34,14 +36,15 @@ from ..models.quiz import (
     QuizDifficulty,
     QuizQuestion,
 )
-from ..models.user import User
-from ..schemas.quiz import (
-    AdaptiveQuizConfig,
-    AdaptiveQuizState,
-)
-from ..schemas.quiz import QuizDifficulty as QuizDifficultySchema
-from .citations import Citation, CitationManager, citation_manager
+from .access import readable_documents
+from .citations import Citation, format_citations_for_prompt
 from .retrieval import RetrievalService, get_retrieval_service
+
+logger = logging.getLogger(__name__)
+
+# Everything a model call can raise for reasons outside our control: transport
+# failures, an unusable completion, or JSON that does not match the contract.
+AI_RESPONSE_ERRORS = (httpx.HTTPError, AIClientError, json.JSONDecodeError)
 
 
 @dataclass
@@ -99,8 +102,6 @@ class QuizService:
         self.api_key = settings.ai_api_key
         self.api_base = settings.ai_api_base
 
-        self.citation_manager = citation_manager
-
         # Difficulty scaling parameters
         self.difficulty_scores = {
             QuizDifficulty.EASY: 1.0,
@@ -140,6 +141,9 @@ class QuizService:
         """
         # Validate documents exist and are processed
         documents = self._validate_documents(user_id, document_ids)
+        # Everything below works from the validated ids, never the raw request,
+        # so an id the caller cannot read is neither retrieved from nor stored.
+        document_ids = [document.id for document in documents]
 
         # Default question types
         if question_types is None:
@@ -206,6 +210,8 @@ class QuizService:
                 topic=topic,
                 language=language,
             )
+
+        quiz.total_questions = len(questions)
 
         # Save questions
         for i, question in enumerate(questions):
@@ -372,7 +378,7 @@ class QuizService:
             self.db.query(Document)
             .filter(
                 Document.id.in_(document_ids),
-                Document.user_id == user_id,
+                readable_documents(user_id),
                 Document.status == DocumentStatus.COMPLETED,
             )
             .all()
@@ -405,59 +411,66 @@ class QuizService:
         else:
             query = "Generate comprehensive quiz questions covering key concepts"
 
-        # Use retrieval service for semantic search
-        try:
-            results, _ = self.retrieval_service.retrieve(
-                query=query,
-                user_id=user_id,
-                k=num_chunks,
-                document_ids=document_ids,
-                languages=[language] if language else None,
-            )
-
-            # Convert to dictionary format
-            chunks = []
-            for result in results:
-                chunks.append(
-                    {
-                        "chunk_id": result.chunk_id,
-                        "document_id": result.document_id,
-                        "content": result.content,
-                        "score": result.score,
-                        "page_number": result.page_number,
-                        "section_title": result.section_title,
-                        "language": result.language,
-                        "metadata": result.metadata,
-                        "document_title": result.metadata.get("document_title", ""),
-                    }
-                )
-
-            return chunks
-
-        except Exception as e:
-            # Fallback to direct chunk retrieval
-            chunks = (
-                self.db.query(DocumentChunk)
-                .filter(DocumentChunk.document_id.in_(document_ids))
-                .order_by(DocumentChunk.chunk_index)
-                .limit(num_chunks * 2)
-                .all()
-            )
-
+        results, _ = self.retrieval_service.retrieve(
+            query=query,
+            user_id=user_id,
+            k=num_chunks,
+            document_ids=document_ids,
+            languages=[language] if language else None,
+        )
+        if results:
             return [
                 {
-                    "chunk_id": chunk.id,
-                    "document_id": chunk.document_id,
-                    "content": chunk.content,
-                    "score": 1.0,
-                    "page_number": chunk.page_number,
-                    "section_title": chunk.section_title,
-                    "language": "en",
-                    "metadata": {},
-                    "document_title": "",
+                    "chunk_id": result.chunk_id,
+                    "document_id": result.document_id,
+                    "content": result.content,
+                    "score": result.score,
+                    "page_number": result.page_number,
+                    "section_title": result.section_title,
+                    "language": result.language,
+                    "metadata": result.metadata,
+                    "document_title": result.metadata.get("document_title", ""),
                 }
-                for chunk in chunks
+                for result in results
             ]
+
+        if topic:
+            # Nothing matched the requested topic; unrelated text would produce
+            # an off-topic quiz, so the caller reports that nothing was found.
+            return []
+
+        # Semantic search returns nothing when embeddings are unavailable or the
+        # chunks were never embedded. A whole-document quiz does not need
+        # ranking, so read the documents in order instead.
+        logger.warning(
+            "Semantic retrieval returned no chunks for user=%s; using document order", user_id
+        )
+        ordered_chunks = (
+            self.db.query(DocumentChunk, Document.title, Document.language)
+            .join(Document, DocumentChunk.document_id == Document.id)
+            .filter(
+                DocumentChunk.document_id.in_(document_ids),
+                readable_documents(user_id),
+                Document.status == DocumentStatus.COMPLETED,
+            )
+            .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)
+            .limit(num_chunks)
+            .all()
+        )
+        return [
+            {
+                "chunk_id": chunk.id,
+                "document_id": chunk.document_id,
+                "content": chunk.content,
+                "score": 1.0,
+                "page_number": chunk.page_number,
+                "section_title": chunk.section_title,
+                "language": document_language or "en",
+                "metadata": {"document_title": document_title or ""},
+                "document_title": document_title or "",
+            }
+            for chunk, document_title, document_language in ordered_chunks
+        ]
 
     def _generate_quiz_title(self, documents: List[Document], topic: Optional[str]) -> str:
         """Generate a descriptive quiz title."""
@@ -492,9 +505,7 @@ class QuizService:
         - Source citations
         """
         # Format chunks with citation markers
-        formatted_context = self.citation_manager.format_citations_for_prompt(
-            chunks, include_full_content=True
-        )
+        formatted_context = format_citations_for_prompt(chunks, include_full_content=True)
 
         # Build prompt
         prompt = self._build_quiz_generation_prompt(
@@ -508,7 +519,6 @@ class QuizService:
             adaptive=adaptive,
         )
 
-        # Call AI API
         try:
             response_content = chat_completion(
                 [
@@ -521,34 +531,45 @@ class QuizService:
                 timeout=25.0,
             )
             questions_data = json.loads(response_content)
-
-            # Process and validate questions
-            generated_questions = []
-            for q_data in questions_data.get("questions", []):
-                question = self._parse_generated_question(q_data, chunks, documents, context)
-                if question:
-                    # Check for duplicates
-                    if not self._is_duplicate_question(question, context):
-                        generated_questions.append(question)
-                        context.generated_questions.append(question)
-
-                # Stop if we have enough questions
-                if len(generated_questions) >= num_questions:
-                    break
-
-            # Apply difficulty scaling if adaptive
-            if adaptive:
-                generated_questions = self._apply_adaptive_difficulty(
-                    generated_questions, difficulty
-                )
-
-            return generated_questions[:num_questions]
-
-        except Exception as e:
+        except AI_RESPONSE_ERRORS as error:
+            # The provider's message stays in the log; callers get a stable one.
+            logger.exception("Quiz question generation failed")
             raise HTTPException(
-                status_code=500,
-                detail=f"Failed to generate quiz questions: {str(e)}",
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The AI model could not generate quiz questions.",
+            ) from error
+
+        raw_questions = (
+            questions_data.get("questions") if isinstance(questions_data, dict) else None
+        )
+        if not isinstance(raw_questions, list):
+            logger.error("Quiz generation response has no 'questions' list")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The AI model could not generate quiz questions.",
             )
+
+        generated_questions: List[GeneratedQuestion] = []
+        for raw_question in raw_questions:
+            question = self._parse_generated_question(raw_question, chunks, documents, context)
+            if question and not self._is_duplicate_question(question, context):
+                generated_questions.append(question)
+                context.generated_questions.append(question)
+
+            if len(generated_questions) >= num_questions:
+                break
+
+        if len(generated_questions) < min(num_questions, len(raw_questions)):
+            logger.warning(
+                "Kept %d of %d generated quiz questions after validation",
+                len(generated_questions),
+                len(raw_questions),
+            )
+
+        if adaptive:
+            generated_questions = self._apply_adaptive_difficulty(generated_questions, difficulty)
+
+        return generated_questions[:num_questions]
 
     def _get_system_prompt(self) -> str:
         """Get the system prompt for quiz generation."""
@@ -645,7 +666,10 @@ Return the questions as JSON in the exact shape defined in the system message.""
         documents: List[Document],
         context: QuizGenerationContext,
     ) -> Optional[GeneratedQuestion]:
-        """Parse and validate a generated question."""
+        """Parse and validate a generated question; None when it breaks the contract."""
+        if not isinstance(q_data, dict):
+            logger.warning("Discarding generated question that is not an object")
+            return None
         try:
             # Validate required fields
             required_fields = ["question_text", "question_type", "correct_answer"]
@@ -668,15 +692,21 @@ Return the questions as JSON in the exact shape defined in the system message.""
 
             # Get options for MCQ
             options = q_data.get("options")
-            if q_type == QuestionType.MCQ and not options:
-                # Try alternative field names
-                options = {
+            if q_type == QuestionType.MCQ:
+                options = options or {
                     "A": q_data.get("option_a"),
                     "B": q_data.get("option_b"),
                     "C": q_data.get("option_c"),
                     "D": q_data.get("option_d"),
                 }
-                if not all(v for v in options.values() if v):
+                if (
+                    not isinstance(options, dict)
+                    or any(
+                        not isinstance(options.get(key), str) or not options[key].strip()
+                        for key in "ABCD"
+                    )
+                    or q_data["correct_answer"].strip().upper() not in "ABCD"
+                ):
                     return None
 
             # Get difficulty
@@ -730,7 +760,10 @@ Return the questions as JSON in the exact shape defined in the system message.""
                 semantic_hash=semantic_hash,
             )
 
-        except Exception as e:
+        except (AttributeError, KeyError, TypeError, ValueError):
+            # Model output with the wrong field types. The question is dropped,
+            # but a prompt-contract regression must be visible in the logs.
+            logger.warning("Discarding malformed generated question", exc_info=True)
             return None
 
     def _generate_semantic_hash(self, text: str) -> str:
@@ -818,7 +851,6 @@ Return the questions as JSON in the exact shape defined in the system message.""
         # Calculate difficulty distribution
         easy_count = max(1, len(questions) // 3)
         medium_count = len(questions) // 3
-        hard_count = len(questions) - easy_count - medium_count
 
         # Sort questions by complexity indicators
         questions_by_complexity = self._sort_by_complexity(questions)
@@ -877,7 +909,7 @@ Return the questions as JSON in the exact shape defined in the system message.""
                 self.db.query(Document)
                 .filter(
                     Document.id.in_(document_ids),
-                    Document.user_id == user_id,
+                    readable_documents(user_id),
                 )
                 .count()
             )
@@ -914,29 +946,33 @@ Return the questions as JSON in the exact shape defined in the system message.""
 
         return attempt
 
+    def _get_active_attempt(
+        self, user_id: int, attempt_id: int, *, lock: bool = False
+    ) -> QuizAttempt:
+        """The caller's in-progress attempt, or 404."""
+        query = self.db.query(QuizAttempt).filter(
+            QuizAttempt.id == attempt_id,
+            QuizAttempt.user_id == user_id,
+            QuizAttempt.status == "in_progress",
+        )
+        if lock:
+            query = query.with_for_update()
+        attempt = query.first()
+        if not attempt:
+            raise HTTPException(status_code=404, detail="Active attempt not found")
+        return attempt
+
     def submit_answer(
         self,
         user_id: int,
         attempt_id: int,
         question_id: int,
-        answer_data: Any,
+        answer_text: str,
     ) -> Dict[str, Any]:
-        """Submit an answer for a quiz question with detailed feedback."""
+        """Grade and record one answer, completing the attempt on the last one."""
+        already_answered = HTTPException(status_code=409, detail="Question already answered")
 
-        # Verify attempt belongs to user
-        attempt = (
-            self.db.query(QuizAttempt)
-            .filter(
-                QuizAttempt.id == attempt_id,
-                QuizAttempt.user_id == user_id,
-                QuizAttempt.status == "in_progress",
-            )
-            .first()
-        )
-        if not attempt:
-            raise HTTPException(status_code=404, detail="Active attempt not found")
-
-        # Get question
+        attempt = self._get_active_attempt(user_id, attempt_id)
         question = (
             self.db.query(QuizQuestion)
             .filter(
@@ -948,52 +984,48 @@ Return the questions as JSON in the exact shape defined in the system message.""
         if not question:
             raise HTTPException(status_code=404, detail="Question not found")
 
-        # Get answer text
-        answer_text = answer_data.answer if hasattr(answer_data, "answer") else str(answer_data)
-
-        # Check if already answered
-        existing_answer = (
-            self.db.query(QuizAnswer)
-            .filter(
-                QuizAnswer.attempt_id == attempt_id,
-                QuizAnswer.question_id == question_id,
-            )
+        # Cheap early exit so a repeated submission never pays for grading.
+        if (
+            self.db.query(QuizAnswer.id)
+            .filter(QuizAnswer.attempt_id == attempt_id, QuizAnswer.question_id == question_id)
             .first()
-        )
+        ):
+            raise already_answered
 
-        # Evaluate answer
+        # Grading a short answer is a model call lasting up to a minute. Detach
+        # the question and end the read transaction first, so the call holds
+        # neither a row lock nor a pooled connection.
+        self.db.expunge(question)
+        self.db.commit()
         is_correct, feedback, confidence = self._evaluate_answer(
             question=question,
             user_answer=answer_text,
         )
 
-        if existing_answer:
-            # Update existing answer
-            existing_answer.answer_text = answer_text
-            existing_answer.is_correct = is_correct
-            existing_answer.ai_feedback = feedback
-            existing_answer.ai_confidence = confidence
-            existing_answer.points_earned = question.points if is_correct else 0
-            existing_answer.answered_at = datetime.now(timezone.utc)
-            answer = existing_answer
-        else:
-            # Create new answer
-            answer = QuizAnswer(
-                attempt_id=attempt_id,
-                question_id=question_id,
-                answer_text=answer_text,
-                is_correct=is_correct,
-                ai_feedback=feedback,
-                ai_confidence=confidence,
-                points_earned=question.points if is_correct else 0,
-            )
-            self.db.add(answer)
+        # Lock only for the write: it serializes the completion check below. The
+        # attempt may have been completed while the answer was being graded.
+        attempt = self._get_active_attempt(user_id, attempt_id, lock=True)
+        answer = QuizAnswer(
+            attempt_id=attempt_id,
+            question_id=question_id,
+            answer_text=answer_text,
+            is_correct=is_correct,
+            ai_feedback=feedback,
+            ai_confidence=confidence,
+            points_earned=question.points if is_correct else 0,
+        )
+        self.db.add(answer)
+        try:
+            self.db.flush()
+        except IntegrityError as error:
+            # A concurrent submission for the same question won the unique
+            # constraint on (attempt_id, question_id).
+            self.db.rollback()
+            raise already_answered from error
 
+        attempt_completed = self._check_attempt_completion(attempt)
         self.db.commit()
         self.db.refresh(answer)
-
-        # Check if all questions answered
-        attempt_completed = self._check_attempt_completion(attempt)
 
         return {
             "answer": answer,
@@ -1067,17 +1099,38 @@ Respond with JSON only:
                 timeout=60.0,
             )
 
-            eval_result = json.loads(eval_content)
-            return (
-                eval_result.get("is_correct", False),
-                eval_result.get("feedback"),
-                eval_result.get("confidence", 0.5),
+            evaluation = json.loads(eval_content)
+            if not isinstance(evaluation, dict) or not isinstance(
+                evaluation.get("is_correct"), bool
+            ):
+                raise AIClientError("Grading response does not match the expected shape")
+        except AI_RESPONSE_ERRORS:
+            # Without the model only an exact match can be trusted. A substring
+            # test would mark fragments such as "a" or "the" as correct.
+            logger.exception("Short-answer grading failed for question %s", question.id)
+            is_correct = self._normalize_answer(user_answer) == self._normalize_answer(
+                question.correct_answer
             )
+            return is_correct, None, None
 
-        except Exception:
-            # Fallback to simple text matching
-            is_correct = user_answer.strip().lower() in question.correct_answer.strip().lower()
-            return is_correct, None, 0.7 if is_correct else 0.5
+        feedback = evaluation.get("feedback")
+        confidence = evaluation.get("confidence")
+        return (
+            evaluation["is_correct"],
+            feedback if isinstance(feedback, str) else None,
+            (
+                float(confidence)
+                if isinstance(confidence, (int, float))
+                and not isinstance(confidence, bool)
+                and 0.0 <= confidence <= 1.0
+                else None
+            ),
+        )
+
+    @staticmethod
+    def _normalize_answer(text: str) -> str:
+        """Case- and whitespace-insensitive form used for exact comparison."""
+        return " ".join(text.casefold().split())
 
     def _check_attempt_completion(self, attempt: QuizAttempt) -> bool:
         """Check if all questions have been answered and complete the attempt."""
@@ -1129,6 +1182,13 @@ Respond with JSON only:
         )
 
         total = self.db.query(QuizAttempt).filter(QuizAttempt.user_id == user_id).count()
+        total_questions_answered = (
+            self.db.query(func.count(QuizAnswer.id))
+            .join(QuizAttempt, QuizAnswer.attempt_id == QuizAttempt.id)
+            .filter(QuizAttempt.user_id == user_id)
+            .scalar()
+            or 0
+        )
 
         # Calculate statistics
         completed_attempts = [a for a in attempts if a.completed_at]
@@ -1153,6 +1213,12 @@ Respond with JSON only:
             "best_score": best_score,
             "average_score": average_score,
             "total_attempts": len(completed_attempts),
+            "total_questions_answered": total_questions_answered,
+            # Oldest first, so the scores read as a progression.
+            "performance_trend": [
+                {"attempt_id": a.id, "completed_at": a.completed_at, "score": a.score}
+                for a in sorted(completed_attempts, key=lambda a: a.completed_at)
+            ],
             "passed_attempts": len([a for a in completed_attempts if a.passed]),
             "quizzes_by_difficulty": difficulty_counts,
         }
@@ -1199,7 +1265,7 @@ Respond with JSON only:
                 self.db.query(QuizAnswer)
                 .filter(
                     QuizAnswer.question_id == q.id,
-                    QuizAnswer.is_correct == True,
+                    QuizAnswer.is_correct.is_(True),
                 )
                 .count()
             )
@@ -1253,310 +1319,6 @@ Respond with JSON only:
 
         return attempt
 
-    # === Adaptive Quiz Features ===
-
-    def create_adaptive_quiz_session(
-        self,
-        user_id: int,
-        document_ids: List[int],
-        config: Optional[AdaptiveQuizConfig] = None,
-        language: str = "en",
-    ) -> Dict[str, Any]:
-        """
-        Create an adaptive quiz session that adjusts difficulty based on performance.
-
-        Returns a session ID and initial question.
-        """
-        if config is None:
-            config = AdaptiveQuizConfig()
-
-        # Validate documents
-        documents = self._validate_documents(user_id, document_ids)
-
-        # Create a quiz for the adaptive session
-        quiz = Quiz(
-            title=f"Adaptive Quiz: {documents[0].title or 'Untitled'}",
-            description="Adaptive difficulty quiz session",
-            difficulty=config.initial_difficulty,
-            time_limit_minutes=None,  # No time limit for adaptive
-            passing_score=70.0,
-            document_ids=",".join(map(str, document_ids)),
-            total_questions=0,  # Will be determined dynamically
-            language=language,
-            topic="Adaptive Assessment",
-        )
-        self.db.add(quiz)
-        self.db.flush()
-
-        # Initialize adaptive state
-        adaptive_state = AdaptiveQuizState(
-            current_difficulty=config.initial_difficulty,
-        )
-
-        # Store state in quiz metadata (or use Redis in production)
-        # For now, we'll track it in the session
-
-        # Generate initial question
-        initial_question = self._generate_adaptive_question(
-            user_id=user_id,
-            document_ids=document_ids,
-            difficulty=config.initial_difficulty,
-            language=language,
-            exclude_chunk_ids=set(),
-        )
-
-        if not initial_question:
-            raise HTTPException(
-                status_code=500,
-                detail="Failed to generate initial question",
-            )
-
-        # Create attempt
-        attempt = QuizAttempt(
-            user_id=user_id,
-            quiz_id=quiz.id,
-            status="in_progress",
-            total_points=0,
-        )
-        self.db.add(attempt)
-        self.db.commit()
-        self.db.refresh(attempt)
-
-        return {
-            "session_id": attempt.id,
-            "quiz_id": quiz.id,
-            "current_difficulty": config.initial_difficulty.value,
-            "question": initial_question,
-            "state": adaptive_state.model_dump(),
-        }
-
-    def submit_adaptive_answer(
-        self,
-        user_id: int,
-        session_id: int,
-        question_id: int,
-        answer: str,
-        state: AdaptiveQuizState,
-        config: AdaptiveQuizConfig,
-        language: str = "en",
-    ) -> Dict[str, Any]:
-        """
-        Submit an answer in an adaptive quiz and get the next question.
-        """
-        # Submit the answer
-        result = self.submit_answer(
-            user_id=user_id,
-            attempt_id=session_id,
-            question_id=question_id,
-            answer_data=type("obj", (object,), {"answer": answer})(),
-        )
-
-        # Update state
-        state.questions_answered += 1
-        state.correct_answers += 1 if result["is_correct"] else 0
-
-        if result["is_correct"]:
-            state.consecutive_correct += 1
-            state.consecutive_incorrect = 0
-        else:
-            state.consecutive_incorrect += 1
-            state.consecutive_correct = 0
-
-        state.question_results.append(result["is_correct"])
-
-        # Adjust difficulty
-        new_difficulty = self._adjust_difficulty(state, config)
-        state.current_difficulty = new_difficulty
-        state.difficulty_changes += 1
-
-        # Generate next question or complete
-        attempt = self.db.query(QuizAttempt).filter(QuizAttempt.id == session_id).first()
-        quiz = self.db.query(Quiz).filter(Quiz.id == attempt.quiz_id).first()
-        document_ids = [
-            int(id.strip()) for id in (quiz.document_ids or "").split(",") if id.strip()
-        ]
-
-        # Check if we should continue
-        total_questions = (
-            self.db.query(QuizQuestion).filter(QuizQuestion.quiz_id == quiz.id).count()
-        )
-
-        if state.questions_answered >= total_questions:
-            # Complete the attempt
-            self._check_attempt_completion(attempt)
-            return {
-                "completed": True,
-                "result": result,
-                "final_state": state.model_dump(),
-                "score": attempt.score,
-                "passed": attempt.passed,
-            }
-
-        # Generate next question
-        exclude_ids = set()  # Could track used chunk IDs
-        next_question = self._generate_adaptive_question(
-            user_id=user_id,
-            document_ids=document_ids,
-            difficulty=new_difficulty,
-            language=language,
-            exclude_chunk_ids=exclude_ids,
-        )
-
-        return {
-            "completed": False,
-            "result": result,
-            "next_question": next_question,
-            "current_difficulty": new_difficulty.value,
-            "state": state.model_dump(),
-        }
-
-    def _adjust_difficulty(
-        self,
-        state: AdaptiveQuizState,
-        config: AdaptiveQuizConfig,
-    ) -> QuizDifficulty:
-        """Adjust difficulty based on performance."""
-        current = state.current_difficulty
-
-        # Check if we should increase difficulty
-        if (
-            state.consecutive_correct >= 3
-            and state.correct_answers / max(state.questions_answered, 1)
-            >= config.performance_threshold_high
-        ):
-            # Increase difficulty
-            if current == QuizDifficulty.EASY:
-                return QuizDifficulty.MEDIUM
-            elif current == QuizDifficulty.MEDIUM:
-                return QuizDifficulty.HARD
-
-        # Check if we should decrease difficulty
-        elif (
-            state.consecutive_incorrect >= 2
-            and state.correct_answers / max(state.questions_answered, 1)
-            <= config.performance_threshold_low
-        ):
-            # Decrease difficulty
-            if current == QuizDifficulty.HARD:
-                return QuizDifficulty.MEDIUM
-            elif current == QuizDifficulty.MEDIUM:
-                return QuizDifficulty.EASY
-
-        return current
-
-    def _generate_adaptive_question(
-        self,
-        user_id: int,
-        document_ids: List[int],
-        difficulty: QuizDifficulty,
-        language: str,
-        exclude_chunk_ids: Set[int],
-    ) -> Optional[Dict[str, Any]]:
-        """Generate a single question for adaptive quiz."""
-        # Retrieve chunks
-        chunks = self._retrieve_chunks_for_quiz(
-            user_id=user_id,
-            document_ids=document_ids,
-            topic=None,
-            language=language,
-            num_chunks=5,
-        )
-
-        # Filter out excluded chunks
-        chunks = [c for c in chunks if c["chunk_id"] not in exclude_chunk_ids]
-
-        if not chunks:
-            return None
-
-        # Generate single question
-        context = QuizGenerationContext()
-        documents = self._validate_documents(user_id, document_ids)
-
-        formatted_context = self.citation_manager.format_citations_for_prompt(
-            chunks, include_full_content=True
-        )
-
-        prompt = self._build_single_question_prompt(
-            context=formatted_context,
-            difficulty=difficulty,
-            language=language,
-        )
-
-        try:
-            question_content = chat_completion(
-                [
-                    {"role": "system", "content": self._get_system_prompt()},
-                    {"role": "user", "content": prompt},
-                ],
-                temperature=0.7,
-                max_tokens=3000,
-                response_format={"type": "json_object"},
-                timeout=60.0,
-            )
-            question_data = json.loads(question_content)
-            # Tolerate the model wrapping the single question in a "questions"
-            # array (the shape used for full-quiz generation) instead of a bare
-            # object.
-            if isinstance(question_data, dict) and isinstance(question_data.get("questions"), list):
-                items = question_data["questions"]
-                question_data = items[0] if items else question_data
-
-            # Parse the question
-            question = self._parse_generated_question(question_data, chunks, documents, context)
-
-            if question:
-                # Save question to quiz
-                # (In adaptive mode, we'd need to find or create the quiz)
-                return {
-                    "question_text": question.question_text,
-                    "question_type": question.question_type.value,
-                    "options": question.options,
-                    "correct_answer": question.correct_answer,
-                    "explanation": question.explanation,
-                    "difficulty": question.difficulty.value,
-                    "points": question.points,
-                }
-
-        except Exception:
-            pass
-
-        return None
-
-    def _build_single_question_prompt(
-        self,
-        context: str,
-        difficulty: QuizDifficulty,
-        language: str,
-    ) -> str:
-        """Build prompt for generating a single question."""
-        language_instruction = ""
-        if language == "uz":
-            language_instruction = "Savolni o'zbek tilida tuzing."
-        elif language == "ru":
-            language_instruction = "Составьте вопрос на русском языке."
-
-        return f"""Generate ONE quiz question from the source material below.
-
-REQUIREMENTS:
-- Difficulty: {difficulty.value}
-- The question stem must be self-contained (no "the passage says…") and answerable using ONLY the source text.
-- Follow all the answer-format and grounding rules from the system message.
-{language_instruction}
-
-SOURCE MATERIAL:
-{context}
-
-Return a single JSON object for the one question (same field shape as the system message, but not wrapped in a "questions" array):
-{{
-  "question_text": "...",
-  "question_type": "multiple_choice | true_false | short_answer | fill_in_blank",
-  "options": {{"A": "...", "B": "...", "C": "...", "D": "..."}},
-  "correct_answer": "A",
-  "explanation": "Why it is correct, citing [1]",
-  "difficulty": "{difficulty.value}",
-  "citation_index": 1
-}}"""
-
     # === Utility Methods ===
 
     def get_quiz_with_questions(
@@ -1583,7 +1345,7 @@ Return a single JSON object for the one question (same field shape as the system
 
         accessible_docs = (
             self.db.query(Document)
-            .filter(Document.id.in_(document_ids), Document.user_id == user_id)
+            .filter(Document.id.in_(document_ids), readable_documents(user_id))
             .count()
         )
         return accessible_docs == len(document_ids)
@@ -1597,7 +1359,7 @@ Return a single JSON object for the one question (same field shape as the system
     ) -> Dict[str, Any]:
         """List quizzes for a user with pagination and filtering."""
         # Get all quiz IDs that have document_ids referencing user's documents
-        user_docs = self.db.query(Document.id).filter(Document.user_id == user_id).all()
+        user_docs = self.db.query(Document.id).filter(readable_documents(user_id)).all()
         user_doc_ids = set(d[0] for d in user_docs)
 
         # Find quizzes that reference any of the user's documents
@@ -1650,7 +1412,7 @@ Return a single JSON object for the one question (same field shape as the system
                 self.db.query(Document)
                 .filter(
                     Document.id.in_(document_ids),
-                    Document.user_id == user_id,
+                    readable_documents(user_id),
                 )
                 .count()
             )
@@ -1666,7 +1428,7 @@ Return a single JSON object for the one question (same field shape as the system
 
 
 def get_quiz_service(
-    db=Depends(get_db),
+    db: Session = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
     retrieval_service: RetrievalService = Depends(get_retrieval_service),
 ) -> QuizService:

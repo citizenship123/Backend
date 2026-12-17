@@ -1,24 +1,14 @@
 import type { Metadata } from "next";
-import { Inter, Fraunces } from "next/font/google";
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource/bodoni-moda/500.css";
+import "@fontsource-variable/jost/wght.css";
 import "./globals.css";
 import { ThemeScript } from "@/components/theme-script";
-
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const fraunces = Fraunces({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-serif",
-  display: "swap",
-});
+import { I18nProvider } from "@/components/i18n-provider";
 
 export const metadata: Metadata = {
-  title: "Ilm AI - Intelligent Learning Companion",
-  description: "Your personal AI learning assistant. Upload materials, get quizzes, track progress.",
+  title: "Ilm AI — Turn one source into understanding",
+  description: "Upload learning material and turn it into cited answers, focused quizzes, study plans, and shared group discussions.",
 };
 
 export default function RootLayout({
@@ -32,9 +22,9 @@ export default function RootLayout({
         <ThemeScript />
       </head>
       <body
-        className={`${inter.variable} ${fraunces.variable} font-sans min-h-screen bg-background text-foreground antialiased`}
+        className="font-sans min-h-screen bg-background text-foreground antialiased"
       >
-        {children}
+        <I18nProvider>{children}</I18nProvider>
       </body>
     </html>
   );

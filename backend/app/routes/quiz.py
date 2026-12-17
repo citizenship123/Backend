@@ -13,34 +13,31 @@ Endpoints:
 - GET /quizzes/attempts/{attempt_id} - Get attempt details
 - POST /quizzes/attempts/{attempt_id}/answers - Submit an answer
 - GET /quizzes/history - Get user's quiz history
-- POST /quizzes/adaptive/start - Start adaptive quiz session
-- POST /quizzes/adaptive/{session_id}/answer - Submit adaptive quiz answer
+- POST /quizzes/adaptive/start - Explicitly unavailable until sessions persist
+- POST /quizzes/adaptive/{session_id}/answer - Explicitly unavailable
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field
 
-from ..database import get_db
 from ..models.user import User
 from ..schemas.quiz import (
-    AdaptiveQuizConfig,
-    AdaptiveQuizState,
-    QuizAnswerCreate,
-    QuizAttemptHistoryResponse,
+    AnswerResultResponse,
+    AttemptReviewResponse,
+    AttemptStartedResponse,
+    BatchAnswerResponse,
     QuizGenerateRequest,
     QuizListResponse,
-    QuizQuestionResponse,
     QuizResponse,
     QuizStatisticsResponse,
     UserQuizHistoryResponse,
 )
-from ..services import tiers
 from ..services.auth import get_current_user_required
 from ..services.quiz import QuizService, get_quiz_service
+from ..services.rate_limit import limit_ai_requests
 
 router = APIRouter(prefix="/quizzes", tags=["Quizzes"])
 logger = logging.getLogger(__name__)
@@ -49,8 +46,10 @@ logger = logging.getLogger(__name__)
 # === Quiz Generation ===
 
 
-@router.post("/generate", response_model=QuizResponse)
-async def generate_quiz(
+# Handlers that reach the AI model are plain `def`: the client is synchronous,
+# so FastAPI must run them in its threadpool instead of on the event loop.
+@router.post("/generate", response_model=QuizResponse, dependencies=[Depends(limit_ai_requests)])
+def generate_quiz(
     request: QuizGenerateRequest,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
@@ -175,21 +174,13 @@ async def get_quiz_statistics(
 # === Quiz Attempts ===
 
 
-class StartAttemptRequest(BaseModel):
-    """Request to start a quiz attempt."""
-
-    quiz_id: int
-
-
-@router.post("/{quiz_id:int}/attempts")
-async def start_attempt(
+@router.post("/{quiz_id:int}/attempts", response_model=AttemptStartedResponse)
+def start_attempt(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
-    db: Session = Depends(get_db),
 ):
-    """Start a new quiz attempt (free tier: 3 sessions per day)."""
-    tiers.enforce_quiz_quota(db, current_user)
+    """Start a quiz attempt, or resume the one already in progress."""
     try:
         attempt = quiz_service.start_attempt(current_user.id, quiz_id)
         return {
@@ -203,13 +194,14 @@ async def start_attempt(
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("Starting an attempt failed for quiz %s", quiz_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="The quiz attempt could not be started.",
         ) from e
 
 
-@router.get("/attempts/{attempt_id:int}")
+@router.get("/attempts/{attempt_id:int}", response_model=AttemptReviewResponse)
 async def get_attempt(
     attempt_id: int,
     current_user: User = Depends(get_current_user_required),
@@ -268,6 +260,7 @@ async def get_attempt(
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("Loading attempt %s failed", attempt_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="The quiz attempt could not be loaded.",
@@ -278,11 +271,15 @@ class SubmitAnswerRequest(BaseModel):
     """Request to submit an answer."""
 
     question_id: int
-    answer: str
+    answer: str = Field(..., min_length=1, max_length=500)
 
 
-@router.post("/attempts/{attempt_id:int}/answers")
-async def submit_answer(
+@router.post(
+    "/attempts/{attempt_id:int}/answers",
+    response_model=AnswerResultResponse,
+    dependencies=[Depends(limit_ai_requests)],
+)
+def submit_answer(
     attempt_id: int,
     request: SubmitAnswerRequest,
     current_user: User = Depends(get_current_user_required),
@@ -294,7 +291,7 @@ async def submit_answer(
             user_id=current_user.id,
             attempt_id=attempt_id,
             question_id=request.question_id,
-            answer_data=request,
+            answer_text=request.answer,
         )
 
         return {
@@ -305,6 +302,14 @@ async def submit_answer(
                 result["answer"].question.correct_answer if result["answer"].question else None
             ),
             "explanation": result["explanation"],
+            "source_citation": (
+                {
+                    "page": result["answer"].question.source_page,
+                    "text": result["answer"].question.source_text,
+                }
+                if result["answer"].question and result["answer"].question.source_text
+                else None
+            ),
             "points_earned": result["answer"].points_earned,
             "ai_feedback": result["answer"].ai_feedback,
             "ai_confidence": result["answer"].ai_confidence,
@@ -313,6 +318,7 @@ async def submit_answer(
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("Submitting an answer failed for attempt %s", attempt_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="The answer could not be submitted.",
@@ -339,109 +345,27 @@ async def get_quiz_history(
     return UserQuizHistoryResponse(
         user_id=current_user.id,
         total_quizzes_taken=history["total"],
-        total_questions_answered=history["total_attempts"],
+        total_questions_answered=history["total_questions_answered"],
         average_score=history["average_score"] or 0.0,
         best_score=history["best_score"] or 0.0,
         quizzes_by_difficulty=history["quizzes_by_difficulty"],
         recent_attempts=history["attempts"][:10],
-        performance_trend=[],
+        performance_trend=history["performance_trend"],
     )
 
 
 # === Adaptive Quiz ===
 
 
-class AdaptiveQuizStartRequest(BaseModel):
-    """Request to start an adaptive quiz session."""
-
-    document_ids: List[int]
-    initial_difficulty: Optional[str] = "medium"
-    language: str = "en"
-
-
 @router.post("/adaptive/start")
-async def start_adaptive_quiz(
-    request: AdaptiveQuizStartRequest,
-    current_user: User = Depends(get_current_user_required),
-    quiz_service: QuizService = Depends(get_quiz_service),
-    db: Session = Depends(get_db),
-):
-    """
-    Start an adaptive quiz session that adjusts difficulty based on performance.
-
-    Free tier: counts toward the 3 quiz sessions per day.
-    Returns a session ID and the first question.
-    """
-    tiers.enforce_quiz_quota(db, current_user)
-    try:
-        config = AdaptiveQuizConfig(
-            initial_difficulty=request.initial_difficulty or "medium",
-        )
-
-        result = quiz_service.create_adaptive_quiz_session(
-            user_id=current_user.id,
-            document_ids=request.document_ids,
-            config=config,
-            language=request.language,
-        )
-
-        return {
-            "session_id": result["session_id"],
-            "quiz_id": result["quiz_id"],
-            "current_difficulty": result["current_difficulty"],
-            "question": result["question"],
-            "state": result["state"],
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="The adaptive quiz could not be started.",
-        ) from e
-
-
-class AdaptiveAnswerRequest(BaseModel):
-    """Request to submit an answer in adaptive quiz."""
-
-    question_id: int
-    answer: str
-    state: AdaptiveQuizState
+async def start_adaptive_quiz(_user: User = Depends(get_current_user_required)):
+    """Adaptive sessions are unavailable until questions and state persist."""
+    raise HTTPException(status_code=501, detail="Adaptive quiz sessions are unavailable.")
 
 
 @router.post("/adaptive/{session_id:int}/answer")
-async def submit_adaptive_answer(
-    session_id: int,
-    request: AdaptiveAnswerRequest,
-    current_user: User = Depends(get_current_user_required),
-    quiz_service: QuizService = Depends(get_quiz_service),
-):
-    """
-    Submit an answer in an adaptive quiz and get the next question.
-
-    The difficulty adjusts based on performance.
-    """
-    try:
-        config = AdaptiveQuizConfig()
-
-        result = quiz_service.submit_adaptive_answer(
-            user_id=current_user.id,
-            session_id=session_id,
-            question_id=request.question_id,
-            answer=request.answer,
-            state=request.state,
-            config=config,
-            language="en",
-        )
-
-        return result
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="The adaptive answer could not be submitted.",
-        ) from e
+async def submit_adaptive_answer(session_id: int, _user: User = Depends(get_current_user_required)):
+    raise HTTPException(status_code=501, detail="Adaptive quiz sessions are unavailable.")
 
 
 # === Batch Operations ===
@@ -450,11 +374,17 @@ async def submit_adaptive_answer(
 class BatchAnswerRequest(BaseModel):
     """Request to submit multiple answers at once."""
 
-    answers: List[Dict[str, Any]]
+    answers: List[SubmitAnswerRequest] = Field(..., min_length=1, max_length=20)
 
 
-@router.post("/attempts/{attempt_id:int}/answers/batch")
-async def submit_batch_answers(
+@router.post(
+    "/attempts/{attempt_id:int}/answers/batch",
+    response_model=BatchAnswerResponse,
+    # Each result carries either a grade or an error; omit the half that is unset.
+    response_model_exclude_unset=True,
+    dependencies=[Depends(limit_ai_requests)],
+)
+def submit_batch_answers(
     attempt_id: int,
     request: BatchAnswerRequest,
     current_user: User = Depends(get_current_user_required),
@@ -468,27 +398,29 @@ async def submit_batch_answers(
     results = []
     for answer_data in request.answers:
         try:
-            answer_obj = type("obj", (object,), {"answer": answer_data["answer"]})()
             result = quiz_service.submit_answer(
                 user_id=current_user.id,
                 attempt_id=attempt_id,
-                question_id=answer_data["question_id"],
-                answer_data=answer_obj,
+                question_id=answer_data.question_id,
+                answer_text=answer_data.answer,
             )
             results.append(
                 {
-                    "question_id": answer_data["question_id"],
+                    "question_id": answer_data.question_id,
                     "is_correct": result["is_correct"],
                     "explanation": result["explanation"],
                 }
             )
-        except Exception as e:
+        except HTTPException as e:
             results.append(
                 {
-                    "question_id": answer_data["question_id"],
-                    "error": str(e),
+                    "question_id": answer_data.question_id,
+                    "error": str(e.detail),
                 }
             )
+        except Exception:
+            logger.exception("Batch answer failed for question %s", answer_data.question_id)
+            results.append({"question_id": answer_data.question_id, "error": "Answer failed"})
 
     # Get final attempt state
     attempt = quiz_service.get_attempt_with_details(attempt_id, current_user.id)

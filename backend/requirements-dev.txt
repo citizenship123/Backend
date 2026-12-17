@@ -1,0 +1,15 @@
+# Development and CI tooling. Install on top of the runtime set:
+#   pip install -r requirements.txt -r requirements-dev.txt
+
+# Testing
+pytest>=7.4.4
+pytest-asyncio>=0.23.3
+pytest-cov>=4.1.0
+httpx2>=2.0  # HTTP client used by starlette.testclient (plain httpx is deprecated there)
+
+# Formatting, linting, typing
+black>=24.1.1
+isort>=5.13.2
+flake8>=7.0.0
+mypy>=1.8.0
+pre-commit>=3.6.0

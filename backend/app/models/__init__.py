@@ -6,7 +6,6 @@ Imports all models to ensure they are registered with Base.metadata.
 from .conversation import Conversation, Message, MessageRole
 from .document import Document, DocumentChunk, DocumentStatus
 from .learning import KnowledgeGap, LearningGoal, LearningPlan, LearningPlanDay
-from .payment import Payment, PaymentStatus, Subscription
 from .quiz import (
     QuestionType,
     Quiz,
@@ -16,12 +15,19 @@ from .quiz import (
     QuizQuestion,
 )
 from .telegram import TelegramReminder, TelegramStreak, TelegramUser
-from .user import User, UserRole
+from .user import RefreshSession, User, UserRole
+from .workspace import (
+    Workspace,
+    WorkspaceMember,
+    WorkspaceRole,
+    WorkspaceVisibility,
+)
 
 __all__ = [
     # User models
     "User",
     "UserRole",
+    "RefreshSession",
     # Document models
     "Document",
     "DocumentChunk",
@@ -46,8 +52,9 @@ __all__ = [
     "TelegramUser",
     "TelegramReminder",
     "TelegramStreak",
-    # Payment models
-    "Subscription",
-    "Payment",
-    "PaymentStatus",
+    # Workspace models
+    "Workspace",
+    "WorkspaceMember",
+    "WorkspaceRole",
+    "WorkspaceVisibility",
 ]

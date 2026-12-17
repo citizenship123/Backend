@@ -155,6 +155,21 @@ class LearningGoalCreate(LearningGoalBase):
     pass
 
 
+class LearningGoalUpdate(BaseModel):
+    """Partial update of a learning goal; omitted fields are left unchanged."""
+
+    title: Optional[str] = Field(None, min_length=1, max_length=255, description="Goal title")
+    description: Optional[str] = Field(None, description="Goal description")
+    target_date: Optional[date] = Field(None, description="Target completion date")
+    is_active: Optional[bool] = Field(None, description="Whether the goal is still pursued")
+
+
+class PlanDayNotesUpdate(BaseModel):
+    """The learner's own notes for one plan day."""
+
+    user_notes: str = Field(..., max_length=10_000)
+
+
 class LearningGoalResponse(LearningGoalBase):
     """Schema for learning goal response."""
 
@@ -197,15 +212,32 @@ class LearningPlanUpdate(BaseModel):
     is_active: Optional[bool] = None
 
 
+class PlanPerformanceData(BaseModel):
+    """How the learner is doing; drives how the remaining days are rebuilt."""
+
+    average_quiz_score: Optional[float] = Field(None, ge=0, le=100)
+    average_completion_rate: Optional[float] = Field(None, ge=0, le=1)
+    struggling_topics: List[str] = Field(default_factory=list, max_length=20)
+
+
+class PlanConstraints(BaseModel):
+    """Changed availability for the remaining days of a plan."""
+
+    hours_per_day: Optional[float] = Field(None, gt=0, le=12)
+    available_days: Optional[List[str]] = Field(None, max_length=7)
+
+
 class LearningPlanAdaptRequest(BaseModel):
     """Schema for adapting a learning plan."""
 
-    feedback: Optional[str] = Field(None, description="User feedback on current plan")
-    performance_data: Optional[Dict[str, Any]] = Field(
+    feedback: Optional[str] = Field(
+        None, max_length=2000, description="User feedback on current plan"
+    )
+    performance_data: Optional[PlanPerformanceData] = Field(
         None, description="Performance metrics (scores, completion rates, etc.)"
     )
-    new_constraints: Optional[Dict[str, Any]] = Field(
-        None, description="New constraints like changed availability or target date"
+    new_constraints: Optional[PlanConstraints] = Field(
+        None, description="New constraints like changed availability"
     )
 
     model_config = ConfigDict(
