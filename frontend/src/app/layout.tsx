@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import "@fontsource-variable/inter/wght.css";
 import "@fontsource/bodoni-moda/500.css";
 import "@fontsource-variable/jost/wght.css";
@@ -11,15 +12,17 @@ export const metadata: Metadata = {
   description: "Upload learning material and turn it into cited answers, focused quizzes, study plans, and shared group discussions.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Set by src/middleware.ts; the inline theme script must carry it to run.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <ThemeScript />
+        <ThemeScript nonce={nonce} />
       </head>
       <body
         className="font-sans min-h-screen bg-background text-foreground antialiased"

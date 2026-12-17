@@ -231,14 +231,15 @@ export const api = {
   joinCode: (code: string) => request<Workspace>('/workspaces/join', { method: 'POST', body: JSON.stringify({ code }) }),
   posts: (id: number, parentId?: number, before?: number) => request<Post[]>(`/workspaces/${id}/posts?${new URLSearchParams({ ...(parentId ? { parent_id: String(parentId) } : {}), ...(before ? { before: String(before) } : {}) })}`),
   groupDocuments: (id: number) => request<Document[]>(`/workspaces/${id}/documents`),
-  post: (id: number, body: string, parentId?: number) => request<Post>(`/workspaces/${id}/posts`, {
-    method: 'POST', body: JSON.stringify({ body, kind: parentId ? 'update' : 'topic', ...(parentId ? { parent_id: parentId } : {}) }),
+  post: (id: number, body: string, parentId?: number, replyToId?: number) => request<Post>(`/workspaces/${id}/posts`, {
+    method: 'POST', body: JSON.stringify({ body, kind: parentId ? 'update' : 'topic', ...(parentId ? { parent_id: parentId } : {}), ...(replyToId ? { reply_to_id: replyToId } : {}) }),
   }),
   aiChat: (id: number, before?: number) => request<AiExchange[]>(`/workspaces/${id}/ai-chat?${new URLSearchParams(before ? { before: String(before) } : {})}`),
   askAi: (id: number, body: string) => request<Post>(`/workspaces/${id}/posts`, { method: 'POST', body: JSON.stringify({ body, kind: 'update', ask_ai: true }) }),
-  postFile: (id: number, miniGroupId: number, asset: DocumentPickerAsset, body?: string) => {
+  postFile: (id: number, miniGroupId: number, asset: DocumentPickerAsset, body?: string, replyToId?: number) => {
     const form = fileForm(asset);
     if (body) form.append('body', body);
+    if (replyToId) form.append('reply_to_id', String(replyToId));
     return request<Post>(`/workspaces/${id}/posts/${miniGroupId}/files`, { method: 'POST', body: form });
   },
   uploadToGroup: (id: number, asset: DocumentPickerAsset) => request<Document>(`/workspaces/${id}/documents/upload`, { method: 'POST', body: fileForm(asset) }),

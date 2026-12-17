@@ -46,6 +46,7 @@ from ..models.user import User
 from ..services.link_codes import consume_link_code
 from ..services.quiz import QuizService
 from .access import readable_documents
+from .rate_limit import SlidingWindowLimiter
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -59,6 +60,12 @@ PLACEHOLDER_EMAIL_DOMAIN = "placeholder.ilm-ai.com"
 # After a stall, catch up on at most this many missed reminder minutes rather
 # than sending a long backlog at once.
 MAX_REMINDER_CATCH_UP_MINUTES = 15
+
+SUPPORTED_LANGUAGES = frozenset({"en", "uz", "ru"})
+
+# Free-text link codes are guessable input; bound attempts per Telegram account.
+LINK_CODE_ATTEMPTS_PER_WINDOW = 5
+_link_code_attempts = SlidingWindowLimiter(window_seconds=600)
 
 
 def is_placeholder_account(user: User) -> bool:
@@ -440,6 +447,37 @@ class TelegramBotService:
     # Command Handlers
     # -------------------------------------------------------------------------
 
+    def unlink(self, telegram_user: TelegramUser, db: "Session") -> None:
+        """Detach this Telegram account from the Ilm AI account it was linked to.
+
+        Flipping is_active alone is not enough: every bot command reads data
+        through telegram_user.user_id, so the row is pointed back at this
+        Telegram ID's own placeholder account before it is deactivated.
+        """
+        placeholder_email = f"telegram_{telegram_user.telegram_id}@{PLACEHOLDER_EMAIL_DOMAIN}"
+        placeholder = db.query(User).filter(User.email == placeholder_email).first()
+        if placeholder is None:
+            placeholder = User(
+                email=placeholder_email,
+                full_name=telegram_user.telegram_first_name or "Telegram User",
+            )
+            db.add(placeholder)
+            db.flush()
+        telegram_user.user_id = placeholder.id
+        telegram_user.is_active = False
+        db.commit()
+
+    @staticmethod
+    def has_data_access(telegram_user: TelegramUser) -> bool:
+        """True when the bot may read the linked account's documents."""
+        user = telegram_user.user
+        return bool(
+            telegram_user.is_active
+            and user is not None
+            and user.is_active
+            and not is_placeholder_account(user)
+        )
+
     def try_link_with_code(self, telegram_user: TelegramUser, code: str, db: "Session") -> bool:
         """Redeem a link code and attach this Telegram account to the user.
 
@@ -544,8 +582,9 @@ class TelegramBotService:
         db = self.get_db()
         try:
             telegram_user = self.get_telegram_user(str(update.effective_user.id), db=db)
-            if not telegram_user:
-                await update.message.reply_text(get_text("en", "auth_required"))
+            if not telegram_user or not self.has_data_access(telegram_user):
+                language = telegram_user.language_code if telegram_user else "en"
+                await update.message.reply_text(get_text(language, "auth_required"))
                 return
 
             # Check if user has linked account with processed documents
@@ -572,7 +611,10 @@ class TelegramBotService:
 
             # Generate a quick MCQ-only quiz that can be answered with Telegram buttons.
             quiz_service = QuizService(db=db, embedding_service=EmbeddingService())
-            quiz = quiz_service.generate_quiz(
+            # Generation is a blocking model call; keep it off the event loop
+            # so one /quiz does not stall every other bot update and API request.
+            quiz = await asyncio.to_thread(
+                quiz_service.generate_quiz,
                 user_id=telegram_user.user_id,
                 document_ids=[document.id for document in user_documents],
                 num_questions=5,
@@ -873,23 +915,14 @@ class TelegramBotService:
 
             # Auth linking
             elif data == "auth_link":
-                # Generate a unique linking code
-                import secrets
-
-                link_code = secrets.token_urlsafe(32)
-                # Store in Redis or database for verification
-                # For now, just show instructions
+                # Link codes are issued by the web app and redeemed here, never
+                # the other way round.
                 await query.message.reply_text(
                     get_text(telegram_user.language_code, "auth_required")
-                    + "\n\n"
-                    + f"Or enter this code in the app: `{link_code}`",
-                    parse_mode="Markdown",
                 )
 
             elif data == "auth_unlink_confirm":
-                # Unlink the account
-                telegram_user.is_active = False
-                db.commit()
+                self.unlink(telegram_user, db)
                 await query.message.reply_text(get_text(telegram_user.language_code, "unlinked"))
 
             elif data == "auth_unlink_cancel":
@@ -897,7 +930,10 @@ class TelegramBotService:
 
             # Language selection
             elif data.startswith("lang_"):
-                new_lang = data.split("_")[1]
+                new_lang = data.split("_", 1)[1]
+                # Callback data is client-supplied; only accept offered languages.
+                if new_lang not in SUPPORTED_LANGUAGES:
+                    return
                 telegram_user.language_code = new_lang
                 db.commit()
 
@@ -955,6 +991,13 @@ class TelegramBotService:
 
         # A bare 8-character code is treated as an account link code
         if re.fullmatch(r"[A-Za-z0-9]{8}", text):
+            try:
+                _link_code_attempts.check(update.effective_user.id, LINK_CODE_ATTEMPTS_PER_WINDOW)
+            except HTTPException:
+                await update.message.reply_text(
+                    "⏳ Too many link attempts. Please wait a few minutes and try again."
+                )
+                return
             db = self.get_db()
             try:
                 telegram_user = self.get_or_create_telegram_user(

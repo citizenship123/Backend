@@ -21,7 +21,10 @@ function json(value, status = 200) {
 function loadApi(fetch) {
   const module = { exports: {} };
   new Function('require', 'module', 'exports', 'process', 'fetch', compiled)(
-    () => { throw new Error('Unexpected import'); }, module, module.exports, process, fetch,
+    (path) => {
+      if (path === './hosted-api') return { HOSTED_API_URL: 'https://ilm-ai-api.onrender.com/api/v1' };
+      throw new Error(`Unexpected import: ${path}`);
+    }, module, module.exports, process, fetch,
   );
   return module.exports.api;
 }

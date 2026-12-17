@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Redirect, useLocalSearchParams } from 'expo-router';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { api, type Post } from '@/lib/api';
 import { Body, Button, Busy, Card, colors, ErrorText, Field, Page, Title } from '@/components/ui';
 import { pickStudyFile } from '@/lib/pick-file';
@@ -24,6 +24,7 @@ export default function Topic() {
   const [error, setError] = useState<string | null>(null);
   const [before, setBefore] = useState<number | undefined>();
   const [hasMore, setHasMore] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<Post | null>(null);
   const reloadTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   useEffect(() => () => reloadTimers.current.forEach(clearTimeout), []);
@@ -51,7 +52,7 @@ export default function Topic() {
     setBusy(true); setError(null);
     try {
       const sent = body.trim();
-      await api.post(group, sent, topic); setBody(''); await load();
+      await api.post(group, sent, topic, replyingTo?.id); setBody(''); setReplyingTo(null); await load();
       if (ILMAI_MENTION.test(sent)) {
         reloadTimers.current.forEach(clearTimeout);
         reloadTimers.current = AI_ANSWER_RELOAD_DELAYS_MS.map((delay) => setTimeout(() => void load(), delay));
@@ -69,8 +70,8 @@ export default function Topic() {
       if (picked.status === 'canceled') return;
       if (picked.status === 'unsupported') return setError(t('fileTypes'));
       setBusy(true);
-      await api.postFile(group, topic, picked.asset, body.trim() || undefined);
-      setBody(''); await load();
+      await api.postFile(group, topic, picked.asset, body.trim() || undefined, replyingTo?.id);
+      setBody(''); setReplyingTo(null); await load();
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('actionFailed')); }
     finally { setBusy(false); }
   }
@@ -84,17 +85,28 @@ export default function Topic() {
       const fromAi = post.kind === 'ai' || post.kind === 'ai_error';
       return <Card key={post.id}>
         <Text style={{ color: colors.purple, fontWeight: '700' }}>{post.author_name}</Text>
-        {fromAi && post.reply_to_author ? <View style={{ borderLeftWidth: 3, borderLeftColor: colors.purple, paddingLeft: 10 }}>
+        {post.reply_to_id && post.reply_to_author ? <View style={{ borderLeftWidth: 3, borderLeftColor: colors.purple, paddingLeft: 10 }}>
           <Text style={{ color: colors.muted, fontSize: 13 }} numberOfLines={2}>{t('aiReplyingTo')} {post.reply_to_author}{post.reply_to_excerpt ? ` · ${post.reply_to_excerpt}` : ''}</Text>
         </View> : null}
         <Text style={{ color: post.kind === 'ai_error' ? colors.danger : colors.ink, lineHeight: 23 }}>{post.kind === 'ai_error' ? t('aiFailed') : post.body}</Text>
         {post.attachment ? <Text style={{ color: colors.purple, fontWeight: '600' }}>{t('attachment')}: {post.attachment.original_filename}</Text> : null}
-        <Text style={{ color: colors.muted, fontSize: 12 }}>{new Date(post.created_at).toLocaleString()}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={{ color: colors.muted, fontSize: 12 }}>{new Date(post.created_at).toLocaleString()}</Text>
+          {post.kind !== 'ai_error' ? <Pressable accessibilityRole="button" accessibilityLabel={`${t('replyTo')}: ${post.author_name}`} hitSlop={10} onPress={() => setReplyingTo(post)}>
+            <Text style={{ color: colors.purple, fontWeight: '600', fontSize: 13 }}>{t('replyTo')}</Text>
+          </Pressable> : null}
+        </View>
       </Card>;
     })}
     {loading ? <Busy label={t('loading')} /> : posts.length === 0 ? <Body>{t('noMessages')}</Body> : null}
     {hasMore && !loading ? <Button title={t('open')} onPress={() => void load(true)} secondary /> : null}
     <Card>
+      {replyingTo ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderLeftWidth: 3, borderLeftColor: colors.purple, paddingLeft: 10 }}>
+        <Text style={{ flex: 1, color: colors.muted, fontSize: 13 }} numberOfLines={2}>{t('aiReplyingTo')} {replyingTo.author_name} · {replyingTo.body}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('cancel')} hitSlop={10} onPress={() => setReplyingTo(null)}>
+          <Text style={{ color: colors.muted, fontWeight: '700' }}>✕</Text>
+        </Pressable>
+      </View> : null}
       <Field label={t('reply')} value={body} onChangeText={setBody} multiline maxLength={4000} />
       <Button title={busy ? t('loading') : t('send')} onPress={() => void reply()} disabled={busy} />
       <Button title={t('attachFile')} onPress={() => void attach()} disabled={busy} secondary />

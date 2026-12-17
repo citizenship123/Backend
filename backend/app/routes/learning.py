@@ -557,6 +557,26 @@ def complete_plan_day(
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
+@router.delete(
+    "/plans/{plan_id}/days/{day_number}/complete", response_model=LearningPlanDayResponse
+)
+def uncomplete_plan_day(
+    plan_id: int,
+    day_number: int,
+    current_user: User = Depends(get_current_user_required),
+    planner: AgenticLearningPlanner = Depends(get_agentic_planner),
+):
+    """Undo a day's completion. Only the latest completed day can be undone."""
+    try:
+        return planner.mark_day_incomplete(
+            user_id=current_user.id,
+            plan_id=plan_id,
+            day_number=day_number,
+        )
+    except LearningPlanError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
 @router.put("/plans/{plan_id}/days/{day_number}", response_model=LearningPlanDayResponse)
 def update_plan_day(
     plan_id: int,

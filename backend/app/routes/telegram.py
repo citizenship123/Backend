@@ -334,7 +334,7 @@ async def generate_link_code(
 
 
 @router.get("/link/me")
-async def get_my_link_status(
+def get_my_link_status(
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
 ):
@@ -356,21 +356,22 @@ async def get_my_link_status(
 
 
 @router.delete("/link/me")
-async def unlink_my_account(
+def unlink_my_account(
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
 ):
     """Unlink the authenticated user's Telegram account."""
-    telegram_user = db.query(TelegramUser).filter(TelegramUser.user_id == current_user.id).first()
+    telegram_users = db.query(TelegramUser).filter(TelegramUser.user_id == current_user.id).all()
 
-    if not telegram_user:
+    if not telegram_users:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No linked Telegram account found.",
         )
 
-    telegram_user.is_active = False
-    db.commit()
+    # More than one Telegram account can be linked; unlinking detaches all of them.
+    for telegram_user in telegram_users:
+        telegram_bot.unlink(telegram_user, db)
 
     return {"status": "success", "message": "Telegram account unlinked."}
 
@@ -396,7 +397,7 @@ def _get_owned_telegram_user(telegram_id: str, current_user: User, db: Session) 
 
 
 @router.get("/user/{telegram_id}", response_model=TelegramUserResponse)
-async def get_user_info(
+def get_user_info(
     telegram_id: str,
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
@@ -431,7 +432,7 @@ async def get_user_info(
 
 
 @router.patch("/user/{telegram_id}/preferences")
-async def update_preferences(
+def update_preferences(
     telegram_id: str,
     request: UpdatePreferencesRequest,
     current_user: User = Depends(get_current_user_required),
@@ -482,7 +483,7 @@ async def update_preferences(
 
 
 @router.delete("/user/{telegram_id}/unlink")
-async def unlink_account(
+def unlink_account(
     telegram_id: str,
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
@@ -494,8 +495,7 @@ async def unlink_account(
     """
     telegram_user = _get_owned_telegram_user(telegram_id, current_user, db)
 
-    telegram_user.is_active = False
-    db.commit()
+    telegram_bot.unlink(telegram_user, db)
 
     return {
         "status": "success",
@@ -509,7 +509,7 @@ async def unlink_account(
 
 
 @router.post("/reminders/send")
-async def send_reminders_manually(
+def send_reminders_manually(
     background_tasks: BackgroundTasks,
     _admin: User = Depends(require_superuser),
 ):
@@ -547,7 +547,7 @@ async def trigger_reminders():
 
 
 @router.get("/health")
-async def telegram_health():
+def telegram_health():
     """
     Health check for Telegram bot integration.
     """

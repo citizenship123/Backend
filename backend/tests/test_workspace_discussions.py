@@ -24,7 +24,13 @@ def hub(db_session, test_user, tmp_path, monkeypatch):
     service = WorkspaceService(db_session)
     # Uploads are written under the test's own directory and use the test session.
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
-    documents = DocumentService(db_session, EmbeddingService(), chunking_service)
+    # Document processing also runs after the response, on the test connection.
+    documents = DocumentService(
+        db_session,
+        EmbeddingService(),
+        chunking_service,
+        session_factory=lambda: Session(bind=db_session.connection()),
+    )
     member = User(email="member@example.com", hashed_password="x", full_name="Student")
     outsider = User(email="outsider@example.com", hashed_password="x")
     db_session.add_all([member, outsider])
@@ -330,6 +336,31 @@ def test_ilmai_mention_is_answered_inline_in_the_same_mini_group(hub, test_user,
     assert service.db.query(WorkspacePost).filter_by(workspace_id=ws.id).count() == 0
 
 
+def test_is_mine_marks_only_the_callers_own_messages(hub, test_user, monkeypatch):
+    """Native clients align chat bubbles with `is_mine`; it must never leak ids."""
+    client, ws, _, member, _, _ = hub
+    _ai(monkeypatch)
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
+    group = owner.post(path, json={"body": "General", "kind": "topic"}).json()
+    assert group["is_mine"] is True
+    mine = owner.post(path, json={"body": "Hello", "parent_id": group["id"]}).json()
+    assert mine["is_mine"] is True
+
+    peer = client(member)
+    asked = peer.post(path, json={"body": "#ilmai what is entropy?", "parent_id": group["id"]})
+    assert asked.json()["is_mine"] is True
+
+    seen_by_peer = peer.get(path, params={"parent_id": group["id"]}).json()
+    by_id = {post["id"]: post for post in seen_by_peer}
+    assert by_id[mine["id"]]["is_mine"] is False
+    assert by_id[asked.json()["id"]]["is_mine"] is True
+    answer = next(post for post in seen_by_peer if post["kind"] == "ai")
+    # The AI's answer belongs to nobody, not to whoever asked.
+    assert answer["is_mine"] is False
+    assert all("author_id" not in post for post in seen_by_peer)
+
+
 def test_simultaneous_questions_each_get_their_own_context_and_answer(hub, test_user, monkeypatch):
     client, ws, _, member, _, service = hub
     db = service.db
@@ -555,11 +586,14 @@ def test_member_uploads_a_file_straight_into_shared_documents(hub, test_user):
     assert uploaded.status_code == 201
     document = uploaded.json()
     assert document["title"] == "Lecture 3" and document["is_mine"] is True
-    assert document["status"] == "completed"
+    # The response is sent before processing; the background job then finishes it.
+    assert document["status"] == "processing"
     assert "email" not in str(document)
 
     # It is the member's own document, and every member can now read it.
     stored = service.db.query(Document).filter_by(id=document["id"]).one()
+    service.db.refresh(stored)
+    assert stored.status.value == "completed"
     assert stored.user_id == member.id and stored.workspace_id == ws.id
     assert get_readable_document(service.db, document["id"], test_user.id) is not None
     assert get_readable_document(service.db, document["id"], outsider.id) is None
@@ -590,7 +624,7 @@ def test_file_posted_in_a_mini_group_is_a_message_and_a_shared_document(hub, tes
     assert post["parent_id"] == group["id"] and post["kind"] == "update"
     assert post["body"] == "My notes" and post["asks_ai"] is False
     assert post["attachment"]["original_filename"] == "notes.txt"
-    assert post["attachment"]["status"] == "completed"
+    assert post["attachment"]["status"] == "processing"
 
     # Without a caption the message is named after the file.
     bare = peer.post(f'{path}/{group["id"]}/files', files={"file": NOTES}).json()
@@ -623,3 +657,59 @@ def test_file_posted_in_a_mini_group_is_a_message_and_a_shared_document(hub, tes
     after = client(test_user).get(path, params={"parent_id": group["id"]}).json()
     unshared = next(item for item in after if item["id"] == post["id"])
     assert unshared["attachment"] is None and unshared["body"] == "My notes"
+
+
+def test_members_reply_to_messages_in_the_same_mini_group(hub, test_user, monkeypatch):
+    client, ws, _, member, _, _ = hub
+    prompts = _ai(monkeypatch)
+    owner = client(test_user)
+    path = f"/workspaces/{ws.id}/posts"
+    group = owner.post(path, json={"body": "Algorithms", "kind": "topic"}).json()
+    elsewhere = owner.post(path, json={"body": "Databases", "kind": "topic"}).json()
+    original = owner.post(path, json={"body": "Who has the notes?", "parent_id": group["id"]})
+    original = original.json()
+    foreign = owner.post(path, json={"body": "Other room", "parent_id": elsewhere["id"]}).json()
+
+    peer = client(member)
+    reply = peer.post(
+        path, json={"body": "I do", "parent_id": group["id"], "reply_to_id": original["id"]}
+    )
+    assert reply.status_code == 201
+    reply = reply.json()
+    assert reply["reply_to_id"] == original["id"]
+    assert reply["reply_to_author"] == "Test User"
+    assert reply["reply_to_excerpt"] == "Who has the notes?"
+    listed = owner.get(path, params={"parent_id": group["id"]}).json()
+    assert (
+        next(post for post in listed if post["id"] == reply["id"])["reply_to_id"] == original["id"]
+    )
+
+    # Only messages in the same mini-group can be quoted.
+    for target in (foreign["id"], group["id"], 999999):
+        status = peer.post(
+            path, json={"body": "x", "parent_id": group["id"], "reply_to_id": target}
+        ).status_code
+        assert status in (400, 404)
+
+    # A reply that asks Ilm AI tells the model which message it answers.
+    peer.post(
+        path,
+        json={
+            "body": "#ilmai is this right?",
+            "parent_id": group["id"],
+            "reply_to_id": reply["id"],
+        },
+    )
+    assert prompts[-1][-1]["content"] == (
+        'Student (replying to Student: "I do"): #ilmai is this right?'
+    )
+
+    # Deleting the quoted message keeps the reply, without its quote.
+    owner = client(test_user)
+    assert owner.delete(f'{path}/{original["id"]}').status_code == 204
+    kept = next(
+        post
+        for post in owner.get(path, params={"parent_id": group["id"]}).json()
+        if post["id"] == reply["id"]
+    )
+    assert kept["reply_to_id"] is None and kept["reply_to_excerpt"] is None

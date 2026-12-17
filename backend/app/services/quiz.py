@@ -900,24 +900,13 @@ Return the questions as JSON in the exact shape defined in the system message.""
         if not quiz:
             raise HTTPException(status_code=404, detail="Quiz not found")
 
-        # Check if user has access to the quiz documents
-        document_ids = [
-            int(id.strip()) for id in (quiz.document_ids or "").split(",") if id.strip()
-        ]
-        if document_ids:
-            accessible_docs = (
-                self.db.query(Document)
-                .filter(
-                    Document.id.in_(document_ids),
-                    readable_documents(user_id),
-                )
-                .count()
+        # Same rule as reading the quiz: every source document must be readable.
+        # A quiz with no recorded sources is readable by nobody.
+        if not self._user_can_access_quiz(quiz, user_id):
+            raise HTTPException(
+                status_code=403,
+                detail="You don't have access to this quiz",
             )
-            if accessible_docs != len(document_ids):
-                raise HTTPException(
-                    status_code=403,
-                    detail="You don't have access to this quiz",
-                )
 
         # Check for existing in-progress attempts
         existing_attempt = (
@@ -1403,24 +1392,22 @@ Respond with JSON only:
         if not quiz:
             return False
 
-        # Check ownership via documents
-        document_ids = [
-            int(id.strip()) for id in (quiz.document_ids or "").split(",") if id.strip()
-        ]
-        if document_ids:
-            owned = (
-                self.db.query(Document)
-                .filter(
-                    Document.id.in_(document_ids),
-                    readable_documents(user_id),
-                )
-                .count()
-            )
-            if owned == 0:
-                raise HTTPException(
-                    status_code=403,
-                    detail="You don't have permission to delete this quiz",
-                )
+        # Quizzes have no creator column, so deletion requires access to every
+        # source document AND that nobody else has attempted the quiz: a
+        # workspace member must not be able to wipe classmates' results.
+        forbidden = HTTPException(
+            status_code=403,
+            detail="You don't have permission to delete this quiz",
+        )
+        if not self._user_can_access_quiz(quiz, user_id):
+            raise forbidden
+        others_attempted = (
+            self.db.query(QuizAttempt.id)
+            .filter(QuizAttempt.quiz_id == quiz.id, QuizAttempt.user_id != user_id)
+            .first()
+        )
+        if others_attempted is not None:
+            raise forbidden
 
         self.db.delete(quiz)
         self.db.commit()

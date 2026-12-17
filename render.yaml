@@ -61,10 +61,12 @@ services:
       # Password-reset mail is sent from this mailbox. The OAuth client and
       # refresh token below must have been granted gmail.send by this same
       # account, or Gmail refuses the send.
+      # Set both in the Render dashboard (e.g. "Ilm AI <you@gmail.com>" and
+      # "you@gmail.com"); keeping the address out of git avoids publishing it.
       - key: EMAIL_FROM
-        value: Ilm AI <samadjonsayfullayev3106@gmail.com>
+        sync: false
       - key: GMAIL_SENDER_EMAIL
-        value: samadjonsayfullayev3106@gmail.com
+        sync: false
       # Keep the sender's OAuth credentials as Render secrets.
       - key: GMAIL_OAUTH_CLIENT_ID
         sync: false

@@ -329,7 +329,16 @@ class AuthService:
             is_verified=True,
         )
         self.db.add(user)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except IntegrityError as error:
+            # A concurrent sign-in (double click, two tabs) created this account
+            # first; ask the client to retry instead of failing with a 500.
+            self.db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Sign-in is already in progress. Please try again.",
+            ) from error
         self.db.refresh(user)
         return user
 

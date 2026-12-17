@@ -6,7 +6,7 @@ A shared home for students and researchers: find study groups, ask questions, fi
 
 - **Community hub** — sign-in and registration lead to subject-based workspace discovery, with search and pagination.
 - **Workspace discussions** — owners and admins create topics; members write inside them. Mention `#ilmai` to start an AI conversation visible to the whole group.
-- **Lightweight by default** — static landing content, a 7.4 KB pre-sized logo (from an 895 KB source), batched discovery counts, bounded discussion pages, and no new dependencies. Community AI starts only when a member mentions `#ilmai` in a topic.
+- **Lightweight by default** — static  landing content, a 7.4 KB pre-sized logo (from an 895 KB source), batched discovery counts, bounded discussion pages, and no new dependencies. Community AI starts only when a member mentions `#ilmai` in a topic.
 
 - **📚 Personal Knowledge Base** - Upload PDFs, DOCX, TXT, MD; automatic chunking + embeddings; organize materials into your own named collections
 - **💬 AI Learning Companion** - Grounded RAG chat with exact citations, streaming responses, voice questions, and answers in English, Uzbek, or Russian
@@ -338,12 +338,13 @@ After deploying, set the external webhook:
 
 ### Branches and releases
 
-- `development` is the default integration branch. Start feature branches from it
-  and open pull requests back to it. Push and verify changes here first.
-- `production` contains released code. Render and Vercel track this branch for
-  live deployments. Render waits for CI checks to pass. Release with a pull request from `development` to `production`
-  after CI and preview checks pass; do not develop directly on it.
-- `main` is retained for history and is no longer the release branch.
+- `main` is the single branch: it is both where work lands and what is
+  deployed. Start feature branches from it and open pull requests back to it.
+  Render and Vercel track `main`, and Render waits for CI checks to pass, so
+  anything merged here goes live.
+- `development` and `production` are the previous two-branch setup, kept only
+  for history. Do not open pull requests against them. `main` contains
+  everything both of them held.
 
 Before merging a release, check backend tests (including PostgreSQL migration
 regression), lint, frontend types/build, security scans, and the preview. After

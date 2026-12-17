@@ -1,11 +1,15 @@
+import { HOSTED_API_URL } from './hosted-api';
+
 // Use the build-time env var when present. Otherwise fall back by host so a
 // deployed build still reaches the hosted API even if NEXT_PUBLIC_API_URL was
 // never set on the platform — only local dev falls back to localhost.
-const API_URL =
+const FALLBACK_API =
   typeof window !== 'undefined' &&
   !/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
-    ? '/api/v1'
-    : process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+    ? HOSTED_API_URL
+    : 'http://localhost:8000/api/v1';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || FALLBACK_API;
 
 export interface User {
   id: number;
@@ -74,7 +78,7 @@ export interface WorkspacePost {
   can_manage: boolean;
   /** True when this message was sent to Ilm AI. */
   asks_ai: boolean;
-  /** Set on an AI reply: the message it answers, with enough to quote it. */
+  /** The message this one replies to (or, on an AI reply, the question it answers), with enough to quote it. */
   reply_to_id: number | null;
   reply_to_author: string | null;
   reply_to_excerpt: string | null;
@@ -629,6 +633,10 @@ class ApiClient {
     return this.request<DocumentSummary[]>(`/documents?${searchParams.toString()}`);
   }
 
+  async getDocument(documentId: number): Promise<DocumentSummary> {
+    return this.request<DocumentSummary>(`/documents/${documentId}`);
+  }
+
   async deleteDocument(documentId: number): Promise<void> {
     await this.request(`/documents/${documentId}`, { method: 'DELETE' });
   }
@@ -981,7 +989,13 @@ class ApiClient {
 
   async createWorkspacePost(
     workspaceId: number,
-    data: { body: string; kind: PostKind; parent_id?: number; ask_ai?: boolean }
+    data: {
+      body: string;
+      kind: PostKind;
+      parent_id?: number;
+      reply_to_id?: number;
+      ask_ai?: boolean;
+    }
   ): Promise<WorkspacePost> {
     return this.request(`/workspaces/${workspaceId}/posts`, { method: 'POST', body: JSON.stringify(data) });
   }
@@ -991,11 +1005,13 @@ class ApiClient {
     workspaceId: number,
     miniGroupId: number,
     file: File,
-    body?: string
+    body?: string,
+    replyToId?: number
   ): Promise<WorkspacePost> {
     const formData = new FormData();
     formData.append('file', file);
     if (body) formData.append('body', body);
+    if (replyToId !== undefined) formData.append('reply_to_id', String(replyToId));
     const payload = await this.postForm(
       `/workspaces/${workspaceId}/posts/${miniGroupId}/files`,
       formData
