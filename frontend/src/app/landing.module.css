@@ -121,6 +121,24 @@
   transition: transform 160ms ease;
 }
 .heroButton svg { width: 18px; height: 18px; }
+.androidButton {
+  min-height: 50px;
+  padding: 0 17px 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  border: 1px solid rgba(255, 255, 255, .55);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .1);
+  color: #ffffff;
+  text-decoration: none;
+  transition: transform 160ms ease, background 160ms ease;
+}
+.androidButton svg { width: 20px; height: 20px; flex: none; }
+.androidButton > span { display: grid; gap: 2px; }
+.androidButton strong { font-size: 14px; font-weight: 730; line-height: 1.15; }
+.androidButton small { color: #c3d6f8; font-size: 11px; font-weight: 600; }
+.androidButton:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 .audienceLine { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 58px; color: #d5e8ff; font-size: 10px; font-weight: 760; letter-spacing: .08em; text-transform: uppercase; }
 .audienceLine span + span::before { content: '•'; margin-right: 20px; color: #66dce7; }
 
@@ -229,7 +247,7 @@
 .footer a:hover { text-decoration: underline; }
 
 @keyframes demoEnter { from { opacity: 0; transform: translateY(13px); } to { opacity: 1; transform: translateY(0); } }
-@media (hover: hover) and (pointer: fine) { .navCta:hover, .heroButton:hover { transform: translateY(-2px); } .toolList button:hover { color: var(--blue); } }
+@media (hover: hover) and (pointer: fine) { .navCta:hover, .heroButton:hover, .androidButton:hover { transform: translateY(-2px); } .androidButton:hover { background: rgba(255, 255, 255, .18); } .toolList button:hover { color: var(--blue); } }
 
 @media (max-width: 1100px) {
   .nav { grid-template-columns: 1fr auto; }
@@ -282,5 +300,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .demoCard, .sourceExcerpt, .quizView { animation: none; }
-  .navCta, .heroButton { transition: none; }
+  .navCta, .heroButton, .androidButton { transition: none; }
 }
