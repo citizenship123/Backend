@@ -2,9 +2,9 @@ name: Ilm AI CI/CD
 
 on:
   push:
-    branches: [development, production]
+    branches: [main]
   pull_request:
-    branches: [development, production]
+    branches: [main]
 
 env:
   PYTHON_VERSION: "3.11"
@@ -222,7 +222,7 @@ jobs:
     name: Build & Push Docker Images
     needs: [test-backend, lint-frontend, security]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/production'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     strategy:
       matrix:
@@ -263,7 +263,7 @@ jobs:
     name: Deploy backend to Render
     needs: [lint-backend, test-backend, lint-frontend, security]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/production'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     steps:
       - name: Trigger Render deploy
