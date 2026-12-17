@@ -10,6 +10,7 @@ import {
   Check,
   FileText,
   MessageCircle,
+  Smartphone,
   Sparkles,
 } from 'lucide-react';
 import { AppLogo } from '@/components/logo';
@@ -92,6 +93,13 @@ export default function LandingPage() {
                 {t('landing.hero.explore')} <ArrowUpRight aria-hidden="true" />
               </a>
               <span>{t('landing.hero.exampleHint')}</span>
+              <a href="/download/ilm-ai.apk" download className={styles.androidButton}>
+                <Smartphone aria-hidden="true" />
+                <span>
+                  <strong>{t('landing.hero.android')}</strong>
+                  <small>{t('landing.hero.androidSize')}</small>
+                </span>
+              </a>
             </div>
             <div className={styles.audienceLine} aria-label={t('landing.audience.label')}>
               {AUDIENCES.map((item) => <span key={item}>{t(`landing.audience.${item}`)}</span>)}
