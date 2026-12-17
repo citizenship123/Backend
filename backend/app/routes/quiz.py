@@ -92,7 +92,7 @@ def generate_quiz(
 
 
 @router.get("", response_model=QuizListResponse)
-async def list_quizzes(
+def list_quizzes(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     difficulty: Optional[str] = Query(None),
@@ -129,7 +129,7 @@ async def list_quizzes(
 
 
 @router.get("/{quiz_id:int}", response_model=QuizResponse)
-async def get_quiz(
+def get_quiz(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
@@ -146,7 +146,7 @@ async def get_quiz(
 
 
 @router.delete("/{quiz_id:int}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_quiz(
+def delete_quiz(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
@@ -161,7 +161,7 @@ async def delete_quiz(
 
 
 @router.get("/{quiz_id:int}/statistics", response_model=QuizStatisticsResponse)
-async def get_quiz_statistics(
+def get_quiz_statistics(
     quiz_id: int,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
@@ -202,7 +202,7 @@ def start_attempt(
 
 
 @router.get("/attempts/{attempt_id:int}", response_model=AttemptReviewResponse)
-async def get_attempt(
+def get_attempt(
     attempt_id: int,
     current_user: User = Depends(get_current_user_required),
     quiz_service: QuizService = Depends(get_quiz_service),
@@ -329,7 +329,7 @@ def submit_answer(
 
 
 @router.get("/history", response_model=UserQuizHistoryResponse)
-async def get_quiz_history(
+def get_quiz_history(
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
     current_user: User = Depends(get_current_user_required),
@@ -358,13 +358,13 @@ async def get_quiz_history(
 
 
 @router.post("/adaptive/start")
-async def start_adaptive_quiz(_user: User = Depends(get_current_user_required)):
+def start_adaptive_quiz(_user: User = Depends(get_current_user_required)):
     """Adaptive sessions are unavailable until questions and state persist."""
     raise HTTPException(status_code=501, detail="Adaptive quiz sessions are unavailable.")
 
 
 @router.post("/adaptive/{session_id:int}/answer")
-async def submit_adaptive_answer(session_id: int, _user: User = Depends(get_current_user_required)):
+def submit_adaptive_answer(session_id: int, _user: User = Depends(get_current_user_required)):
     raise HTTPException(status_code=501, detail="Adaptive quiz sessions are unavailable.")
 
 

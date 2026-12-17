@@ -97,7 +97,7 @@ def reject_cross_site_origin(request: Request) -> None:
     trusted_origins = {settings.frontend_url.rstrip("/"), *settings.cors_origins_list}
     if origin.rstrip("/") in trusted_origins:
         return
-    if not settings.is_production and _LOCAL_DEVELOPMENT_ORIGIN.fullmatch(origin):
+    if settings.is_development and _LOCAL_DEVELOPMENT_ORIGIN.fullmatch(origin):
         return
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Origin is not allowed")
 
@@ -415,7 +415,7 @@ def request_password_reset(
     return {"message": "If an account exists for this email, a reset link has been sent."}
 
 
-@router.post("/password-reset/confirm")
+@router.post("/password-reset/confirm", dependencies=[Depends(limit_auth_requests)])
 def confirm_password_reset(
     data: PasswordResetConfirm,
     auth_service: AuthService = Depends(get_auth_service),
@@ -426,7 +426,7 @@ def confirm_password_reset(
 
 @router.post(
     "/refresh",
-    dependencies=[Depends(reject_cross_site_origin)],
+    dependencies=[Depends(limit_auth_requests), Depends(reject_cross_site_origin)],
     response_model=TokenResponse,
     summary="Refresh access token",
 )
@@ -512,6 +512,7 @@ def update_me(
 
 @router.post(
     "/change-password",
+    dependencies=[Depends(limit_auth_requests)],
     status_code=status.HTTP_200_OK,
     summary="Change account password",
 )

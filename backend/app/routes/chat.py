@@ -333,7 +333,7 @@ async def transcribe_voice_message(
 
 
 @router.get("/conversations", response_model=List[Dict[str, Any]])
-async def list_conversations(
+def list_conversations(
     limit: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
@@ -364,7 +364,7 @@ async def list_conversations(
 
 
 @router.get("/conversations/{conversation_id}")
-async def get_conversation(
+def get_conversation(
     conversation_id: int,
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
@@ -418,7 +418,7 @@ async def get_conversation(
 
 
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_conversation(
+def delete_conversation(
     conversation_id: int,
     current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),

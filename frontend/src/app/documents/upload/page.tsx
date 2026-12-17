@@ -20,6 +20,7 @@ import { errorMessage } from '@/lib/utils';
 const MAX_FILE_SIZE_MB = 50;
 const MAX_FILES = 10;
 const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'txt', 'md'];
+const POLL_INTERVAL_MS = 3000;
 
 interface UploadedDocument {
   id: number;
@@ -56,6 +57,32 @@ export default function UploadPage() {
         .catch(() => undefined);
     });
   }, [router]);
+
+  // Processing runs on the server after the upload returns; poll until it settles.
+  const stillProcessing = uploaded.some(
+    (document) => document.status === 'pending' || document.status === 'processing'
+  );
+  useEffect(() => {
+    if (uploaded.length === 0 || !stillProcessing) return;
+    const timer = window.setInterval(() => {
+      void Promise.all(
+        uploaded.map((document) =>
+          document.status === 'pending' || document.status === 'processing'
+            ? api.getDocument(document.id)
+            : document
+        )
+      )
+        .then((latest) => {
+          const failedCount = latest.filter((document) => document.status === 'failed').length;
+          setUploaded(latest.filter((document) => document.status !== 'failed'));
+          if (failedCount > 0) {
+            setError(t('upload.processingFailedMany', { count: failedCount }));
+          }
+        })
+        .catch(() => undefined); // transient; the next tick retries
+    }, POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [stillProcessing, t, uploaded]);
 
   const validateAndSetFiles = (selected: File[]) => {
     setError('');
@@ -144,7 +171,23 @@ export default function UploadPage() {
           </div>
         )}
 
-        {uploaded.length > 0 ? (
+        {uploaded.length > 0 && stillProcessing ? (
+          <Card className="p-5" aria-live="polite">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              </span>
+              <div>
+                <p className="font-medium">
+                  {uploaded.length === 1
+                    ? t('upload.processing')
+                    : t('upload.processingMany', { count: uploaded.length })}
+                </p>
+                <p className="text-sm text-muted-foreground">{t('upload.processingHint')}</p>
+              </div>
+            </div>
+          </Card>
+        ) : uploaded.length > 0 ? (
           <Card className="p-5">
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-500/15 text-teal-700 dark:text-teal-300">

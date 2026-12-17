@@ -93,7 +93,8 @@ class WorkspacePostCreate(BaseModel):
 
     `ask_ai` sends the message to Ilm AI. With a `parent_id` it is asked inside
     that mini-group (the same as mentioning #ilmai); without one it is asked
-    from the shared AI panel.
+    from the shared AI panel. `reply_to_id` quotes an earlier message in the
+    same mini-group.
     """
 
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -101,6 +102,7 @@ class WorkspacePostCreate(BaseModel):
     body: str = Field(min_length=1, max_length=4000)
     kind: Literal["topic", "question", "project", "update"] = "update"
     parent_id: Optional[int] = Field(None, gt=0)
+    reply_to_id: Optional[int] = Field(None, gt=0)
     ask_ai: bool = False
 
 
@@ -127,9 +129,13 @@ class WorkspacePostResponse(BaseModel):
     resolved: bool
     created_at: datetime
     can_manage: bool
+    # True when the caller wrote this message. Lets clients align a chat
+    # without exposing other members' user ids.
+    is_mine: bool = False
     # True when this message was sent to Ilm AI.
     asks_ai: bool = False
-    # Set on an AI reply: the message it answers, with enough to quote it.
+    # The message this one replies to (a member's reply, or the question an AI
+    # reply answers), with enough to quote it.
     reply_to_id: Optional[int] = None
     reply_to_author: Optional[str] = None
     reply_to_excerpt: Optional[str] = None

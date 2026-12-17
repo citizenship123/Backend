@@ -560,6 +560,68 @@ class TestAgenticLearningPlanner:
         assert plan.completion_percentage == 20.0  # 1/5 = 20%
         assert plan.current_day == 2
 
+    def test_mark_day_incomplete_undoes_only_the_latest_day(
+        self,
+        db_session,
+        test_user,
+        embedding_service_mock,
+    ):
+        """Days are undone in reverse order, and progress follows."""
+        from app.services.agentic_planner import LearningPlanError
+
+        planner = AgenticLearningPlanner(db_session, embedding_service_mock)
+        plan, _ = planner.generate_plan(user_id=test_user.id, total_days=5, hours_per_day=1.0)
+        planner.mark_day_completed(user_id=test_user.id, plan_id=plan.id, day_number=1)
+        planner.mark_day_completed(user_id=test_user.id, plan_id=plan.id, day_number=2)
+
+        with pytest.raises(LearningPlanError, match="Undo day 2 first"):
+            planner.mark_day_incomplete(user_id=test_user.id, plan_id=plan.id, day_number=1)
+
+        day = planner.mark_day_incomplete(user_id=test_user.id, plan_id=plan.id, day_number=2)
+        assert day.is_completed is False
+        assert day.completed_at is None
+        db_session.refresh(plan)
+        assert plan.completion_percentage == 20.0
+        assert plan.current_day == 2
+
+        # Undoing a day that is not completed is a no-op, not an error.
+        again = planner.mark_day_incomplete(user_id=test_user.id, plan_id=plan.id, day_number=2)
+        assert again.is_completed is False
+
+    def test_mark_day_incomplete_reopens_a_finished_plan(
+        self,
+        db_session,
+        test_user,
+        embedding_service_mock,
+    ):
+        planner = AgenticLearningPlanner(db_session, embedding_service_mock)
+        plan, _ = planner.generate_plan(user_id=test_user.id, total_days=2, hours_per_day=1.0)
+        planner.mark_day_completed(user_id=test_user.id, plan_id=plan.id, day_number=1)
+        planner.mark_day_completed(user_id=test_user.id, plan_id=plan.id, day_number=2)
+        db_session.refresh(plan)
+        assert plan.is_completed is True and plan.is_active is False
+
+        planner.mark_day_incomplete(user_id=test_user.id, plan_id=plan.id, day_number=2)
+        db_session.refresh(plan)
+        assert plan.is_completed is False
+        assert plan.completed_at is None
+        assert plan.is_active is True
+        assert plan.completion_percentage == 50.0
+
+    def test_mark_day_incomplete_rejects_other_users_plans(
+        self,
+        db_session,
+        test_user,
+        embedding_service_mock,
+    ):
+        from app.services.agentic_planner import LearningPlanError
+
+        planner = AgenticLearningPlanner(db_session, embedding_service_mock)
+        plan, _ = planner.generate_plan(user_id=test_user.id, total_days=2, hours_per_day=1.0)
+        planner.mark_day_completed(user_id=test_user.id, plan_id=plan.id, day_number=1)
+        with pytest.raises(LearningPlanError, match="Plan not found"):
+            planner.mark_day_incomplete(user_id=test_user.id + 999, plan_id=plan.id, day_number=1)
+
     def test_get_plan_progress(
         self,
         db_session,
